@@ -221,6 +221,72 @@ Labels out: client, workload_type.
 
 Pitfalls: No series for a client with no GPU; that is not zero data, it is no allocation.
 
+### `pod:gpu_uncounted:count`
+
+Recording rule. How many GPUs does each running pod request that the GPU metrics do not show?
+
+```promql
+clamp_min(
+    pod:gpu_requested:count
+  - on (namespace, pod) group_left ()
+    (
+        count by (namespace, pod) (group by (namespace, pod, UUID) (gpu:allocated:share))
+      or on (namespace, pod)
+        pod:gpu_requested:count * 0
+    ),
+  0
+)
+```
+
+How it works:
+
+- `count by (namespace, pod) (group by (namespace, pod, UUID) (gpu:allocated:share))`: GPUs DCGM reports for each pod (`or ... * 0`: none).
+- `pod:gpu_requested:count - on (namespace, pod) group_left () ...`: requested minus reported, keeping the node label; `clamp_min(..., 0)`.
+
+Labels out: namespace, pod, node.
+
+Pitfalls: Only whole GPUs (`nvidia_com_gpu`); MIG or renamed resources are not requested here at all (alert GpuResourceNotCounted).
+
+### `client:gpu_uncounted:count`
+
+Recording rule. How many requested GPUs of each client are not counted right now (0 = all counted)?
+
+```promql
+sum by (client) (
+    pod:gpu_uncounted:count
+  * on (namespace) group_left (client)
+    (
+        namespace:client:info
+      or on (namespace)
+        label_replace(group by (namespace) (pod:gpu_uncounted:count), "client", "unattributed", "", "")
+    )
+)
+```
+
+How it works:
+
+- `sum by (client) (pod:gpu_uncounted:count * on (namespace) group_left (client) namespace:client:info)`, with `unattributed` for namespaces unknown to kube-state-metrics.
+
+Labels out: client.
+
+Pitfalls: 0 for clients whose GPUs are all counted, so absence means no running GPU pod.
+
+### `client:gpu_fully_counted:bool`
+
+Recording rule. Are all of each client's requested GPUs counted this minute (1 = yes, 0 = no)?
+
+```promql
+client:gpu_uncounted:count == bool 0
+```
+
+How it works:
+
+- `client:gpu_uncounted:count == bool 0`: 1 in a minute where all the client's requested GPUs are counted, else 0.
+
+Labels out: client.
+
+Pitfalls: A helper so the hourly rule can count good minutes with sum_over_time.
+
 ### `client:gpu_busy:sum`
 
 Recording rule. How many GPUs' worth of busy time does each client use right now?
@@ -620,17 +686,22 @@ Pitfalls: Finalized and remote-written to Prometheus B (name matches client:.*_v
 Recording rule. Is the past hour complete enough to publish for this client (1 = yes, 0 = no)?
 
 ```promql
-(client:gpu_hour_coverage_v1:1h >= bool 59 / 60) and on () (minute() == 0)
+    (client:gpu_hour_coverage_v1:1h >= bool 59 / 60)
+  * on (client)
+    (sum_over_time(client:gpu_fully_counted:bool[1h] offset 1m) >= bool 59)
+and on ()
+  (minute() == 0)
 ```
 
 How it works:
 
-- `client:gpu_hour_coverage_v1:1h >= bool 59 / 60`: 1 when at most one minute is missing, else 0 (`bool` returns 0 instead of dropping the series).
+- `client:gpu_hour_coverage_v1:1h >= bool 59 / 60`: 1 when at most one minute is missing cluster-wide, else 0 (`bool` returns 0 instead of dropping the series).
+- `* on (client) (sum_over_time(client:gpu_fully_counted:bool[1h] offset 1m) >= bool 59)`: and all the client's requested GPUs were counted in at least 59 minutes (one node's exporter or one GPU of a pod missing makes the hour incomplete for that client).
 - `and on () (minute() == 0)`: one sample per hour.
 
 Labels out: client.
 
-Pitfalls: Dashboards keep only hours with 1, so an incomplete hour shows as a gap, never as a low number.
+Pitfalls: Dashboards keep only hours with 1, so an incomplete hour shows as a gap, never as a low number. A client whose GPUs were uncounted all hour has no sample: read it as incomplete.
 
 ## dashboard.rules.yaml
 
@@ -1698,6 +1769,25 @@ Labels out: remote_name, url, or job, instance.
 
 Pitfalls: Only hourly series are sent, so the sent-timestamp lag is normal and not used.
 
+### `PrometheusRuleFailures`
+
+Alert (warning). Alert: a rule group failed to evaluate or skipped an evaluation.
+
+```promql
+  sum by (job, rule_group) (increase(prometheus_rule_evaluation_failures_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
+or
+  sum by (job, rule_group) (increase(prometheus_rule_group_iterations_missed_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
+```
+
+How it works:
+
+- `increase(prometheus_rule_evaluation_failures_total[10m]) > 0`: a rule errored,
+- `or increase(prometheus_rule_group_iterations_missed_total[10m]) > 0`: a group skipped a run; both summed by (job, rule_group), for Prometheus A and B.
+
+Labels out: job, rule_group.
+
+Pitfalls: Fires for 10 minutes after a single failure. B's numbers come through A's prometheus-agg scrape.
+
 ### `VllmMetricsMissing`
 
 Alert (warning). Alert: a Ready model pod has had no successful metrics scrape for 10 minutes.
@@ -1863,24 +1953,17 @@ Pitfalls: The job name pattern is not confirmed on every cluster.
 
 ### `GpuNodeWithoutMetrics`
 
-Alert (warning). Alert: GPU pods run on a node that sends no GPU metrics.
+Alert (warning). Alert: GPUs requested by running pods on a node are missing from the GPU metrics.
 
 ```promql
-  count by (node) (
-      pod:gpu_requested:count
-    unless on (namespace, pod)
-      gpu:allocated:share
-  )
-unless on (node)
-  node:gpu_maintenance:info
+sum by (node) (pod:gpu_uncounted:count) > 0
 ```
 
 Fires after the condition holds for 10m.
 
 How it works:
 
-- `pod:gpu_requested:count unless on (namespace, pod) gpu:allocated:share`: running GPU pods that have no GPU series.
-- `count by (node)`: how many per node, `unless on (node) node:gpu_maintenance:info`: not during maintenance. `for: 10m`.
+- `sum by (node) (pod:gpu_uncounted:count) > 0`: GPUs requested by running pods on the node that DCGM does not report, so one missing GPU of an 8-GPU pod counts. Not silenced during maintenance. `for: 10m`.
 
 Labels out: node.
 

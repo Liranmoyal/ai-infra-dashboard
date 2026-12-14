@@ -7,7 +7,8 @@
 #     allowlist), kube_pod_status_phase, kube_pod_container_resource_requests
 #                                                             -> KueueReservedNotAllocated
 #   up{job=...}, prometheus_remote_storage_samples_failed_total,
-#   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_start_time
+#   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_start_time,
+#   prometheus_rule_evaluation_failures_total, prometheus_rule_group_iterations_missed_total
 groups:
   - name: gpu-health
     interval: 1m
@@ -110,6 +111,22 @@ groups:
         annotations:
           summary: Finalized billing data is not reaching prometheus-agg
           description: Remote write from prometheus-raw to prometheus-agg is failing, stuck, or prometheus-agg is down. Finalized hourly billing samples are lost once prometheus-raw drops them. Check the prometheus-agg pod and the remote write errors in the prometheus-raw log.
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: a rule group failed to evaluate or skipped an evaluation.
+      # A failed or missed minute-0 evaluation of gpu-hourly-v1 loses a
+      # finalized hour; a failing recording rule silently empties a panel.
+      - alert: PrometheusRuleFailures
+        expr: |2
+              sum by (job, rule_group) (increase(prometheus_rule_evaluation_failures_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
+            or
+              sum by (job, rule_group) (increase(prometheus_rule_group_iterations_missed_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
+        labels:
+          severity: warning
+          layer: monitoring
+        annotations:
+          summary: '{{ $labels.job }} rule group {{ $labels.rule_group }} fails or misses evaluations'
+          description: 'Rule group {{ $labels.rule_group }} on {{ $labels.job }} had {{ $value }} failed or missed evaluations in the last 10 minutes. Recorded series and alerts of that group have gaps; a gap at minute 0 of gpu-hourly-v1 loses a finalized hour. Check the Prometheus log for the rule error, or CPU limits if evaluations are missed.'
           dashboard: /d/serving-platform/serving-platform
 
       # Alert: a Ready model pod has had no successful metrics scrape for 10 minutes.

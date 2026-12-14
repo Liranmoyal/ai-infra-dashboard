@@ -215,6 +215,24 @@ EXPLAIN = {
         steps=["`sum by (client, workload_type) (gpu:allocated:share)`: GPUs held per client."],
         labels="client, workload_type",
         pitfalls="No series for a client with no GPU; that is not zero data, it is no allocation."),
+    "pod:gpu_uncounted:count": dict(
+        steps=["`count by (namespace, pod) (group by (namespace, pod, UUID) (gpu:allocated:share))`: GPUs DCGM "
+               "reports for each pod (`or ... * 0`: none).",
+               "`pod:gpu_requested:count - on (namespace, pod) group_left () ...`: requested minus reported, keeping "
+               "the node label; `clamp_min(..., 0)`."],
+        labels="namespace, pod, node",
+        pitfalls="Only whole GPUs (`nvidia_com_gpu`); MIG or renamed resources are not requested here at all "
+                 "(alert GpuResourceNotCounted)."),
+    "client:gpu_uncounted:count": dict(
+        steps=["`sum by (client) (pod:gpu_uncounted:count * on (namespace) group_left (client) namespace:client:info)`, "
+               "with `unattributed` for namespaces unknown to kube-state-metrics."],
+        labels="client",
+        pitfalls="0 for clients whose GPUs are all counted, so absence means no running GPU pod."),
+    "client:gpu_fully_counted:bool": dict(
+        steps=["`client:gpu_uncounted:count == bool 0`: 1 in a minute where all the client's requested GPUs are "
+               "counted, else 0."],
+        labels="client",
+        pitfalls="A helper so the hourly rule can count good minutes with sum_over_time."),
     "client:gpu_busy:sum": dict(
         steps=["`gpu:busy:ratio * ignoring (degraded, client, workload_type) group_left (client, workload_type) "
                "gpu:allocated:share`: each GPU's busy ratio times its share, with the client copied over.",
@@ -302,11 +320,15 @@ EXPLAIN = {
         pitfalls="The owner is the one at the hour boundary. `increase` extrapolates slightly at the window edges. "
                  "Not gated on coverage: dashboards read it together with the heartbeat."),
     "client:gpu_hour_complete_v1:1h": dict(
-        steps=["`client:gpu_hour_coverage_v1:1h >= bool 59 / 60`: 1 when at most one minute is missing, else 0 "
-               "(`bool` returns 0 instead of dropping the series).",
+        steps=["`client:gpu_hour_coverage_v1:1h >= bool 59 / 60`: 1 when at most one minute is missing cluster-wide, "
+               "else 0 (`bool` returns 0 instead of dropping the series).",
+               "`* on (client) (sum_over_time(client:gpu_fully_counted:bool[1h] offset 1m) >= bool 59)`: and all the "
+               "client's requested GPUs were counted in at least 59 minutes (one node's exporter or one GPU of a pod "
+               "missing makes the hour incomplete for that client).",
                "`and on () (minute() == 0)`: one sample per hour."],
         labels="client",
-        pitfalls="Dashboards keep only hours with 1, so an incomplete hour shows as a gap, never as a low number."),
+        pitfalls="Dashboards keep only hours with 1, so an incomplete hour shows as a gap, never as a low number. A "
+                 "client whose GPUs were uncounted all hour has no sample: read it as incomplete."),
     "gpu:fb_used:bytes": dict(
         steps=["A rename of `DCGM_FI_DEV_FB_USED_BYTES` (GPU memory in use), so the clients dashboard reads only "
                "recorded names."],
@@ -520,6 +542,12 @@ EXPLAIN = {
                "`or up{job=\"prometheus-agg\"} == 0`: B down. `for: 15m`."],
         labels="remote_name, url, or job, instance",
         pitfalls="Only hourly series are sent, so the sent-timestamp lag is normal and not used."),
+    "PrometheusRuleFailures": dict(
+        steps=["`increase(prometheus_rule_evaluation_failures_total[10m]) > 0`: a rule errored,",
+               "`or increase(prometheus_rule_group_iterations_missed_total[10m]) > 0`: a group skipped a run; both "
+               "summed by (job, rule_group), for Prometheus A and B."],
+        labels="job, rule_group",
+        pitfalls="Fires for 10 minutes after a single failure. B's numbers come through A's prometheus-agg scrape."),
     "VllmMetricsMissing": dict(
         steps=["`up{job=\"vllm\"} == 0` `and on (namespace, pod)` Ready `and` older than 15 minutes "
                "(`time() - kube_pod_start_time > 900`), `unless on (node) node:gpu_maintenance:info`. `for: 10m`."],
@@ -557,10 +585,9 @@ EXPLAIN = {
         labels="job and instance, or none for the absent case",
         pitfalls="The job name pattern is not confirmed on every cluster."),
     "GpuNodeWithoutMetrics": dict(
-        steps=["`pod:gpu_requested:count unless on (namespace, pod) gpu:allocated:share`: running GPU pods that "
-               "have no GPU series.",
-               "`count by (node)`: how many per node, `unless on (node) node:gpu_maintenance:info`: not during "
-               "maintenance. `for: 10m`."],
+        steps=["`sum by (node) (pod:gpu_uncounted:count) > 0`: GPUs requested by running pods on the node that DCGM "
+               "does not report, so one missing GPU of an 8-GPU pod counts. Not silenced during maintenance. "
+               "`for: 10m`."],
         labels="node",
         pitfalls="A GPU node with no GPU pods is not detected here (nothing goes uncounted)."),
     "NamespaceWithoutOwner": dict(

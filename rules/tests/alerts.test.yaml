@@ -263,7 +263,7 @@ tests:
               node: node-b
             exp_annotations:
               summary: GPU node node-b runs GPU pods without GPU metrics
-              description: 1 running GPU pod(s) on node node-b have no DCGM metrics, so their GPU usage is not counted.
+              description: 1 GPU(s) requested by running pods on node node-b have no DCGM metrics, so their usage is not counted and the owners' hours are marked incomplete.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-b
 
   - name: test_unowned_gpu_namespace_alerts

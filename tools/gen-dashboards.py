@@ -506,7 +506,9 @@ COMPLETE_CLIENT = COMPLETE + '{client=~"$client"}'
 COVERAGE_H = f"min({hour(COVERAGE)})"
 HEARTBEAT_H = f"max({hour(HEARTBEAT)})"
 COVERAGE_CLIENT = COVERAGE + '{client=~"$client"}'
-COVERAGE_DESC = "Share of each hour in which Prometheus A collected GPU data; an hour is complete at 59/60 or more."
+COVERAGE_DESC = ("Share of each hour in which Prometheus A collected GPU data. A client's hour is complete at 59/60 or more "
+                 "and only if all its requested GPUs were counted in at least 59 minutes (one node's exporter down "
+                 "makes the hour incomplete for the clients on that node).")
 
 
 def fin(m, sel='client=~"$client"'):

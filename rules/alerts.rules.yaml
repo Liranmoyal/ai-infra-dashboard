@@ -66,19 +66,14 @@ groups:
           summary: DCGM exporter target is down or no GPU metrics arrive
           description: GPU metrics are missing, so GPU usage is not being counted.
 
-      # Alert: GPU pods run on a node that sends no GPU metrics.
-      # Running GPU pods with no DCGM series, per node. A GPU node with no GPU
-      # pods is not detected here (nothing goes uncounted); DcgmExporterDown
-      # covers a down exporter target.
+      # Alert: GPUs requested by running pods on a node are missing from the GPU metrics.
+      # Requested GPUs minus the UUIDs DCGM reports for those pods, per node,
+      # so one missing GPU of an 8-GPU pod counts too. Not silenced during
+      # maintenance: a running pod's GPUs must be counted. A GPU node with no
+      # GPU pods is not detected here; DcgmExporterDown covers a down target.
       - alert: GpuNodeWithoutMetrics
-        expr: |2
-              count by (node) (
-                  pod:gpu_requested:count
-                unless on (namespace, pod)
-                  gpu:allocated:share
-              )
-            unless on (node)
-              node:gpu_maintenance:info
+        expr: |
+          sum by (node) (pod:gpu_uncounted:count) > 0
         for: 10m
         labels:
           severity: warning
@@ -86,7 +81,7 @@ groups:
         annotations:
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
           summary: GPU node {{ $labels.node }} runs GPU pods without GPU metrics
-          description: '{{ $value }} running GPU pod(s) on node {{ $labels.node }} have no DCGM metrics, so their GPU usage is not counted.'
+          description: '{{ $value }} GPU(s) requested by running pods on node {{ $labels.node }} have no DCGM metrics, so their usage is not counted and the owners'' hours are marked incomplete.'
 
       # Alert: a namespace uses GPUs but has no owner.
       # Only namespaces holding GPUs: most platform namespaces have no owner.

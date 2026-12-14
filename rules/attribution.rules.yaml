@@ -133,6 +133,41 @@ groups:
         expr: |
           sum by (client, workload_type) (gpu:allocated:share)
 
+      # How many GPUs does each running pod request that the GPU metrics do not show?
+      # Requested GPUs minus the pod's UUIDs in gpu:allocated:share, at least 0:
+      # a node whose exporter is gone, or one of a pod's 8 GPUs missing.
+      - record: pod:gpu_uncounted:count
+        expr: |
+          clamp_min(
+              pod:gpu_requested:count
+            - on (namespace, pod) group_left ()
+              (
+                  count by (namespace, pod) (group by (namespace, pod, UUID) (gpu:allocated:share))
+                or on (namespace, pod)
+                  pod:gpu_requested:count * 0
+              ),
+            0
+          )
+
+      # How many requested GPUs of each client are not counted right now (0 = all counted)?
+      - record: client:gpu_uncounted:count
+        expr: |
+          sum by (client) (
+              pod:gpu_uncounted:count
+            * on (namespace) group_left (client)
+              (
+                  namespace:client:info
+                or on (namespace)
+                  label_replace(group by (namespace) (pod:gpu_uncounted:count), "client", "unattributed", "", "")
+              )
+          )
+
+      # Are all of each client's requested GPUs counted this minute (1 = yes, 0 = no)?
+      # client:gpu_hour_complete_v1:1h sums this over the hour.
+      - record: client:gpu_fully_counted:bool
+        expr: |
+          client:gpu_uncounted:count == bool 0
+
       # How many GPUs' worth of busy time does each client use right now?
       # Busy GPUs per client: busy ratio weighted by the allocated share.
       - record: client:gpu_busy:sum

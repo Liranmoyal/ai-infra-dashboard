@@ -357,3 +357,105 @@ tests:
       - expr: client:vllm_tokens_v1:1h
         eval_time: 61m
         exp_samples: []
+
+  # Coverage is a cluster-wide heartbeat: it stays 1 when one node loses its
+  # exporter. team-x's pod p1 on node-a is counted, its pod p3 on node-b is
+  # not (no DCGM series at all): team-x's hours are incomplete, the
+  # heartbeat stays complete, and GpuNodeWithoutMetrics names node-b
+  # (no maintenance silence: a running pod's GPUs must be counted).
+  - name: test_one_node_without_dcgm_marks_client_hour_incomplete
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x150'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x150'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p3", container="c", node="node-b", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x150'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x150'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p3", phase="Running"}'
+        values: '1x150'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="node-b"}'
+        values: '1x150'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.5x150'
+    promql_expr_test:
+      - expr: client:gpu_uncounted:count
+        eval_time: 30m
+        exp_samples:
+          - labels: 'client:gpu_uncounted:count{client="team-x"}'
+            value: 1
+      - expr: client:gpu_hour_heartbeat_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_heartbeat_v1:1h'
+            value: 1
+      - expr: client:gpu_hour_coverage_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_coverage_v1:1h{client="team-x"}'
+            value: 1
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 0
+      - expr: sum by (node) (ALERTS{alertname="GpuNodeWithoutMetrics", alertstate="firing"})
+        eval_time: 2h
+        exp_samples:
+          - labels: '{node="node-b"}'
+            value: 1
+
+  # One of a pod's GPUs is missing from DCGM (it requests 2, DCGM shows 1):
+  # the hour is incomplete although the pod and its node report.
+  - name: test_missing_gpu_of_a_pod_marks_hour_incomplete
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x150'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '2x150'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x150'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.5x150'
+    promql_expr_test:
+      - expr: pod:gpu_uncounted:count
+        eval_time: 30m
+        exp_samples:
+          - labels: 'pod:gpu_uncounted:count{namespace="ns-a", pod="p1", node="node-a"}'
+            value: 1
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 0
+
+  # Tolerance: a GPU missing for one minute of an hour still gives a complete
+  # hour (59 counted minutes); missing for two minutes does not.
+  - name: test_uncounted_tolerance_is_one_minute
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x200'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '2x200'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x200'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.5x200'
+      # GPU-2 is gone (stale) at 1h30m, and at 2h30m and 2h31m.
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-2", gpu="1", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.5x89 stale 0.5x58 stale stale 0.5x50'
+    promql_expr_test:
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 1
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 3h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 0

@@ -12,7 +12,8 @@
 # rewritten. A change of definition gets new names (_v2), never edits these.
 #
 # An hour with no client:gpu_hour_complete_v1:1h sample for a client must be
-# read as incomplete, never as zero. client:gpu_hour_heartbeat_v1:1h has no
+# read as incomplete, never as zero (a client whose GPUs were all uncounted
+# for the whole hour has no sample at all). client:gpu_hour_heartbeat_v1:1h has no
 # client label and is written every hour, even with no GPU allocated; when it
 # is missing the minute-0 evaluation was lost and FinalizedHourMissing fires.
 #
@@ -165,7 +166,14 @@ groups:
               (minute() == 0)
 
       # Is the past hour complete enough to publish for this client (1 = yes, 0 = no)?
-      # 1 only when at most one minute of the hour is missing, else 0.
+      # 1 only when at most one minute of the hour is missing cluster-wide AND
+      # all of the client's requested GPUs were counted in at least 59 minutes
+      # (client:gpu_fully_counted:bool): one node's exporter down, or one of a
+      # pod's GPUs missing, makes the hour incomplete for that client only.
       - record: client:gpu_hour_complete_v1:1h
-        expr: |
-          (client:gpu_hour_coverage_v1:1h >= bool 59 / 60) and on () (minute() == 0)
+        expr: |2
+                (client:gpu_hour_coverage_v1:1h >= bool 59 / 60)
+              * on (client)
+                (sum_over_time(client:gpu_fully_counted:bool[1h] offset 1m) >= bool 59)
+            and on ()
+              (minute() == 0)

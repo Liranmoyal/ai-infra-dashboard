@@ -206,3 +206,25 @@ tests:
               summary: Kueue reserved a GPU for aid-demo/gpu-train-a-1, but aid-demo/qwen-predictor-1 holds it
               description: Pod aid-demo/gpu-train-a-1 (client demo-team, ClusterQueue demo-team) was admitted by Kueue but has been Pending for 15 minutes. GPU GPU-1 on node-a is held by aid-demo/qwen-predictor-1 (client demo-team), which Kueue does not manage. Move that workload under Kueue or lower the quota to the GPUs Kueue really controls.
               dashboard: /d/gpu-clients/gpu-clients?var-client=demo-team
+
+  - name: test_prometheus_rule_failures
+    interval: 1m
+    input_series:
+      - series: 'prometheus_rule_evaluation_failures_total{job="prometheus-raw", instance="localhost:9090", rule_group="/etc/prometheus/rules/hourly.rules.yaml;gpu-hourly-v1"}'
+        values: '0x10 1x20'
+      - series: 'prometheus_rule_group_iterations_missed_total{job="prometheus-agg", instance="prometheus-agg:9090", rule_group="/etc/prometheus/rules-agg/finalized.rules.yaml;finalized-agg"}'
+        values: '0x20 2x10'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="PrometheusRuleFailures"})
+        eval_time: 10m
+        exp_samples: []
+      - expr: count by (job) (ALERTS{alertstate="firing", alertname="PrometheusRuleFailures"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{job="prometheus-raw"}'
+            value: 1
+      - expr: count by (job) (ALERTS{alertstate="firing", alertname="PrometheusRuleFailures"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{job="prometheus-agg"}'
+            value: 1
