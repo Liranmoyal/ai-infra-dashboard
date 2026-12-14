@@ -13,9 +13,9 @@ check-tools:
 
 test-rules:
 	@set -e; files=$$(ls rules/*.rules.yaml 2>/dev/null || true); \
-	if [ -z "$$files" ]; then echo "no rules yet"; exit 0; fi; \
-	promtool check rules $$files; \
 	tests=$$(ls rules/tests/*.test.yaml 2>/dev/null || true); \
+	if [ -z "$$files" ] && [ -z "$$tests" ]; then echo "no rules yet"; exit 0; fi; \
+	if [ -n "$$files" ]; then promtool check rules $$files; else echo "no rules yet"; fi; \
 	if [ -n "$$tests" ]; then promtool test rules $$tests; else echo "no rule tests yet"; fi
 
 test-manifests:
@@ -24,9 +24,9 @@ test-manifests:
 
 test-dashboards:
 	@set -e; files=$$(ls dashboards/*.json 2>/dev/null || true); \
-	if [ -z "$$files" ]; then echo "no dashboards yet"; exit 0; fi; \
-	for f in $$files; do jq empty "$$f"; done; echo "dashboards parse"; \
-	if [ -x tests/check-dashboards.sh ]; then tests/check-dashboards.sh; fi
+	if [ -z "$$files" ]; then echo "no dashboards yet"; else \
+	for f in $$files; do jq empty "$$f"; done; echo "dashboards parse"; fi; \
+	if [ -f tests/check-dashboards.sh ]; then bash tests/check-dashboards.sh; fi
 
 package:
 	@echo "package: not implemented" >&2; exit 1
