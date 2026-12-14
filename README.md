@@ -15,6 +15,8 @@ Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 - Quota set directly on a Kueue Cohort object is not counted: only ClusterQueue nominal quota is.
 - Mirroring: the `oc image mirror` and `oc-mirror` commands below follow the documentation but were not run.
 - The Prometheus B backup and re-sync commands below were not run.
+- Not seen live: `kube_pod_status_unschedulable` (KueueReservedNotAllocated) and MIG or `nvidia.com/gpu.shared` capacity in `kube_node_status_capacity` (GpuResourceNotCounted) follow the kube-state-metrics documentation; Prometheus B sending its alert to Alertmanager.
+- Pod churn and completeness: an hour is complete for a client only if all its requested GPUs were counted in 59 of 60 minutes. Whether pod starts and stops leave a minute in which kube-state-metrics and DCGM disagree has not been measured; a client with many short pods may see more incomplete hours.
 
 ## Prerequisites
 
