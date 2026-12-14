@@ -38,6 +38,8 @@ Stream labels seen (ViaQ, Logging 6.6): `log_type`, `openshift_log_type`, `kuber
 `kubernetes_pod_name`, `kubernetes_container_name`, `kubernetes_host`, and the same as `k8s_namespace_name`,
 `k8s_pod_name`, `k8s_container_name`, `k8s_node_name`. Node journal lines have no namespace label. The line is
 JSON, and kernel messages have `"TRANSPORT":"kernel"`. The application tenant's `/labels` returns no data to a
-non-admin token. Queries work.
+non-admin token. Queries work. For such a token the gateway also limits application-tenant queries to existing
+namespaces: a namespace matcher must list names (`=~"a|b"`); a wildcard (`=~"aid-.*"`) gets 400 Bad Request. Logs of
+a deleted namespace stop showing.
 
 Remove it with `oc delete -f` on the same files, in reverse order, and delete the Secret `logging-loki-s3`.

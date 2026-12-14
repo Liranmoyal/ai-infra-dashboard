@@ -757,6 +757,8 @@ COMPONENTS = [("GPU Operator", "$gpu_operator_ns", "gpu-operator-.*"),
               ("llm-d scheduler", "${llmd_ns:pipe}", "$llmd_pod_regex")]
 # Loki: label names and tenants are variables; node journal lines have an empty namespace label.
 NODE_LOGS = '{${log_type_label}="${infra_log_type}", ${ns_label}="", ${host_label}=~`${node:regex}`}'
+# Namespace names only, no wildcards: the LokiStack gateway answers 400 to a wildcard namespace matcher in the
+# application tenant for a non-admin token.
 OPS_SEL = ('${ns_label}!="", '
            '${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`')
 OPS_LOGS = {"app": '{${log_type_label}="${app_log_type}", ' + OPS_SEL + "}",
