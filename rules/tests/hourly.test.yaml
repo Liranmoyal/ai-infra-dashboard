@@ -1,0 +1,324 @@
+# Hourly finalized series. One running GPU pod in namespace ns-a (client
+# team-x) unless a test says otherwise. Input label names are not yet
+# confirmed live; see the header of rules/attribution.rules.yaml.
+rule_files:
+  - ../attribution.rules.yaml
+  - ../hourly.rules.yaml
+  - ../alerts.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: test_one_sample_per_hour
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x240'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x240'
+      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x240'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
+        values: '1x240'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.25x240'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.5x240'
+    # The window (30m, 3h30m] holds exactly the samples written at 1h, 2h, 3h.
+    promql_expr_test:
+      - expr: count_over_time(client:gpu_allocated_hours_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{client="team-x", workload_type="other"}'
+            value: 3
+      - expr: count_over_time(client:gpu_busy_hours_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{client="team-x", workload_type="other"}'
+            value: 3
+      - expr: count_over_time(client:gpu_idle_hours_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{client="team-x", workload_type="other"}'
+            value: 3
+      - expr: count_over_time(client:gpu_efficiency_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{client="team-x", workload_type="other"}'
+            value: 3
+      - expr: count_over_time(client:gpu_hour_complete_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{client="team-x"}'
+            value: 3
+      - expr: count_over_time(client:gpu_hour_coverage_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{client="team-x"}'
+            value: 3
+      - expr: count_over_time(client:gpu_busy_hours_degraded_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{client="team-x", workload_type="other"}'
+            value: 3
+      - expr: count_over_time(client:gpu_hour_heartbeat_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{}'
+            value: 3
+      - expr: client:gpu_efficiency_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_efficiency_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.5
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 1
+
+  # team-x holds its GPU all hour at 25% busy; team-y's pod starts at 1h30m,
+  # so in the hour ending at 2h it has 30 one-minute samples at 50% busy.
+  - name: test_idle_equals_allocated_minus_busy
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x180'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x180'
+      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x180'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
+        values: '1x180'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.25x180'
+      - series: 'kube_namespace_labels{namespace="ns-b", label_client="team-y"}'
+        values: '1x180'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-b", pod="p2", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '_x90 1x89'
+      - series: 'kube_pod_status_phase{namespace="ns-b", pod="p2", phase="Running"}'
+        values: '_x90 1x89'
+      - series: 'kube_pod_labels{namespace="ns-b", pod="p2"}'
+        values: '_x90 1x89'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-2", gpu="1", modelName="NVIDIA L4", hostname="node-a", namespace="ns-b", pod="p2"}'
+        values: '_x90 0.5x89'
+    promql_expr_test:
+      - expr: client:gpu_allocated_hours_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_allocated_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 1
+          - labels: 'client:gpu_allocated_hours_v1:1h{client="team-y", workload_type="other"}'
+            value: 0.5
+      - expr: client:gpu_busy_hours_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_busy_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.25
+          - labels: 'client:gpu_busy_hours_v1:1h{client="team-y", workload_type="other"}'
+            value: 0.25
+      - expr: client:gpu_idle_hours_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_idle_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.75
+          - labels: 'client:gpu_idle_hours_v1:1h{client="team-y", workload_type="other"}'
+            value: 0.25
+
+  # All inputs go stale at 70m and return at 90m (20 minutes missing): the
+  # hour ending at 2h is incomplete and its busy hours cover 40 minutes only.
+  - name: test_gap_marks_hour_incomplete
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x69 stale _x19 1x110'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x69 stale _x19 1x110'
+      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x69 stale _x19 1x110'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
+        values: '1x69 stale _x19 1x110'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.25x69 stale _x19 0.25x110'
+    promql_expr_test:
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 1h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 1
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 0
+      - expr: client:gpu_hour_coverage_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_coverage_v1:1h{client="team-x"}'
+            value: 0.6666666666666666
+      - expr: client:gpu_hour_heartbeat_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_heartbeat_v1:1h'
+            value: 0.6666666666666666
+      - expr: client:gpu_busy_hours_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_busy_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.16666666666666666
+
+  # A 5-minute outage (70m to 74m) already makes the hour incomplete.
+  - name: test_short_gap_marks_hour_incomplete
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x69 stale _x4 1x125'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x69 stale _x4 1x125'
+      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x69 stale _x4 1x125'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
+        values: '1x69 stale _x4 1x125'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.25x69 stale _x4 0.25x125'
+    promql_expr_test:
+      - expr: client:gpu_hour_coverage_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_coverage_v1:1h{client="team-x"}'
+            value: 0.9166666666666666
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 0
+
+  # One missing minute (70m) is the most a complete hour may lose (59/60).
+  - name: test_one_minute_gap_still_complete
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x69 stale 1x130'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x69 stale 1x130'
+      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x69 stale 1x130'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
+        values: '1x69 stale 1x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.25x69 stale 0.25x130'
+    promql_expr_test:
+      - expr: client:gpu_hour_coverage_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_coverage_v1:1h{client="team-x"}'
+            value: 0.9833333333333333
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
+            value: 1
+
+  # team-x's GPU has profiling fields; team-y's GPU only GPU_UTIL_RATIO, so all
+  # of team-y's busy hours are degraded and none of team-x's are.
+  - name: test_degraded_busy_hours_marked
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x180'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x180'
+      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x180'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
+        values: '1x180'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.25x180'
+      - series: 'kube_namespace_labels{namespace="ns-b", label_client="team-y"}'
+        values: '1x180'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-b", pod="p2", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x180'
+      - series: 'kube_pod_status_phase{namespace="ns-b", pod="p2", phase="Running"}'
+        values: '1x180'
+      - series: 'kube_pod_labels{namespace="ns-b", pod="p2"}'
+        values: '1x180'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{UUID="GPU-2", gpu="1", modelName="NVIDIA L4", hostname="node-a", namespace="ns-b", pod="p2"}'
+        values: '0.5x180'
+    promql_expr_test:
+      - expr: client:gpu_busy_hours_degraded_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_busy_hours_degraded_v1:1h{client="team-x", workload_type="other"}'
+            value: 0
+          - labels: 'client:gpu_busy_hours_degraded_v1:1h{client="team-y", workload_type="other"}'
+            value: 0.5
+      - expr: client:gpu_busy_hours_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_busy_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.25
+          - labels: 'client:gpu_busy_hours_v1:1h{client="team-y", workload_type="other"}'
+            value: 0.5
+
+  # No GPU allocated anywhere: no per-client sample, but the cluster-wide
+  # heartbeat is still written each hour and FinalizedHourMissing stays quiet.
+  - name: test_idle_cluster_writes_heartbeat
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x240'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a"}'
+        values: '0x240'
+    promql_expr_test:
+      - expr: client:gpu_hour_heartbeat_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_hour_heartbeat_v1:1h'
+            value: 1
+      - expr: count_over_time(client:gpu_hour_heartbeat_v1:1h[3h])
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{}'
+            value: 3
+      - expr: client:gpu_hour_complete_v1:1h
+        eval_time: 2h
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 2h30m
+        alertname: FinalizedHourMissing
+        exp_alerts: []
+
+  # Busy changes from 25% to 75% at 60m. Each hour's sample is written once at
+  # the hour boundary and nothing is written between boundaries.
+  - name: test_two_hours_do_not_change_after_publish
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x180'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x180'
+      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x180'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
+        values: '1x180'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.25x59 0.75x120'
+    promql_expr_test:
+      - expr: client:gpu_busy_hours_v1:1h
+        eval_time: 1h
+        exp_samples:
+          - labels: 'client:gpu_busy_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.25
+      - expr: count_over_time(client:gpu_busy_hours_v1:1h[58m])
+        eval_time: 1h59m
+        exp_samples: []
+      - expr: client:gpu_busy_hours_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_busy_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.75
+      - expr: client:gpu_busy_hours_v1:1h offset 1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_busy_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.25
