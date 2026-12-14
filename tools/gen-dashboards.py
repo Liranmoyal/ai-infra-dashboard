@@ -154,7 +154,7 @@ PANEL_HELP = {
     "Allocated GPUs by workload type (live)": "GPUs held right now by model servers (inference), notebooks (workbench) and everything else.",
     "Unattributed GPUs allocated now": "GPUs held right now by namespaces without an owner. 0 is good.",
     "Quota, reserved, allocated, busy per client (now)": "The GPU funnel per client: promised by Kueue (quota), set aside for admitted jobs (reserved), used by admitted jobs, held by any pod (allocated), and actually working (busy). Each step should be close to the one before; a big drop shows where GPUs are lost.",
-    "Quota held but not busy": "GPUs a client has reserved in Kueue but does not keep busy right now. 0 is good; a high number means quota is held idle while others may wait.",
+    "Quota held but not busy": "GPUs a client has reserved in Kueue but its Kueue jobs do not keep busy right now (GPUs outside Kueue do not count). 0 is good; a high number means quota is held idle while others may wait.",
     "Quota, reserved and busy GPUs over time": "Kueue quota, reserved GPUs and busy GPUs per client over time. Busy far below reserved means reserved GPUs sit idle.",
     "Pending Kueue workloads": "Jobs waiting for Kueue quota, per client. 0 is good; workloads pending for long mean the quota is too small or used up.",
     "Quota GPU-hours vs allocated GPU-hours per hour (finalized)": "For each finished UTC hour: GPU-hours promised by Kueue and GPU-hours actually held. Quota well above allocated means unused promise.",
@@ -664,7 +664,7 @@ def clients():
              "'shared' = a ClusterQueue used by several clients). Allocated and busy count every GPU pod, also "
              "pods outside Kueue.", noValue="-", overrides=[cap_override("Reserved (% of quota)")]), 16, 6)
     L.add(stat("Quota held but not busy", f"sum(client:kueue_gpu_reserved_not_busy:sum{csel})",
-               "Reserved GPUs minus busy GPU equivalents, summed over the selected clients.", "none",
+               "Reserved GPUs minus busy GPU equivalents of Kueue-managed pods, summed over the selected clients.", "none",
                steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.5}], noValue="no Kueue quota"), 8, 6)
     L.add(ts("Quota, reserved and busy GPUs over time", [
         t(f"sum by (client) (client:kueue_gpu_quota:sum{csel})", "{{client}} quota", "A"),

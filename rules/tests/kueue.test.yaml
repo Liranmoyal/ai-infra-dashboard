@@ -96,12 +96,78 @@ tests:
         values: '1x10'
       - series: 'kube_pod_status_phase{phase="Running", namespace="ns-a", pod="p"}'
         values: '1x10'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="p", label_kueue_x_k8s_io_cluster_queue_name="cq-a"}'
+        values: '1x10'
     promql_expr_test:
       - expr: client:kueue_gpu_reserved_not_busy:sum
         eval_time: 5m
         exp_samples:
           - labels: 'client:kueue_gpu_reserved_not_busy:sum{client="team-a"}'
             value: 1.75
+
+  # Review example: team-a reserves 4 GPUs in Kueue and its Kueue pod is idle,
+  # while 4 busy GPUs of an inference Deployment outside Kueue (no cluster-queue
+  # label) belong to the same client. Only Kueue pods count as busy: 4, not 0.
+  # cq-s is shared by team-a and team-b: 2 reserved, a Kueue pod of team-b on it
+  # is fully busy on 1 GPU, so 1 of shared's reservation is idle (not 2).
+  - name: test_kueue_reserved_not_busy_ignores_pods_outside_kueue
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+        values: '1x10'
+      - series: 'kube_namespace_labels{namespace="ns-b", label_client="team-b"}'
+        values: '1x10'
+      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+        values: '1x10'
+      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="shared", cluster_queue="cq-s"}'
+        values: '1x10'
+      - series: 'ocpai_localqueue_info{namespace="ns-b", local_queue="shared", cluster_queue="cq-s"}'
+        values: '1x10'
+      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+        values: '4x10'
+      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="cq-s", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+        values: '2x10'
+      # team-a Kueue pod, idle
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="ns-a", pod="train"}'
+        values: '0x10'
+      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="ns-a", pod="train", node="n1"}'
+        values: '1x10'
+      - series: 'kube_pod_status_phase{phase="Running", namespace="ns-a", pod="train"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="train", label_kueue_x_k8s_io_cluster_queue_name="cq-a"}'
+        values: '1x10'
+      # team-a inference pod outside Kueue, 4 GPUs fully busy
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="1", UUID="GPU-1", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
+        values: '1x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="2", UUID="GPU-2", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
+        values: '1x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="3", UUID="GPU-3", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
+        values: '1x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="4", UUID="GPU-4", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="ns-a", pod="inf", node="n1"}'
+        values: '4x10'
+      - series: 'kube_pod_status_phase{phase="Running", namespace="ns-a", pod="inf"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{namespace="ns-a", pod="inf"}'
+        values: '1x10'
+      # team-b Kueue pod on the shared ClusterQueue, fully busy
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0", UUID="GPU-5", modelName="M", hostname="n2", namespace="ns-b", pod="sh"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="ns-b", pod="sh", node="n2"}'
+        values: '1x10'
+      - series: 'kube_pod_status_phase{phase="Running", namespace="ns-b", pod="sh"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{namespace="ns-b", pod="sh", label_kueue_x_k8s_io_cluster_queue_name="cq-s"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: client:kueue_gpu_reserved_not_busy:sum
+        eval_time: 5m
+        exp_samples:
+          - labels: 'client:kueue_gpu_reserved_not_busy:sum{client="team-a"}'
+            value: 4
+          - labels: 'client:kueue_gpu_reserved_not_busy:sum{client="shared"}'
+            value: 1
 
   # 2 GPUs of quota for the whole hour 00:00-01:00, written at 01:00 only.
   - name: test_gpu_quota_hours

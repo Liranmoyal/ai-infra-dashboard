@@ -375,11 +375,16 @@ EXPLAIN = {
         pitfalls="Counts workloads, not GPUs."),
     "client:kueue_gpu_reserved_not_busy:sum": dict(
         steps=["`sum by (client) (client:kueue_gpu_reserved:sum)`: reserved GPUs per client.",
-               "`- (sum by (client) (client:gpu_busy:sum) or ... * 0)`: minus busy GPU equivalents; a client with no "
-               "busy series counts as 0 busy.",
-               "`clamp_min(..., 0)`: never below 0 (busy GPUs outside Kueue would make it negative)."],
+               "`sum by (namespace, pod) (gpu:busy:ratio * ... gpu:allocated:share)`: busy GPU equivalents per pod.",
+               "`* on (namespace, pod) group_left (client) (... kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=\"\"} "
+               "... * on (cluster_queue) group_left (client) cluster_queue:client:info)`: keep only Kueue-managed pods "
+               "and give each the owner of its ClusterQueue (the same owner as the reservation, so a shared "
+               "ClusterQueue's busy pods count for `shared`).",
+               "`- (sum by (client) (...) or ... * 0)`: reserved minus busy; a client with no busy Kueue pod counts as 0 busy.",
+               "`clamp_min(..., 0)`: never below 0."],
         labels="client",
-        pitfalls="Busy includes GPUs outside Kueue, so a client with both may look better than its Kueue jobs are."),
+        pitfalls="GPUs outside Kueue are left out on purpose (they do not use the reservation). A Kueue pod whose "
+                 "cluster-queue label is missing from kube-state-metrics counts as not busy."),
     "client:gpu_quota_hours_v1:1h": dict(
         steps=["`sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60`: GPU-hours of quota in the past "
                "hour, same pattern as client:gpu_allocated_hours_v1:1h.",

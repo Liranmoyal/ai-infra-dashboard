@@ -11,6 +11,7 @@
 #                                                              -> gpu:assignment_info
 #   kube_pod_status_ready, kube_pod_status_phase               -> pod:status_ready:bool
 #   vllm:prompt_tokens_total, vllm:generation_tokens_total     -> client:vllm_tokens:rate5m
+#   kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name}   -> client:kueue_gpu_reserved_not_busy:sum
 groups:
   - name: gpu-dashboard
     interval: 1m
@@ -141,14 +142,35 @@ groups:
           )
 
       # GPUs a client has reserved in Kueue but does not keep busy (reserved minus busy, at least 0).
-      # Clients with no busy series count as 0 busy.
+      # Busy counts only Kueue-managed pods (pod label kueue.x-k8s.io/cluster-queue-name), and is
+      # owned through the pod's ClusterQueue (cluster_queue:client:info), the same mapping as the
+      # reservation: busy GPUs outside Kueue no longer hide idle reserved ones, and the busy pods of
+      # a shared ClusterQueue count for client="shared", so "shared" is not shown as wholly idle.
+      # Clients with no busy Kueue pod count as 0 busy.
       - record: client:kueue_gpu_reserved_not_busy:sum
         expr: |
           clamp_min(
               sum by (client) (client:kueue_gpu_reserved:sum)
             -
               (
-                  sum by (client) (client:gpu_busy:sum)
+                  sum by (client) (
+                      sum by (namespace, pod) (
+                          gpu:busy:ratio
+                        * ignoring (degraded, client, workload_type) group_left ()
+                          gpu:allocated:share
+                      )
+                    * on (namespace, pod) group_left (client)
+                      (
+                          group by (namespace, pod, cluster_queue) (
+                            label_replace(
+                              kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                              "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
+                            )
+                          )
+                        * on (cluster_queue) group_left (client)
+                          cluster_queue:client:info
+                      )
+                  )
                 or
                   sum by (client) (client:kueue_gpu_reserved:sum) * 0
               ),

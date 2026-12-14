@@ -843,7 +843,24 @@ clamp_min(
     sum by (client) (client:kueue_gpu_reserved:sum)
   -
     (
-        sum by (client) (client:gpu_busy:sum)
+        sum by (client) (
+            sum by (namespace, pod) (
+                gpu:busy:ratio
+              * ignoring (degraded, client, workload_type) group_left ()
+                gpu:allocated:share
+            )
+          * on (namespace, pod) group_left (client)
+            (
+                group by (namespace, pod, cluster_queue) (
+                  label_replace(
+                    kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                    "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
+                  )
+                )
+              * on (cluster_queue) group_left (client)
+                cluster_queue:client:info
+            )
+        )
       or
         sum by (client) (client:kueue_gpu_reserved:sum) * 0
     ),
@@ -854,12 +871,14 @@ clamp_min(
 How it works:
 
 - `sum by (client) (client:kueue_gpu_reserved:sum)`: reserved GPUs per client.
-- `- (sum by (client) (client:gpu_busy:sum) or ... * 0)`: minus busy GPU equivalents; a client with no busy series counts as 0 busy.
-- `clamp_min(..., 0)`: never below 0 (busy GPUs outside Kueue would make it negative).
+- `sum by (namespace, pod) (gpu:busy:ratio * ... gpu:allocated:share)`: busy GPU equivalents per pod.
+- `* on (namespace, pod) group_left (client) (... kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""} ... * on (cluster_queue) group_left (client) cluster_queue:client:info)`: keep only Kueue-managed pods and give each the owner of its ClusterQueue (the same owner as the reservation, so a shared ClusterQueue's busy pods count for `shared`).
+- `- (sum by (client) (...) or ... * 0)`: reserved minus busy; a client with no busy Kueue pod counts as 0 busy.
+- `clamp_min(..., 0)`: never below 0.
 
 Labels out: client.
 
-Pitfalls: Busy includes GPUs outside Kueue, so a client with both may look better than its Kueue jobs are.
+Pitfalls: GPUs outside Kueue are left out on purpose (they do not use the reservation). A Kueue pod whose cluster-queue label is missing from kube-state-metrics counts as not busy.
 
 ## capacity.rules.yaml
 
