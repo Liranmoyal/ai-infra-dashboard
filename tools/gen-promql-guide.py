@@ -146,7 +146,7 @@ problem. Tests are in `rules/tests/`.
 | KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated (KV high alone: dashboard only); test `test_vllm_kv_cache_needs_waiting_or_preemption` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
 | XID error | XIDs 13, 31, 43, 45 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
-| Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod Pending 15m while a pod outside Kueue holds the GPU | KueueReservedNotAllocated; test `test_kueue_reserved_not_allocated_names_the_holder` |
+| Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod unschedulable 15m while pods outside Kueue hold GPUs (an image pull does not count) | KueueReservedNotAllocated; tests `test_kueue_reserved_not_allocated_only_unschedulable`, `test_kueue_reserved_not_allocated_needs_a_non_kueue_holder` (health) |
 | Kueue quota full | A full quota is what a quota is for (KueueQuotaUsage only warns) | Full and reserved GPUs not busy (also with no pod running), or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; tests `test_kueue_quota_blocked_and_idle` (capacity), `test_kueue_quota_idle_with_no_running_pod` (kueue) |
 | Fleet fully allocated | Allocation is not use | Allocated at critical and busy below 30% | GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle` |
 | New vLLM pod: GPU allocated, busy 0, not Ready | The model is loading | Ready pod older than 15m without metrics; idle for 2h | VllmMetricsMissing, ClientGpuIdle (2h); test `test_vllm_metrics_missing_grace_and_maintenance` |
@@ -536,10 +536,9 @@ EXPLAIN = {
         labels="node", pitfalls="The silence it gives is capped on purpose: a longer maintenance gets its alerts "
                                 "back and GpuNodeMaintenanceLong."),
     "gpu:non_kueue_holder:info": dict(
-        steps=["`gpu:assignment_info unless on (namespace, pod) kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=\"\"}`: "
-               "GPUs held by pods Kueue does not manage.",
-               "`label_replace` copies namespace, pod, client to holder_namespace, holder_pod, holder_client."],
-        labels="UUID, gpu, hostname, namespace, pod, client, holder_*", pitfalls="Kueue pods carry the cluster-queue-name label once admitted."),
+        steps=["`gpu:assignment_info{pod!=\"\"} unless on (namespace, pod) kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=\"\"}`: "
+               "GPUs held by pods Kueue does not manage (unheld GPUs left out)."],
+        labels="UUID, gpu, hostname, namespace, pod, client", pitfalls="Kueue pods carry the cluster-queue-name label once admitted."),
     "GpuDriverUpgradeStuck": dict(
         steps=["State upgrade-failed for 5m (reason=failed), or any other state except upgrade-done and "
                "upgrade-required (queued) for 1h (reason=timeout)."],
@@ -573,12 +572,13 @@ EXPLAIN = {
                "healthy Kueue target. `for: 15m`."],
         labels="none", pitfalls="Without LocalQueues Kueue is optional and stays quiet."),
     "KueueReservedNotAllocated": dict(
-        steps=["Pods with the Kueue cluster-queue-name label, Pending, asking for a GPU.",
+        steps=["Pods with the Kueue cluster-queue-name label, unschedulable (`kube_pod_status_unschedulable == 1`), "
+               "asking for a GPU.",
                "`* on (cluster_queue) group_left (client) cluster_queue:client:info`: the queue's client.",
-               "`* on () group_left (holder_..., UUID, gpu, hostname) topk(1, gpu:non_kueue_holder:info)`: one GPU "
-               "holder outside Kueue; no holder, no alert. `for: 15m`."],
-        labels="namespace, pod, cluster_queue, client, holder_namespace, holder_pod, holder_client, UUID, gpu, hostname",
-        pitfalls="Names one holder; there may be more."),
+               "`and on () count(gpu:non_kueue_holder:info)`: only while some GPU is held outside Kueue. `for: 15m`."],
+        labels="namespace, pod, cluster_queue, client",
+        pitfalls="It does not name the holders (there may be many); the description points to the GPU assignments "
+                 "table on the GPU fleet dashboard."),
     "Watchdog": dict(
         steps=["`vector(1)`: always fires."], labels="none",
         pitfalls="Route to a dead man's switch; its silence means Prometheus A or the alert path is down."),

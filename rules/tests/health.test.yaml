@@ -163,21 +163,32 @@ tests:
         eval_time: 30m
         exp_samples: []
 
-  # The sandbox demo: gpu-train-a is admitted by Kueue but Pending, because
-  # the vLLM predictor (outside Kueue) holds the only GPU.
-  - name: test_kueue_reserved_not_allocated_names_the_holder
+  # The sandbox demo: gpu-train-a is admitted by Kueue but unschedulable,
+  # because the vLLM predictor (outside Kueue) holds the only GPU.
+  # img-pull-1 is admitted and Pending too, but scheduled (pulling its
+  # image): quiet. cpu-batch-1 asks for no GPU: quiet.
+  - name: test_kueue_reserved_not_allocated_only_unschedulable
     interval: 1m
     input_series:
       - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
         values: '1x30'
       - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", phase="Pending"}'
         values: '1x30'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1"}'
+        values: '1x30'
       - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", container="c", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x30'
-      # cpu-batch: admitted, Pending, but asks for no GPU: quiet.
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="img-pull-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
+        values: '1x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="aid-demo", pod="img-pull-1", phase="Pending"}'
+        values: '1x30'
+      - series: 'kube_pod_status_scheduled{job="kube-state-metrics", namespace="aid-demo", pod="img-pull-1", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="img-pull-1", container="c", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x30'
       - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="cpu-batch-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
         values: '1x30'
-      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="aid-demo", pod="cpu-batch-1", phase="Pending"}'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="aid-demo", pod="cpu-batch-1"}'
         values: '1x30'
       - series: 'cluster_queue:client:info{cluster_queue="demo-team", client="demo-team"}'
         values: '1x30'
@@ -199,16 +210,32 @@ tests:
               pod: gpu-train-a-1
               cluster_queue: demo-team
               client: demo-team
-              holder_namespace: aid-demo
-              holder_pod: qwen-predictor-1
-              holder_client: demo-team
-              UUID: GPU-1
-              gpu: "0"
-              hostname: node-a
             exp_annotations:
-              summary: Kueue reserved a GPU for aid-demo/gpu-train-a-1, but aid-demo/qwen-predictor-1 holds it
-              description: Pod aid-demo/gpu-train-a-1 (client demo-team, ClusterQueue demo-team) was admitted by Kueue but has been Pending for 15 minutes. GPU GPU-1 on node-a is held by aid-demo/qwen-predictor-1 (client demo-team), which Kueue does not manage. Move that workload under Kueue or lower the quota to the GPUs Kueue really controls.
-              dashboard: /d/gpu-clients/gpu-clients?var-client=demo-team
+              summary: Kueue admitted aid-demo/gpu-train-a-1, but no GPU is free for it
+              description: Pod aid-demo/gpu-train-a-1 (client demo-team, ClusterQueue demo-team) was admitted by Kueue but has been unschedulable for 15 minutes, while pods that Kueue does not manage hold GPUs. Kueue counts quota, not physical GPUs. Find those pods in the table "GPU assignments (who uses each GPU)" on the GPU fleet dashboard (pods without the kueue.x-k8s.io/cluster-queue-name label), then move them under Kueue or lower the quota to the GPUs Kueue really controls.
+              dashboard: /d/gpu-fleet/gpu-fleet
+
+  # Every GPU is held by Kueue pods: an unschedulable Kueue pod is a plain
+  # quota-vs-capacity question, not this alert.
+  - name: test_kueue_reserved_not_allocated_needs_a_non_kueue_holder
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="job-2", label_kueue_x_k8s_io_cluster_queue_name="cq"}'
+        values: '1x30'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="ns", pod="job-2"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="job-2", container="c", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x30'
+      - series: 'cluster_queue:client:info{cluster_queue="cq", client="team"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="job-1", label_kueue_x_k8s_io_cluster_queue_name="cq"}'
+        values: '1x30'
+      - series: 'gpu:assignment_info{UUID="GPU-1", gpu="0", hostname="node-a", namespace="ns", pod="job-1", client="team", workload_type="other", model="-"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: KueueReservedNotAllocated
+        exp_alerts: []
 
   - name: test_prometheus_rule_failures
     interval: 1m

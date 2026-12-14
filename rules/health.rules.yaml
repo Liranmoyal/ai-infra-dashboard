@@ -4,7 +4,7 @@
 #   kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state} (KSM node label
 #     allowlist), kube_node_spec_unschedulable                -> node:gpu_maintenance:info
 #   kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name} (KSM pod label
-#     allowlist), kube_pod_status_phase, kube_pod_container_resource_requests
+#     allowlist), kube_pod_status_unschedulable, kube_pod_container_resource_requests
 #                                                             -> KueueReservedNotAllocated
 #   up{job=...}, prometheus_remote_storage_samples_failed_total,
 #   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_start_time,
@@ -36,21 +36,11 @@ groups:
               (count_over_time(node:gpu_maintenance_active:info[2h]) >= 115)
 
       # Which GPUs are held by pods that Kueue does not manage, and by whom?
-      # Holder labels are renamed so they can sit next to the blocked pod's labels.
       - record: gpu:non_kueue_holder:info
-        expr: |
-          label_replace(
-            label_replace(
-              label_replace(
-                  group by (UUID, gpu, hostname, namespace, pod, client) (gpu:assignment_info)
-                unless on (namespace, pod)
-                  kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
-                "holder_namespace", "$1", "namespace", "(.+)"
-              ),
-              "holder_pod", "$1", "pod", "(.+)"
-            ),
-            "holder_client", "$1", "client", "(.+)"
-          )
+        expr: |2
+              group by (UUID, gpu, hostname, namespace, pod, client) (gpu:assignment_info{pod!=""})
+            unless on (namespace, pod)
+              kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""}
 
       # Alert: a GPU driver upgrade on a node failed.
       - alert: GpuDriverUpgradeStuck
@@ -195,33 +185,35 @@ groups:
           description: LocalQueues exist but the kueue scrape job has no healthy target, so quota alerts and the Quota vs use panels are blind. Check the Kueue namespace PARAM in prometheus-raw.yml and the metrics service.
           dashboard: /d/gpu-clients/gpu-clients
 
-      # Alert: Kueue admitted a GPU pod, but it stays Pending because a pod outside Kueue holds the GPU.
+      # Alert: Kueue admitted a GPU pod, but the scheduler finds no free GPU while pods outside Kueue hold GPUs.
+      # Unschedulable (kube_pod_status_unschedulable: PodScheduled false with
+      # reason Unschedulable), so a pod Pending on an image pull is left out.
       - alert: KueueReservedNotAllocated
         expr: |2
-              (
-                  group by (namespace, pod, cluster_queue) (
-                    label_replace(
-                      kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
-                      "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
+                (
+                    group by (namespace, pod, cluster_queue) (
+                      label_replace(
+                        kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
+                        "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
+                      )
                     )
-                  )
-                and on (namespace, pod)
-                  kube_pod_status_phase{job="kube-state-metrics", phase="Pending"} == 1
-                and on (namespace, pod)
-                  kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
-              )
-            * on (cluster_queue) group_left (client)
-              cluster_queue:client:info
-            * on () group_left (holder_namespace, holder_pod, holder_client, UUID, gpu, hostname)
-              topk(1, gpu:non_kueue_holder:info)
+                  and on (namespace, pod)
+                    kube_pod_status_unschedulable{job="kube-state-metrics"} == 1
+                  and on (namespace, pod)
+                    kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+                )
+              * on (cluster_queue) group_left (client)
+                cluster_queue:client:info
+            and on ()
+              count(gpu:non_kueue_holder:info)
         for: 15m
         labels:
           severity: warning
           layer: scheduling
         annotations:
-          summary: Kueue reserved a GPU for {{ $labels.namespace }}/{{ $labels.pod }}, but {{ $labels.holder_namespace }}/{{ $labels.holder_pod }} holds it
-          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}, ClusterQueue {{ $labels.cluster_queue }}) was admitted by Kueue but has been Pending for 15 minutes. GPU {{ $labels.UUID }} on {{ $labels.hostname }} is held by {{ $labels.holder_namespace }}/{{ $labels.holder_pod }} (client {{ $labels.holder_client }}), which Kueue does not manage. Move that workload under Kueue or lower the quota to the GPUs Kueue really controls.
-          dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+          summary: Kueue admitted {{ $labels.namespace }}/{{ $labels.pod }}, but no GPU is free for it
+          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}, ClusterQueue {{ $labels.cluster_queue }}) was admitted by Kueue but has been unschedulable for 15 minutes, while pods that Kueue does not manage hold GPUs. Kueue counts quota, not physical GPUs. Find those pods in the table "GPU assignments (who uses each GPU)" on the GPU fleet dashboard (pods without the kueue.x-k8s.io/cluster-queue-name label), then move them under Kueue or lower the quota to the GPUs Kueue really controls.
+          dashboard: /d/gpu-fleet/gpu-fleet
 
       # Alert: always firing, so a missing Watchdog means Prometheus A or its alert path is down.
       # Route it to a dead man's switch receiver in Alertmanager.

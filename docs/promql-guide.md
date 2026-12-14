@@ -1625,26 +1625,16 @@ Pitfalls: The silence it gives is capped on purpose: a longer maintenance gets i
 Recording rule. Which GPUs are held by pods that Kueue does not manage, and by whom?
 
 ```promql
-label_replace(
-  label_replace(
-    label_replace(
-        group by (UUID, gpu, hostname, namespace, pod, client) (gpu:assignment_info)
-      unless on (namespace, pod)
-        kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
-      "holder_namespace", "$1", "namespace", "(.+)"
-    ),
-    "holder_pod", "$1", "pod", "(.+)"
-  ),
-  "holder_client", "$1", "client", "(.+)"
-)
+  group by (UUID, gpu, hostname, namespace, pod, client) (gpu:assignment_info{pod!=""})
+unless on (namespace, pod)
+  kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""}
 ```
 
 How it works:
 
-- `gpu:assignment_info unless on (namespace, pod) kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""}`: GPUs held by pods Kueue does not manage.
-- `label_replace` copies namespace, pod, client to holder_namespace, holder_pod, holder_client.
+- `gpu:assignment_info{pod!=""} unless on (namespace, pod) kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""}`: GPUs held by pods Kueue does not manage (unheld GPUs left out).
 
-Labels out: UUID, gpu, hostname, namespace, pod, client, holder_*.
+Labels out: UUID, gpu, hostname, namespace, pod, client.
 
 Pitfalls: Kueue pods carry the cluster-queue-name label once admitted.
 
@@ -1823,38 +1813,38 @@ Pitfalls: Without LocalQueues Kueue is optional and stays quiet.
 
 ### `KueueReservedNotAllocated`
 
-Alert (warning). Alert: Kueue admitted a GPU pod, but it stays Pending because a pod outside Kueue holds the GPU.
+Alert (warning). Alert: Kueue admitted a GPU pod, but the scheduler finds no free GPU while pods outside Kueue hold GPUs.
 
 ```promql
-  (
-      group by (namespace, pod, cluster_queue) (
-        label_replace(
-          kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
-          "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
+    (
+        group by (namespace, pod, cluster_queue) (
+          label_replace(
+            kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
+            "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
+          )
         )
-      )
-    and on (namespace, pod)
-      kube_pod_status_phase{job="kube-state-metrics", phase="Pending"} == 1
-    and on (namespace, pod)
-      kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
-  )
-* on (cluster_queue) group_left (client)
-  cluster_queue:client:info
-* on () group_left (holder_namespace, holder_pod, holder_client, UUID, gpu, hostname)
-  topk(1, gpu:non_kueue_holder:info)
+      and on (namespace, pod)
+        kube_pod_status_unschedulable{job="kube-state-metrics"} == 1
+      and on (namespace, pod)
+        kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+    )
+  * on (cluster_queue) group_left (client)
+    cluster_queue:client:info
+and on ()
+  count(gpu:non_kueue_holder:info)
 ```
 
 Fires after the condition holds for 15m.
 
 How it works:
 
-- Pods with the Kueue cluster-queue-name label, Pending, asking for a GPU.
+- Pods with the Kueue cluster-queue-name label, unschedulable (`kube_pod_status_unschedulable == 1`), asking for a GPU.
 - `* on (cluster_queue) group_left (client) cluster_queue:client:info`: the queue's client.
-- `* on () group_left (holder_..., UUID, gpu, hostname) topk(1, gpu:non_kueue_holder:info)`: one GPU holder outside Kueue; no holder, no alert. `for: 15m`.
+- `and on () count(gpu:non_kueue_holder:info)`: only while some GPU is held outside Kueue. `for: 15m`.
 
-Labels out: namespace, pod, cluster_queue, client, holder_namespace, holder_pod, holder_client, UUID, gpu, hostname.
+Labels out: namespace, pod, cluster_queue, client.
 
-Pitfalls: Names one holder; there may be more.
+Pitfalls: It does not name the holders (there may be many); the description points to the GPU assignments table on the GPU fleet dashboard.
 
 ### `Watchdog`
 
@@ -2184,7 +2174,7 @@ problem. Tests are in `rules/tests/`.
 | KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated (KV high alone: dashboard only); test `test_vllm_kv_cache_needs_waiting_or_preemption` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
 | XID error | XIDs 13, 31, 43, 45 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
-| Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod Pending 15m while a pod outside Kueue holds the GPU | KueueReservedNotAllocated; test `test_kueue_reserved_not_allocated_names_the_holder` |
+| Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod unschedulable 15m while pods outside Kueue hold GPUs (an image pull does not count) | KueueReservedNotAllocated; tests `test_kueue_reserved_not_allocated_only_unschedulable`, `test_kueue_reserved_not_allocated_needs_a_non_kueue_holder` (health) |
 | Kueue quota full | A full quota is what a quota is for (KueueQuotaUsage only warns) | Full and reserved GPUs not busy (also with no pod running), or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; tests `test_kueue_quota_blocked_and_idle` (capacity), `test_kueue_quota_idle_with_no_running_pod` (kueue) |
 | Fleet fully allocated | Allocation is not use | Allocated at critical and busy below 30% | GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle` |
 | New vLLM pod: GPU allocated, busy 0, not Ready | The model is loading | Ready pod older than 15m without metrics; idle for 2h | VllmMetricsMissing, ClientGpuIdle (2h); test `test_vllm_metrics_missing_grace_and_maintenance` |
