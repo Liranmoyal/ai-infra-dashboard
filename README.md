@@ -7,7 +7,9 @@ GPU usage per client on OpenShift AI. Two Prometheus instances (A: raw data, 30 
 Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 
 - Other GPU models (L40, RTX 6000, B300). Dashboards read hardware from metrics, but nobody has looked at them on these cards.
-- Loki queries (the log panels) against a real production Loki. Run `tools/loki-preflight.sh` first (below).
+- More than one GPU or GPU node, and shared GPUs (time-slicing, MIG). With one GPU, the two test clients ran one after the other.
+- `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
+- Loki queries (the log panels) against a real production Loki. The sandbox has no Loki, so the Loki data source and the log panels have never returned data. Run `tools/loki-preflight.sh` first (below).
 - llm-d metric names (OpenShift AI 3.4.2). The `llm-d` scrape job and its panels are a guess.
 - Alertmanager routing. Alerts are evaluated and sent to the address you set; nobody has seen them arrive.
 - Real usernames. Emails and other odd names are handled by rules and unit tests only.
@@ -73,6 +75,7 @@ Use `manifests/overlays/my-site` instead of `manifests/base` in the commands bel
 ## Install
 
 ```bash
+shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256      # or sha256sum -c
 tar -xzf ai-infra-dashboard-<version>.tar.gz && cd ai-infra-dashboard-<version>
 # edit manifests/base/params.env and the PARAM lines first (next section)
 kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/base | oc apply --server-side -f -
@@ -80,7 +83,11 @@ kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/base | oc app
 
 Why `--server-side`: the rules and dashboards are large ConfigMaps. A normal `oc apply` stores a copy of each object in the `last-applied-configuration` annotation, and an annotation may not exceed 256 KiB, so the apply would fail. Server-side apply does not write that annotation. `--load-restrictor=LoadRestrictionsNone` is needed because the manifests read `rules/` and `dashboards/` from outside `manifests/`.
 
+`<version>` is the commit the tarball was built from, for example `ai-infra-dashboard-f7f620c.tar.gz`.
+
 Check: `oc -n ai-infra-monitoring get pods` (expect `prometheus-raw-0`, `prometheus-agg-0`, `kube-state-metrics`, `grafana`). Re-running the install after editing is safe.
+
+A re-apply that changes the rules or the Prometheus A config restarts `prometheus-raw-0`. On the sandbox the restart lost one minute of data. An hour with more than one missing minute is published as incomplete, and a restart across hh:00 loses that hour's finalized numbers. So apply such changes at most once an hour, and not in the minutes around hh:00. Each such apply also leaves the previous ConfigMaps (same name, different suffix) in the namespace. They are not used; you can delete them.
 
 ## Parameters
 
