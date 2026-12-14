@@ -1,0 +1,1258 @@
+{
+  "uid": "errors-and-logs",
+  "title": "GPU, kernel and operator errors",
+  "description": "Kernel and node errors from Loki (infrastructure logs) and operator logs, sharing the node variable and time range with the GPU dashboards. Display only: GPU health alerts come from DCGM metrics. Not testable without a Loki.",
+  "tags": [
+    "ai-infra-dashboard"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "node",
+        "label": "node",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "query": {
+          "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO, hostname)",
+          "refId": "node"
+        },
+        "definition": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO, hostname)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "allValue": ".+"
+      },
+      {
+        "type": "datasource",
+        "name": "loki_infra",
+        "label": "Loki tenant: infrastructure",
+        "query": "loki",
+        "regex": "",
+        "current": {
+          "text": "loki",
+          "value": "loki"
+        },
+        "description": "Loki data source for this tenant. With LokiStack each tenant is its own data source path."
+      },
+      {
+        "type": "datasource",
+        "name": "loki_app",
+        "label": "Loki tenant: application",
+        "query": "loki",
+        "regex": "",
+        "current": {
+          "text": "loki",
+          "value": "loki"
+        },
+        "description": "Loki data source for this tenant. With LokiStack each tenant is its own data source path."
+      },
+      {
+        "type": "textbox",
+        "name": "log_type_label",
+        "label": "LogQL label: log type",
+        "query": "log_type",
+        "description": "",
+        "current": {
+          "text": "log_type",
+          "value": "log_type"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "log_type",
+            "value": "log_type"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "infra_log_type",
+        "label": "log type value: infrastructure",
+        "query": "infrastructure",
+        "description": "",
+        "current": {
+          "text": "infrastructure",
+          "value": "infrastructure"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "infrastructure",
+            "value": "infrastructure"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "app_log_type",
+        "label": "log type value: application",
+        "query": "application",
+        "description": "",
+        "current": {
+          "text": "application",
+          "value": "application"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "application",
+            "value": "application"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "host_label",
+        "label": "LogQL label: node",
+        "query": "kubernetes_host",
+        "description": "",
+        "current": {
+          "text": "kubernetes_host",
+          "value": "kubernetes_host"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "kubernetes_host",
+            "value": "kubernetes_host"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "ns_label",
+        "label": "LogQL label: namespace",
+        "query": "kubernetes_namespace_name",
+        "description": "",
+        "current": {
+          "text": "kubernetes_namespace_name",
+          "value": "kubernetes_namespace_name"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "kubernetes_namespace_name",
+            "value": "kubernetes_namespace_name"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "pod_label",
+        "label": "LogQL label: pod",
+        "query": "kubernetes_pod_name",
+        "description": "",
+        "current": {
+          "text": "kubernetes_pod_name",
+          "value": "kubernetes_pod_name"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "kubernetes_pod_name",
+            "value": "kubernetes_pod_name"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "gpu_operator_ns",
+        "label": "GPU Operator namespace",
+        "query": "nvidia-gpu-operator",
+        "description": "",
+        "current": {
+          "text": "nvidia-gpu-operator",
+          "value": "nvidia-gpu-operator"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "nvidia-gpu-operator",
+            "value": "nvidia-gpu-operator"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "nfd_ns",
+        "label": "NFD namespace",
+        "query": "openshift-nfd",
+        "description": "",
+        "current": {
+          "text": "openshift-nfd",
+          "value": "openshift-nfd"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "openshift-nfd",
+            "value": "openshift-nfd"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "rhoai_operator_ns",
+        "label": "OpenShift AI operator namespace",
+        "query": "redhat-ods-operator",
+        "description": "",
+        "current": {
+          "text": "redhat-ods-operator",
+          "value": "redhat-ods-operator"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "redhat-ods-operator",
+            "value": "redhat-ods-operator"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "rhoai_apps_ns",
+        "label": "OpenShift AI applications namespace",
+        "query": "redhat-ods-applications",
+        "description": "",
+        "current": {
+          "text": "redhat-ods-applications",
+          "value": "redhat-ods-applications"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "redhat-ods-applications",
+            "value": "redhat-ods-applications"
+          }
+        ]
+      },
+      {
+        "type": "query",
+        "name": "serving_ns",
+        "label": "serving namespaces",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "query": {
+          "query": "label_values(vllm:num_requests_running, namespace)",
+          "refId": "serving_ns"
+        },
+        "definition": "label_values(vllm:num_requests_running, namespace)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "type": "custom",
+        "name": "severity",
+        "label": "severity words",
+        "query": "error,fatal,panic,warn",
+        "multi": true,
+        "includeAll": false,
+        "current": {
+          "text": [
+            "error",
+            "fatal",
+            "panic"
+          ],
+          "value": [
+            "error",
+            "fatal",
+            "panic"
+          ]
+        },
+        "options": [
+          {
+            "text": "error",
+            "value": "error",
+            "selected": true
+          },
+          {
+            "text": "fatal",
+            "value": "fatal",
+            "selected": true
+          },
+          {
+            "text": "panic",
+            "value": "panic",
+            "selected": true
+          },
+          {
+            "text": "warn",
+            "value": "warn",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "pci_bus_id",
+        "label": "GPU pci_bus_id filter",
+        "query": ".*",
+        "description": "DCGM format, for example 00000000:3B:00.0; set by the link in Latest errors.",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": ".*",
+            "value": ".*"
+          }
+        ]
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "ai-infra-dashboard"
+      ],
+      "asDropdown": true,
+      "title": "AI infra dashboards",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "type": "row",
+      "title": "Are logs arriving? (read this before trusting a zero)",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Node log lines (journal, kernel), selected nodes",
+      "description": "All node log lines (journal and kernel; lines without a namespace label) from the selected nodes in the time range. NO LOGS FOUND means log forwarding is missing or the label names or tenant are wrong, not that the node is healthy.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_infra}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`}[$__range]))",
+          "legendFormat": "lines",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "NO LOGS FOUND",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NO LOGS FOUND",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Kernel and node error lines",
+      "description": "Lines matching any error pattern below. 0 = logs arrive and none match. NO LOGS FOUND = nothing arrives, so nothing can be said.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_infra}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|Xid|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` [$__range])) or (sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`}[$__range])) * 0)",
+          "legendFormat": "errors",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "NO LOGS FOUND"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 5
+      }
+    },
+    {
+      "type": "table",
+      "title": "Log lines per node",
+      "description": "A selected node that is missing here sends no node (journal) logs.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_infra}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum by (${host_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`}[$__range]))",
+          "legendFormat": "",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "lines"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 5
+      }
+    },
+    {
+      "type": "row",
+      "title": "Kernel and node errors",
+      "collapsed": false,
+      "panels": [],
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Error lines by type",
+      "description": "Case-insensitive line filters on node logs (journal, kernel): NVRM, Xid, fallen off the bus, ECC / uncorrectable, PCIe / AER, thermal and power throttling, out of memory / oom-kill, disk and filesystem I/O errors. Patterns are a starting set.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_infra}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM)` [$__interval]))",
+          "legendFormat": "NVRM driver",
+          "queryType": "range",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(Xid)` [$__interval]))",
+          "legendFormat": "Xid",
+          "queryType": "range",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(fallen off the bus)` [$__interval]))",
+          "legendFormat": "Fallen off the bus",
+          "queryType": "range",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(\\bECC\\b|uncorrectable)` [$__interval]))",
+          "legendFormat": "ECC / uncorrectable",
+          "queryType": "range",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(AER:|PCIe Bus Error|pcieport.*error)` [$__interval]))",
+          "legendFormat": "PCIe / AER",
+          "queryType": "range",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(clock throttled|temperature above threshold|thermal event|power limit notification)` [$__interval]))",
+          "legendFormat": "Thermal / power throttling",
+          "queryType": "range",
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(out of memory|oom-kill|invoked oom-killer)` [$__interval]))",
+          "legendFormat": "Out of memory",
+          "queryType": "range",
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` [$__interval]))",
+          "legendFormat": "Disk / filesystem I/O",
+          "queryType": "range",
+          "refId": "H"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Error lines by node",
+      "description": "All error patterns together, per node.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_infra}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum by (${host_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|Xid|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` [$__interval]))",
+          "legendFormat": "",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Latest errors (node, Xid, GPU PCI address)",
+      "description": "Newest first. pci_bus_id is rebuilt from the PCI address in the line into the DCGM format (to be verified); click it to filter the GPU table below to that GPU. The Xid column shows a short meaning (to be verified, not complete).",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_infra}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "{${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|Xid|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` | regexp `Xid \\(PCI:[^)]+\\): (?P<xid>\\d+)` | regexp `(?P<pci_dom>[0-9a-fA-F]{4}):(?P<pci_bus>[0-9a-fA-F]{2}):(?P<pci_dev>[0-9a-fA-F]{2})` | label_format pci_bus_id=\"{{if .pci_bus}}0000{{.pci_dom}}:{{upper .pci_bus}}:{{upper .pci_dev}}.0{{end}}\"",
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 200,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "replace": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "labels": true,
+              "id": true,
+              "tsNs": true,
+              "labelTypes": true,
+              "pci_dom": true,
+              "pci_bus": true,
+              "pci_dev": true
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Time",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "xid"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "13": {
+                        "text": "13: Graphics engine exception"
+                      },
+                      "31": {
+                        "text": "31: GPU memory page fault"
+                      },
+                      "32": {
+                        "text": "32: Invalid or corrupted push buffer stream"
+                      },
+                      "43": {
+                        "text": "43: GPU stopped processing (often an application fault)"
+                      },
+                      "45": {
+                        "text": "45: Preemptive cleanup after earlier errors"
+                      },
+                      "48": {
+                        "text": "48: Double-bit ECC error"
+                      },
+                      "61": {
+                        "text": "61: Internal micro-controller breakpoint or warning"
+                      },
+                      "62": {
+                        "text": "62: Internal micro-controller halt"
+                      },
+                      "63": {
+                        "text": "63: ECC page retirement or row remapping event"
+                      },
+                      "64": {
+                        "text": "64: ECC page retirement or row remapping failure"
+                      },
+                      "74": {
+                        "text": "74: NVLink error"
+                      },
+                      "79": {
+                        "text": "79: GPU has fallen off the bus"
+                      },
+                      "92": {
+                        "text": "92: High single-bit ECC error rate"
+                      },
+                      "94": {
+                        "text": "94: Contained ECC error"
+                      },
+                      "95": {
+                        "text": "95: Uncontained ECC error"
+                      },
+                      "119": {
+                        "text": "119: GSP RPC timeout"
+                      },
+                      "120": {
+                        "text": "120: GSP error"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pci_bus_id"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Show this GPU (to be verified)",
+                    "url": "/d/errors-and-logs?${__url_time_range}&${node:queryparam}&var-pci_bus_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 10
+      }
+    },
+    {
+      "type": "table",
+      "title": "GPUs on the selected nodes (PCI address map from DCGM)",
+      "description": "Links a kernel error to a GPU through pci_bus_id (to be verified). Filter with the pci_bus_id variable or the link in the table above.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "max by (hostname, gpu, UUID, modelName, pci_bus_id) (DCGM_FI_DEV_GPU_UTIL_RATIO{hostname=~\"$node\", pci_bus_id=~\"(?i)$pci_bus_id\"})",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Xid codes seen in the time range",
+      "description": "Count per Xid code with a short meaning (to be verified, not complete). GPU health alerts come from DCGM metrics, not from this panel.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_infra}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum by (xid) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |= \"Xid\" | regexp `Xid \\(PCI:[^)]+\\): (?P<xid>\\d+)` [$__range]))",
+          "legendFormat": "",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "lines"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "xid"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "13": {
+                        "text": "13: Graphics engine exception"
+                      },
+                      "31": {
+                        "text": "31: GPU memory page fault"
+                      },
+                      "32": {
+                        "text": "32: Invalid or corrupted push buffer stream"
+                      },
+                      "43": {
+                        "text": "43: GPU stopped processing (often an application fault)"
+                      },
+                      "45": {
+                        "text": "45: Preemptive cleanup after earlier errors"
+                      },
+                      "48": {
+                        "text": "48: Double-bit ECC error"
+                      },
+                      "61": {
+                        "text": "61: Internal micro-controller breakpoint or warning"
+                      },
+                      "62": {
+                        "text": "62: Internal micro-controller halt"
+                      },
+                      "63": {
+                        "text": "63: ECC page retirement or row remapping event"
+                      },
+                      "64": {
+                        "text": "64: ECC page retirement or row remapping failure"
+                      },
+                      "74": {
+                        "text": "74: NVLink error"
+                      },
+                      "79": {
+                        "text": "79: GPU has fallen off the bus"
+                      },
+                      "92": {
+                        "text": "92: High single-bit ECC error rate"
+                      },
+                      "94": {
+                        "text": "94: Contained ECC error"
+                      },
+                      "95": {
+                        "text": "95: Uncontained ECC error"
+                      },
+                      "119": {
+                        "text": "119: GSP RPC timeout"
+                      },
+                      "120": {
+                        "text": "120: GSP error"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 12,
+        "y": 25,
+        "w": 6,
+        "h": 8
+      }
+    },
+    {
+      "type": "text",
+      "title": "Xid lookup (to be verified, not complete)",
+      "options": {
+        "mode": "markdown",
+        "content": "Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not complete.**\n\n| Xid | Meaning |\n|---|---|\n| 13 | Graphics engine exception |\n| 31 | GPU memory page fault |\n| 32 | Invalid or corrupted push buffer stream |\n| 43 | GPU stopped processing (often an application fault) |\n| 45 | Preemptive cleanup after earlier errors |\n| 48 | Double-bit ECC error |\n| 61 | Internal micro-controller breakpoint or warning |\n| 62 | Internal micro-controller halt |\n| 63 | ECC page retirement or row remapping event |\n| 64 | ECC page retirement or row remapping failure |\n| 74 | NVLink error |\n| 79 | GPU has fallen off the bus |\n| 92 | High single-bit ECC error rate |\n| 94 | Contained ECC error |\n| 95 | Uncontained ECC error |\n| 119 | GSP RPC timeout |\n| 120 | GSP error |\n"
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 18,
+        "y": 25,
+        "w": 6,
+        "h": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "Operator and component logs",
+      "collapsed": false,
+      "panels": [],
+      "id": 12,
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Operator log lines, application tenant",
+      "description": "All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_app}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_app}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`}[$__range]))",
+          "legendFormat": "lines",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "NO LOGS FOUND",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NO LOGS FOUND",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 13,
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 6,
+        "h": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Operator log lines, infrastructure tenant",
+      "description": "All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki_infra}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum(count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`}[$__range]))",
+          "legendFormat": "lines",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "NO LOGS FOUND",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NO LOGS FOUND",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 14,
+      "gridPos": {
+        "x": 6,
+        "y": 34,
+        "w": 6,
+        "h": 5
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Operator lines matching severity, by namespace and pod",
+      "description": "Lines containing the selected severity words (severity variable).",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_app}"
+          },
+          "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
+          "legendFormat": "",
+          "queryType": "range",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
+          "legendFormat": "",
+          "queryType": "range",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 15,
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 5
+      }
+    },
+    {
+      "type": "logs",
+      "title": "Operator and component logs (severity filter)",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "description": "GPU Operator, NFD, OpenShift AI operator, KServe and serving namespaces (vLLM, llm-d scheduler), both tenants, filtered by the severity variable.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_app}"
+          },
+          "expr": "{${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 500,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "expr": "{${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
+          "legendFormat": "",
+          "queryType": "range",
+          "maxLines": 500,
+          "refId": "B"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true,
+        "enableLogDetails": true
+      },
+      "id": 16,
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 24,
+        "h": 12
+      }
+    }
+  ]
+}

@@ -1,0 +1,914 @@
+{
+  "uid": "platform",
+  "title": "Platform health: GPU Operator, NFD, OpenShift AI, serving",
+  "description": "Readiness, restarts and install status of the components the GPU usage accounting depends on. Data: prometheus-raw (kube-state-metrics; csv_succeeded only if OLM metrics are scraped). Namespaces are variables; check them against the target.",
+  "tags": [
+    "ai-infra-dashboard"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "textbox",
+        "name": "gpu_operator_ns",
+        "label": "GPU Operator namespace",
+        "query": "nvidia-gpu-operator",
+        "description": "",
+        "current": {
+          "text": "nvidia-gpu-operator",
+          "value": "nvidia-gpu-operator"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "nvidia-gpu-operator",
+            "value": "nvidia-gpu-operator"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "nfd_ns",
+        "label": "NFD namespace",
+        "query": "openshift-nfd",
+        "description": "",
+        "current": {
+          "text": "openshift-nfd",
+          "value": "openshift-nfd"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "openshift-nfd",
+            "value": "openshift-nfd"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "rhoai_operator_ns",
+        "label": "OpenShift AI operator namespace",
+        "query": "redhat-ods-operator",
+        "description": "",
+        "current": {
+          "text": "redhat-ods-operator",
+          "value": "redhat-ods-operator"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "redhat-ods-operator",
+            "value": "redhat-ods-operator"
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "rhoai_apps_ns",
+        "label": "OpenShift AI applications namespace",
+        "query": "redhat-ods-applications",
+        "description": "",
+        "current": {
+          "text": "redhat-ods-applications",
+          "value": "redhat-ods-applications"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "redhat-ods-applications",
+            "value": "redhat-ods-applications"
+          }
+        ]
+      },
+      {
+        "type": "query",
+        "name": "llmd_ns",
+        "label": "llm-d namespaces",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "query": {
+          "query": "label_values(llm_d_epp_ready_endpoints, namespace)",
+          "refId": "llmd_ns"
+        },
+        "definition": "label_values(llm_d_epp_ready_endpoints, namespace)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "sort": 1,
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "type": "textbox",
+        "name": "llmd_pod_regex",
+        "label": "llm-d scheduler pod regex",
+        "query": ".*-(epp|router-scheduler).*",
+        "description": "Pod name pattern of the llm-d endpoint picker. To be verified on a live cluster.",
+        "current": {
+          "text": ".*-(epp|router-scheduler).*",
+          "value": ".*-(epp|router-scheduler).*"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": ".*-(epp|router-scheduler).*",
+            "value": ".*-(epp|router-scheduler).*"
+          }
+        ]
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "ai-infra-dashboard"
+      ],
+      "asDropdown": true,
+      "title": "AI infra dashboards",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "type": "row",
+      "title": "Pod readiness by component (ready / pods)",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "GPU Operator",
+      "description": "Pods in namespace $gpu_operator_ns matching gpu-operator-.*, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"gpu-operator-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"gpu-operator-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "NVIDIA driver",
+      "description": "Pods in namespace $gpu_operator_ns matching nvidia-driver-daemonset-.*, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-driver-daemonset-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-driver-daemonset-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Device plugin",
+      "description": "Pods in namespace $gpu_operator_ns matching nvidia-device-plugin-daemonset-.*, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-device-plugin-daemonset-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-device-plugin-daemonset-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "DCGM exporter",
+      "description": "Pods in namespace $gpu_operator_ns matching nvidia-dcgm-exporter-.*, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-dcgm-exporter-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-dcgm-exporter-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Operator validator",
+      "description": "Pods in namespace $gpu_operator_ns matching nvidia-operator-validator-.*, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-operator-validator-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-operator-validator-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 8,
+        "y": 5,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Node Feature Discovery",
+      "description": "Pods in namespace $nfd_ns matching .*, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"$nfd_ns\", pod=~\".*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"$nfd_ns\", pod=~\".*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 16,
+        "y": 5,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "OpenShift AI operator",
+      "description": "Pods in namespace $rhoai_operator_ns matching .*, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"$rhoai_operator_ns\", pod=~\".*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"$rhoai_operator_ns\", pod=~\".*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "KServe controller",
+      "description": "Pods in namespace $rhoai_apps_ns matching kserve-controller-manager-.*, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"$rhoai_apps_ns\", pod=~\"kserve-controller-manager-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"$rhoai_apps_ns\", pod=~\"kserve-controller-manager-.*\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 8,
+        "y": 9,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "llm-d scheduler",
+      "description": "Pods in namespace ${llmd_ns:pipe} matching $llmd_pod_regex, finished (Succeeded) pods left out. 'no pods found' means the component is not installed there, or kube-state-metrics does not see it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(kube_pod_status_ready{condition=\"true\", namespace=~\"${llmd_ns:pipe}\", pod=~\"$llmd_pod_regex\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "ready",
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(kube_pod_status_ready{condition=\"true\", namespace=~\"${llmd_ns:pipe}\", pod=~\"$llmd_pod_regex\"} unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1))",
+          "legendFormat": "pods",
+          "instant": true,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no pods found"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 16,
+        "y": 9,
+        "w": 8,
+        "h": 4
+      }
+    },
+    {
+      "type": "row",
+      "title": "Problems",
+      "collapsed": false,
+      "panels": [],
+      "id": 11,
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "table",
+      "title": "Pods not ready",
+      "description": "Pods in the platform namespaces whose Ready condition is false. Empty table = all ready.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "(kube_pod_status_ready{condition=\"false\", namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{phase=\"Succeeded\"} == 1)",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "condition": true,
+              "job": true,
+              "instance": true
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 12,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Container restarts in the time range",
+      "description": "Pods that restarted at least once in the selected range. Empty table = no restarts.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"}[$__range])) > 0",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "restarts"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 13,
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Restarts over time",
+      "description": "Restart bursts; read next to the GPU dashboards with the same time range.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"}[$__rate_interval])) > 0",
+          "legendFormat": "{{namespace}}/{{pod}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "Operator install status (OLM)",
+      "collapsed": false,
+      "panels": [],
+      "id": 15,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "table",
+      "title": "ClusterServiceVersion status",
+      "description": "From the OLM metric csv_succeeded (1 = Succeeded). It exists only if prometheus-raw scrapes the OLM operator metrics; otherwise the table stays empty. To be verified.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "max by (namespace, name, version) (csv_succeeded{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"})",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "succeeded"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "succeeded"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "Succeeded",
+                        "color": "green"
+                      },
+                      "0": {
+                        "text": "NOT succeeded",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "id": 16,
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 8
+      }
+    }
+  ]
+}
