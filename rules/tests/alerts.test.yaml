@@ -1,0 +1,374 @@
+# Alert rules. Input label names are not yet confirmed live; see the header of
+# rules/attribution.rules.yaml. The idle tests follow the placeholder
+# idle_threshold (0.05) and idle_for (2h) in rules/alerts.rules.yaml: change
+# them together.
+rule_files:
+  - ../attribution.rules.yaml
+  - ../dashboard.rules.yaml
+  - ../capacity.rules.yaml
+  - ../health.rules.yaml
+  - ../alerts.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: test_idle_client_alerts_after_duration
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x180'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x180'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x180'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p1", label_notebook_name="nb"}'
+        values: '1x180'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.01x180'
+    alert_rule_test:
+      - eval_time: 1h50m
+        alertname: ClientGpuIdle
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: ClientGpuIdle
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: accounting
+              degraded: "false"
+              client: team-x
+              workload_type: workbench
+            exp_annotations:
+              summary: Client team-x holds GPUs that are almost idle
+              description: Client team-x (workbench) kept its allocated GPUs 1% busy, below the idle threshold, for the idle duration.
+              dashboard: /d/gpu-clients/gpu-clients?var-client=team-x
+
+  - name: test_busy_client_does_not_alert
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x180'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x180'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x180'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p1"}'
+        values: '1x180'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.8x180'
+    alert_rule_test:
+      - eval_time: 2h30m
+        alertname: ClientGpuIdle
+        exp_alerts: []
+      - eval_time: 2h30m
+        alertname: GpuSharedByMultiplePods
+        exp_alerts: []
+      - eval_time: 2h30m
+        alertname: GpuNodeWithoutMetrics
+        exp_alerts: []
+      - eval_time: 2h30m
+        alertname: NamespaceWithoutOwner
+        exp_alerts: []
+      - eval_time: 2h30m
+        alertname: DcgmExporterDown
+        exp_alerts: []
+      # No XID series exists until a first XID: absence must not alert.
+      - eval_time: 2h30m
+        alertname: GpuXidHardware
+        exp_alerts: []
+
+  - name: test_two_pods_one_uuid_alerts
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x30'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.6x30'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p2"}'
+        values: '0.6x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p2", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p2", phase="Running"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p2"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GpuSharedByMultiplePods
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: accounting
+              UUID: GPU-1
+              job: dcgm-exporter
+              gpu: "0"
+              modelName: NVIDIA L4
+              hostname: node-a
+              namespace: ns-a
+              pod: p1
+              client: team-x
+              workload_type: other
+            exp_annotations:
+              summary: More than one pod is reported on GPU GPU-1
+              description: Pod ns-a/p1 shares GPU GPU-1 with other pods. The design assumes one GPU per pod; usage of this GPU is split evenly between the pods and its attribution is not valid.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
+          - exp_labels:
+              severity: warning
+              layer: accounting
+              UUID: GPU-1
+              job: dcgm-exporter
+              gpu: "0"
+              modelName: NVIDIA L4
+              hostname: node-a
+              namespace: ns-a
+              pod: p2
+              client: team-x
+              workload_type: other
+            exp_annotations:
+              summary: More than one pod is reported on GPU GPU-1
+              description: Pod ns-a/p2 shares GPU GPU-1 with other pods. The design assumes one GPU per pod; usage of this GPU is split evenly between the pods and its attribution is not valid.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
+
+  # The XID gauge appears at 5m with code 79 (hardware: fallen off the bus)
+  # and changes to 13 (application: graphics engine exception) at 25m. Each
+  # new code alerts for 10 minutes, then clears even though the last code
+  # stays non-zero. The hardware XID goes to the GPU, the application XID
+  # to the pod and client using it.
+  - name: test_xid_alerts_by_cause
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '_x5 79x19 13x20'
+      - series: 'gpu:owner:info{UUID="GPU-1", namespace="ns-a", pod="p1", client="team-x", workload_type="training", model="-"}'
+        values: '1x45'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GpuXidHardware
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: GpuXidHardware
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              layer: hardware
+              UUID: GPU-1
+              job: dcgm-exporter
+              gpu: "0"
+              modelName: NVIDIA L4
+              hostname: node-a
+              namespace: ns-a
+              pod: p1
+            exp_annotations:
+              summary: GPU GPU-1 reported XID error 79
+              description: GPU GPU-1 on node-a reported hardware or driver XID 79. Check the node kernel log and the NVIDIA XID catalogue; drain the node if the code needs a GPU reset.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
+      - eval_time: 8m
+        alertname: GpuXidApplication
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GpuXidHardware
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: GpuXidHardware
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: GpuXidApplication
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: workload
+              UUID: GPU-1
+              job: dcgm-exporter
+              gpu: "0"
+              modelName: NVIDIA L4
+              hostname: node-a
+              namespace: ns-a
+              pod: p1
+              client: team-x
+              workload_type: training
+              model: "-"
+            exp_annotations:
+              summary: Pod ns-a/p1 caused XID 13 on GPU GPU-1
+              description: GPU GPU-1 on node-a reported XID 13 while used by ns-a/p1 (client team-x). This XID comes from the application (bad memory access or a killed CUDA context), not the hardware. Tell the owner; the GPU is fine.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
+      - eval_time: 40m
+        alertname: GpuXidApplication
+        exp_alerts: []
+
+  - name: test_dcgm_exporter_down_alerts
+    interval: 1m
+    input_series:
+      - series: 'up{job="nvidia-dcgm-exporter", instance="10.0.0.1:9400"}'
+        values: '0x20'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DcgmExporterDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: monitoring
+              job: nvidia-dcgm-exporter
+              instance: 10.0.0.1:9400
+            exp_annotations:
+              summary: DCGM exporter target is down or no GPU metrics arrive
+              description: GPU metrics are missing, so GPU usage is not being counted.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=
+
+  - name: test_no_gpu_metrics_at_all_alerts
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DcgmExporterDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: monitoring
+            exp_annotations:
+              summary: DCGM exporter target is down or no GPU metrics arrive
+              description: GPU metrics are missing, so GPU usage is not being counted.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=
+
+  # A running GPU pod on node-b with no DCGM series for it.
+  - name: test_gpu_pod_without_metrics_alerts
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x20'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-b", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x20'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x20'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p1"}'
+        values: '1x20'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-9", gpu="0", modelName="NVIDIA L4", hostname="node-a"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GpuNodeWithoutMetrics
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: monitoring
+              node: node-b
+            exp_annotations:
+              summary: GPU node node-b runs GPU pods without GPU metrics
+              description: 1 GPU(s) requested by running pods on node node-b have no DCGM metrics, so their usage is not counted and the owners' hours are marked incomplete.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-b
+
+  - name: test_unowned_gpu_namespace_alerts
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-c"}'
+        values: '1x60'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-c", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x60'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-c", pod="p1", phase="Running"}'
+        values: '1x60'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-c", pod="p1"}'
+        values: '1x60'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-c", pod="p1"}'
+        values: '0.5x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: NamespaceWithoutOwner
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              layer: accounting
+              namespace: ns-c
+            exp_annotations:
+              summary: Namespace ns-c uses GPUs but has no owner
+              description: Namespace ns-c has neither a client label nor an openshift.io/requester annotation, so its GPU usage is reported as unattributed. Run the attribution helper or label the namespace.
+              dashboard: /d/gpu-clients/gpu-clients?var-client=unattributed
+
+  # The hourly rules are not loaded in this file, so the heartbeat is given as
+  # input: written at 1h, then the 2h sample is missing.
+  - name: test_finalized_hour_missing_alerts
+    interval: 1m
+    input_series:
+      - series: 'client:gpu_hour_heartbeat_v1:1h'
+        values: '_x60 1 _x100'
+    alert_rule_test:
+      # Fresh install, no heartbeat written yet: quiet.
+      - eval_time: 30m
+        alertname: FinalizedHourMissing
+        exp_alerts: []
+      - eval_time: 1h30m
+        alertname: FinalizedHourMissing
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: FinalizedHourMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: accounting
+            exp_annotations:
+              summary: The finalized hourly GPU usage sample was not written
+              description: No client:gpu_hour_heartbeat_v1:1h sample in the last 65 minutes, so the last hour has no finalized numbers. Treat that hour as incomplete; check that Prometheus A evaluates the gpu-hourly-v1 group.
+              dashboard: /d/gpu-clients/gpu-clients
+
+  # A GPU Operator driver upgrade drains the node and restarts the exporter:
+  # expected, so quiet. GpuDriverUpgradeStuck covers an upgrade that hangs.
+  - name: test_dcgm_exporter_down_quiet_during_driver_upgrade
+    interval: 1m
+    input_series:
+      - series: 'up{job="nvidia-dcgm-exporter", instance="10.0.0.1:9400", node="node-a"}'
+        values: '0x20'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="node-a", label_nvidia_com_gpu_driver_upgrade_state="pod-restart-required"}'
+        values: '1x20'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-2", gpu="0", modelName="NVIDIA L4", hostname="node-b"}'
+        values: '0.5x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DcgmExporterDown
+        exp_alerts: []
+
+  # node-mig offers MIG slices, node-ts renamed time-sliced GPUs, node-a
+  # whole GPUs only: the first two alert, node-a does not.
+  - name: test_gpu_resource_not_counted
+    interval: 1m
+    input_series:
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="node-mig", resource="nvidia_com_mig_1g_10gb", unit="integer"}'
+        values: '7x30'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="node-ts", resource="nvidia_com_gpu_shared", unit="integer"}'
+        values: '4x30'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '8x30'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="node-a", resource="nvidia_com_mig_1g_10gb", unit="integer"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GpuResourceNotCounted
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GpuResourceNotCounted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: accounting
+              node: node-mig
+              resource: nvidia_com_mig_1g_10gb
+            exp_annotations:
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-mig
+              summary: Node node-mig offers nvidia_com_mig_1g_10gb, which GPU accounting does not count
+              description: Node node-mig advertises the resource nvidia_com_mig_1g_10gb (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_mig_1g_10gb are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
+          - exp_labels:
+              severity: warning
+              layer: accounting
+              node: node-ts
+              resource: nvidia_com_gpu_shared
+            exp_annotations:
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-ts
+              summary: Node node-ts offers nvidia_com_gpu_shared, which GPU accounting does not count
+              description: Node node-ts advertises the resource nvidia_com_gpu_shared (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_gpu_shared are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.

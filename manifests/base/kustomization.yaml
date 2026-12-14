@@ -1,0 +1,49 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Build: kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/base
+namespace: ai-infra-monitoring
+
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - kube-state-metrics.yaml
+  - prometheus-raw.yaml
+  - prometheus-agg.yaml
+  - grafana.yaml
+
+# Rules (../../rules/*.rules.yaml) and dashboards (../../dashboards/*.json) as ConfigMaps.
+components:
+  - content
+
+configMapGenerator:
+  # Install parameters: edit params.env (see the comments there).
+  - name: params
+    envs:
+      - params.env
+  - name: prometheus-raw-config
+    files:
+      - prometheus.yml=config/prometheus-raw.yml
+  - name: prometheus-agg-config
+    files:
+      - prometheus.yml=config/prometheus-agg.yml
+  - name: ksm-crs
+    files:
+      - crs.yaml=config/ksm-crs.yaml
+  - name: grafana-provisioning
+    files:
+      - datasources.yaml=config/datasources.yaml
+      - dashboards.yaml=config/dashboard-provider.yaml
+
+replacements:
+  - source: {kind: ConfigMap, name: params, fieldPath: data.STORAGE_RAW}
+    targets:
+      - select: {kind: StatefulSet, name: prometheus-raw}
+        fieldPaths: [spec.volumeClaimTemplates.0.spec.resources.requests.storage]
+  - source: {kind: ConfigMap, name: params, fieldPath: data.STORAGE_AGG}
+    targets:
+      - select: {kind: StatefulSet, name: prometheus-agg}
+        fieldPaths: [spec.volumeClaimTemplates.0.spec.resources.requests.storage]
+  - source: {kind: ConfigMap, name: params, fieldPath: data.STORAGE_CLASS}
+    targets:
+      - select: {kind: StatefulSet}
+        fieldPaths: [spec.volumeClaimTemplates.0.spec.storageClassName]

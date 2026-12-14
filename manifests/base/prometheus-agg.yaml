@@ -1,0 +1,73 @@
+# Prometheus B: only the finalized hourly per-client series, received by remote write from prometheus-raw (RETENTION_AGG).
+# This volume holds the only copy of the long-term record: back it up.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: prometheus-agg
+  labels: {app: prometheus-agg}
+spec:
+  serviceName: prometheus-agg
+  replicas: 1
+  selector:
+    matchLabels: {app: prometheus-agg}
+  template:
+    metadata:
+      labels: {app: prometheus-agg}
+    spec:
+      serviceAccountName: prometheus
+      automountServiceAccountToken: false
+      containers:
+        - name: prometheus
+          image: quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438
+          args:
+            - --config.file=/etc/prometheus/config/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=$(RETENTION)
+            - --web.listen-address=:9090
+            - --web.enable-remote-write-receiver
+          env:
+            - name: RETENTION
+              valueFrom: {configMapKeyRef: {name: params, key: RETENTION_AGG}}
+          ports:
+            - {name: web, containerPort: 9090}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: web}
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: web}
+            initialDelaySeconds: 60
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: data, mountPath: /prometheus}
+            - {name: config, mountPath: /etc/prometheus/config}
+            - {name: rules, mountPath: /etc/prometheus/rules}
+      volumes:
+        - name: config
+          configMap: {name: prometheus-agg-config}
+        - name: rules
+          # Created by the content component (rules/agg/); optional like Prometheus A's rules.
+          configMap: {name: prometheus-agg-rules, optional: true}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: STORAGE_CLASS
+        resources:
+          requests: {storage: STORAGE_AGG}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus-agg
+  labels: {app: prometheus-agg}
+spec:
+  selector: {app: prometheus-agg}
+  ports:
+    - {name: web, port: 9090, targetPort: web}

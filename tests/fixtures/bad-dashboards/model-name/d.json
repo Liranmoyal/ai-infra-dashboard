@@ -1,0 +1,3 @@
+{"uid": "model-name", "title": "Hard-coded model", "panels": [
+  {"type": "timeseries", "title": "Busy", "targets": [{"refId": "A", "expr": "gpu:busy:ratio{modelName=\"NVIDIA L4\"}"}]}
+]}

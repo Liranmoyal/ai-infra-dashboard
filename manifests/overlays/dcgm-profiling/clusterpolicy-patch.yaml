@@ -1,0 +1,4 @@
+spec:
+  dcgmExporter:
+    config:
+      name: dcgm-profiling-metrics

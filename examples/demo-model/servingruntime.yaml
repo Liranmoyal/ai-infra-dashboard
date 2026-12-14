@@ -1,0 +1,51 @@
+# Upstream vLLM image: CUDA 13.2.1 user space, no forward-compat libraries (VLLM_ENABLE_CUDA_COMPATIBILITY=0),
+# so it runs on host driver 595.x. Pinned by tag and multi-arch index digest (checked 2026-12-14).
+apiVersion: serving.kserve.io/v1alpha1
+kind: ServingRuntime
+metadata:
+  name: vllm-upstream
+  namespace: aid-demo
+spec:
+  # Copied to the pod; Prometheus A's vllm job reads the metrics port and path from these.
+  annotations:
+    prometheus.io/port: "8080"
+    prometheus.io/path: /metrics
+  multiModel: false
+  supportedModelFormats:
+    - name: vLLM
+      autoSelect: true
+  containers:
+    - name: kserve-container
+      image: docker.io/vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+      command: [vllm, serve]
+      args:
+        - --port=8080
+        - --served-model-name={{.Name}}
+      env:
+        # Restricted SCC: random UID and no writable home, so every cache goes to the emptyDir.
+        - name: HOME
+          value: /cache
+        - name: HF_HOME
+          value: /cache/hf
+      ports:
+        - containerPort: 8080
+          protocol: TCP
+      readinessProbe:
+        httpGet:
+          path: /health
+          port: 8080
+        periodSeconds: 10
+        failureThreshold: 3
+      volumeMounts:
+        - name: cache
+          mountPath: /cache
+        - name: shm
+          mountPath: /dev/shm
+  volumes:
+    - name: cache
+      emptyDir:
+        sizeLimit: 10Gi
+    - name: shm
+      emptyDir:
+        medium: Memory
+        sizeLimit: 2Gi

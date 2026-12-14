@@ -1,0 +1,309 @@
+# Health alerts. Only rules/health.rules.yaml is loaded; the recorded series it
+# reads from other rule files are given as input. Firing alerts are read from
+# the ALERTS series, counted by the labels that matter.
+rule_files:
+  - ../health.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: test_driver_upgrade_maintenance_and_stuck
+    interval: 1m
+    input_series:
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-done", label_nvidia_com_gpu_driver_upgrade_state="upgrade-done"}'
+        values: '1x70'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-drain", label_nvidia_com_gpu_driver_upgrade_state="drain-required"}'
+        values: '1x70'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-failed", label_nvidia_com_gpu_driver_upgrade_state="upgrade-failed"}'
+        values: '1x70'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-plain"}'
+        values: '1x70'
+      # n-queued waits for its turn (upgrade-required): not maintenance, not stuck.
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-queued", label_nvidia_com_gpu_driver_upgrade_state="upgrade-required"}'
+        values: '1x70'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-plain"}'
+        values: '1x70'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-done"}'
+        values: '0x70'
+    promql_expr_test:
+      - expr: node:gpu_maintenance:info
+        eval_time: 1m
+        exp_samples:
+          - labels: 'node:gpu_maintenance:info{node="n-drain"}'
+            value: 1
+          - labels: 'node:gpu_maintenance:info{node="n-failed"}'
+            value: 1
+          - labels: 'node:gpu_maintenance:info{node="n-plain"}'
+            value: 1
+      - expr: count by (node, upgrade_state) (ALERTS{alertstate="firing", alertname="GpuDriverUpgradeStuck"})
+        eval_time: 6m
+        exp_samples:
+          - labels: '{node="n-failed", upgrade_state="upgrade-failed"}'
+            value: 1
+      - expr: count by (node, upgrade_state) (ALERTS{alertstate="firing", alertname="GpuDriverUpgradeStuck"})
+        eval_time: 61m
+        exp_samples:
+          - labels: '{node="n-failed", upgrade_state="upgrade-failed"}'
+            value: 1
+          - labels: '{node="n-drain", upgrade_state="drain-required"}'
+            value: 1
+
+  - name: test_kube_state_metrics_down
+    interval: 1m
+    input_series:
+      - series: 'up{job="kube-state-metrics", instance="ksm:8080"}'
+        values: '1x5 0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: KubeStateMetricsDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KubeStateMetricsDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              layer: monitoring
+              job: kube-state-metrics
+              instance: ksm:8080
+            exp_annotations:
+              summary: kube-state-metrics is down
+              description: Without kube-state-metrics no GPU usage is counted at all (attribution needs each pod's GPU request and its namespace owner), and the hours it lasts are finalized as incomplete. Restart the kube-state-metrics pod and check its logs.
+              dashboard: /d/serving-platform/serving-platform
+
+  - name: test_remote_write_to_agg_failing
+    interval: 1m
+    input_series:
+      # Healthy queue: nothing pending, nothing failed, B up.
+      - series: 'prometheus_remote_storage_samples_pending{job="prometheus-raw", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
+        values: '0x20 5x20'
+      - series: 'prometheus_remote_storage_samples_failed_total{job="prometheus-raw", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
+        values: '0x40'
+      - series: 'up{job="prometheus-agg", instance="prometheus-agg:9090"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="RemoteWriteToAggFailing"})
+        eval_time: 20m
+        exp_samples: []
+      - expr: count by (severity, remote_name) (ALERTS{alertstate="firing", alertname="RemoteWriteToAggFailing"})
+        eval_time: 37m
+        exp_samples:
+          - labels: '{severity="critical", remote_name="agg"}'
+            value: 1
+
+  - name: test_vllm_metrics_missing_grace_and_maintenance
+    interval: 1m
+    input_series:
+      # p-old: Ready, 1 hour old, scrape failing: alerts. p-young: started 5
+      # minutes before the scrape failed (loading): quiet until 15 minutes old.
+      # p-maint: on a node in maintenance: quiet. p-notready: quiet.
+      - series: 'up{job="vllm", namespace="ns", pod="p-old", node="n1"}'
+        values: '0x30'
+      - series: 'up{job="vllm", namespace="ns", pod="p-young", node="n1"}'
+        values: '0x30'
+      - series: 'up{job="vllm", namespace="ns", pod="p-maint", node="n2"}'
+        values: '0x30'
+      - series: 'up{job="vllm", namespace="ns", pod="p-notready", node="n1"}'
+        values: '0x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-old", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-young", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-maint", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-notready", condition="true"}'
+        values: '0x30'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-old"}'
+        values: '-3600x30'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-young"}'
+        values: '60x30'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-maint"}'
+        values: '-3600x30'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-notready"}'
+        values: '-3600x30'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n2"}'
+        values: '1x30'
+    promql_expr_test:
+      - expr: count by (pod) (ALERTS{alertstate="firing", alertname="VllmMetricsMissing"})
+        eval_time: 11m
+        exp_samples:
+          - labels: '{pod="p-old"}'
+            value: 1
+      - expr: count by (pod) (ALERTS{alertstate="firing", alertname="VllmMetricsMissing"})
+        eval_time: 27m
+        exp_samples:
+          - labels: '{pod="p-old"}'
+            value: 1
+          - labels: '{pod="p-young"}'
+            value: 1
+
+  - name: test_kueue_metrics_missing
+    interval: 1m
+    input_series:
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns", local_queue="default", cluster_queue="cq"}'
+        values: '1x40'
+      - series: 'up{job="kueue", instance="k1"}'
+        values: '1x10 0x30'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="KueueMetricsMissing"})
+        eval_time: 10m
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertstate="firing", alertname="KueueMetricsMissing"})
+        eval_time: 27m
+        exp_samples:
+          - labels: '{alertname="KueueMetricsMissing"}'
+            value: 1
+
+  - name: test_no_kueue_no_kueue_alert
+    interval: 1m
+    input_series:
+      - series: 'up{job="kube-state-metrics"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"Kueue.*"})
+        eval_time: 30m
+        exp_samples: []
+
+  # The sandbox demo: gpu-train-a is admitted by Kueue but unschedulable,
+  # because the vLLM predictor (outside Kueue) holds the only GPU.
+  # img-pull-1 is admitted and Pending too, but scheduled (pulling its
+  # image): quiet. cpu-batch-1 asks for no GPU: quiet.
+  - name: test_kueue_reserved_not_allocated_only_unschedulable
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
+        values: '1x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", phase="Pending"}'
+        values: '1x30'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", container="c", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="img-pull-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
+        values: '1x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="aid-demo", pod="img-pull-1", phase="Pending"}'
+        values: '1x30'
+      - series: 'kube_pod_status_scheduled{job="kube-state-metrics", namespace="aid-demo", pod="img-pull-1", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="img-pull-1", container="c", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="cpu-batch-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
+        values: '1x30'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="aid-demo", pod="cpu-batch-1"}'
+        values: '1x30'
+      - series: 'cluster_queue:client:info{cluster_queue="demo-team", client="demo-team"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="qwen-predictor-1"}'
+        values: '1x30'
+      - series: 'gpu:assignment_info{UUID="GPU-1", gpu="0", hostname="node-a", namespace="aid-demo", pod="qwen-predictor-1", client="demo-team", workload_type="inference", model="qwen"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: KueueReservedNotAllocated
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: KueueReservedNotAllocated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: scheduling
+              namespace: aid-demo
+              pod: gpu-train-a-1
+              cluster_queue: demo-team
+              client: demo-team
+            exp_annotations:
+              summary: Kueue admitted aid-demo/gpu-train-a-1, but no GPU is free for it
+              description: Pod aid-demo/gpu-train-a-1 (client demo-team, ClusterQueue demo-team) was admitted by Kueue but has been unschedulable for 15 minutes, while pods that Kueue does not manage hold GPUs. Kueue counts quota, not physical GPUs. Find those pods in the table "GPU assignments (who uses each GPU)" on the GPU fleet dashboard (pods without the kueue.x-k8s.io/cluster-queue-name label), then move them under Kueue or lower the quota to the GPUs Kueue really controls.
+              dashboard: /d/gpu-fleet/gpu-fleet
+
+  # Every GPU is held by Kueue pods: an unschedulable Kueue pod is a plain
+  # quota-vs-capacity question, not this alert.
+  - name: test_kueue_reserved_not_allocated_needs_a_non_kueue_holder
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="job-2", label_kueue_x_k8s_io_cluster_queue_name="cq"}'
+        values: '1x30'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="ns", pod="job-2"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="job-2", container="c", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x30'
+      - series: 'cluster_queue:client:info{cluster_queue="cq", client="team"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="job-1", label_kueue_x_k8s_io_cluster_queue_name="cq"}'
+        values: '1x30'
+      - series: 'gpu:assignment_info{UUID="GPU-1", gpu="0", hostname="node-a", namespace="ns", pod="job-1", client="team", workload_type="other", model="-"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: KueueReservedNotAllocated
+        exp_alerts: []
+
+  - name: test_prometheus_rule_failures
+    interval: 1m
+    input_series:
+      - series: 'prometheus_rule_evaluation_failures_total{job="prometheus-raw", instance="localhost:9090", rule_group="/etc/prometheus/rules/hourly.rules.yaml;gpu-hourly-v1"}'
+        values: '0x10 1x20'
+      - series: 'prometheus_rule_group_iterations_missed_total{job="prometheus-agg", instance="prometheus-agg:9090", rule_group="/etc/prometheus/rules-agg/finalized.rules.yaml;finalized-agg"}'
+        values: '0x20 2x10'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="PrometheusRuleFailures"})
+        eval_time: 10m
+        exp_samples: []
+      - expr: count by (job) (ALERTS{alertstate="firing", alertname="PrometheusRuleFailures"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{job="prometheus-raw"}'
+            value: 1
+      - expr: count by (job) (ALERTS{alertstate="firing", alertname="PrometheusRuleFailures"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{job="prometheus-agg"}'
+            value: 1
+
+  # n-cordon stays cordoned for 13h with its vLLM pod failing to scrape.
+  # The maintenance silence lasts about 2h, then VllmMetricsMissing comes
+  # back; GpuNodeMaintenanceLong fires after 12h. n-cpu (no GPU) is
+  # cordoned too and never gets the long-maintenance alert.
+  - name: test_long_cordon_silence_capped_and_alerted
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-cordon"}'
+        values: '1x800'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-cordon", label_nvidia_com_gpu_count="8"}'
+        values: '1x800'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-cpu"}'
+        values: '1x800'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-cpu"}'
+        values: '1x800'
+      - series: 'up{job="vllm", namespace="ns", pod="p1", node="n-cordon"}'
+        values: '0x800'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p1", condition="true"}'
+        values: '1x800'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p1"}'
+        values: '-3600x800'
+    promql_expr_test:
+      - expr: node:gpu_maintenance:info
+        eval_time: 1h
+        exp_samples:
+          - labels: 'node:gpu_maintenance:info{node="n-cordon"}'
+            value: 1
+          - labels: 'node:gpu_maintenance:info{node="n-cpu"}'
+            value: 1
+      - expr: node:gpu_maintenance:info
+        eval_time: 2h30m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="VllmMetricsMissing", alertstate="firing"})
+        eval_time: 1h30m
+        exp_samples: []
+      - expr: count by (pod) (ALERTS{alertname="VllmMetricsMissing", alertstate="firing"})
+        eval_time: 2h30m
+        exp_samples:
+          - labels: '{pod="p1"}'
+            value: 1
+      - expr: count(ALERTS{alertname="GpuNodeMaintenanceLong", alertstate="firing"})
+        eval_time: 11h
+        exp_samples: []
+      - expr: count by (node) (ALERTS{alertname="GpuNodeMaintenanceLong", alertstate="firing"})
+        eval_time: 12h30m
+        exp_samples:
+          - labels: '{node="n-cordon"}'
+            value: 1

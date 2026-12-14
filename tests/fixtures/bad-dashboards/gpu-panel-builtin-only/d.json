@@ -1,0 +1,5 @@
+{"uid": "gpu-builtin", "title": "GPU panel with only built-in variables", "panels": [
+  {"type": "row", "title": "r", "collapsed": true, "panels": [
+    {"type": "timeseries", "title": "Util", "targets": [{"refId": "A", "expr": "label_replace(avg_over_time(DCGM_FI_DEV_GPU_UTIL[$__rate_interval]), \"node\", \"$1\", \"Hostname\", \"(.*)\")"}]}
+  ]}
+]}

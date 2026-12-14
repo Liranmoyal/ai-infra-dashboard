@@ -1,0 +1,3 @@
+{"uid": "model-underscore", "title": "Underscore-joined model", "panels": [
+  {"type": "stat", "title": "x", "targets": [{"refId": "A", "expr": "gpu:busy:ratio{modelName=~\".*NVIDIA_H100_80GB.*\"}"}]}
+]}

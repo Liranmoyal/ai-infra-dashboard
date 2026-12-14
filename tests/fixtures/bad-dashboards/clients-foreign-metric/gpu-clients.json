@@ -1,0 +1,4 @@
+{"uid": "clients-bad", "title": "Clients with a foreign metric", "panels": [
+  {"type": "timeseries", "title": "ok", "targets": [{"refId": "A", "expr": "sum by (client) (sum_over_time((client:gpu_busy_hours_v1:1h{client=~\"$client\"} and on(client) client:gpu_hour_complete_v1:1h == 1)[$__range:1h] offset $tz))"}]},
+  {"type": "timeseries", "title": "bad", "targets": [{"refId": "A", "expr": "sum by (namespace) (kube_pod_info{namespace=~\"$client\"}) / on() group_left() gpu:busy:ratio"}]}
+]}

@@ -1,0 +1,3 @@
+{"uid": "model-key", "title": "Model name as a value-mapping key", "panels": [
+  {"type": "stat", "title": "x", "fieldConfig": {"defaults": {"mappings": [{"type": "value", "options": {"H100": {"text": "big"}}}]}}, "targets": []}
+]}

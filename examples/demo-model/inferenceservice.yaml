@@ -1,0 +1,36 @@
+# Small ungated model, downloaded from Hugging Face at start-up (no token, outbound internet needed).
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: qwen25-05b-instruct
+  namespace: aid-demo
+  annotations:
+    serving.kserve.io/deploymentMode: Standard
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    model:
+      modelFormat:
+        name: vLLM
+      runtime: vllm-upstream
+      # vllm serve needs the model id right after "serve", and KServe appends these args after the
+      # runtime args, so the model goes in the command, which replaces the runtime's command.
+      command: [vllm, serve, Qwen/Qwen2.5-0.5B-Instruct]
+      args:
+        - --max-model-len=4096
+        - --gpu-memory-utilization=0.85
+        # The first served name becomes the model_name label in vLLM metrics, so the full id goes
+        # first; the InferenceService name stays as an alias. This overrides the runtime's flag.
+        - --served-model-name
+        - Qwen/Qwen2.5-0.5B-Instruct
+        - qwen25-05b-instruct
+      resources:
+        requests:
+          cpu: "1"
+          memory: 4Gi
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "4"
+          memory: 8Gi
+          nvidia.com/gpu: "1"

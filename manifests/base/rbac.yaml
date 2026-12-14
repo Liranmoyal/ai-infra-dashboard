@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-state-metrics
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: grafana
+  annotations:
+    # The service account is the OAuth client of the oauth-proxy sidecar; redirects go to the grafana Route.
+    serviceaccounts.openshift.io/oauth-redirectreference.grafana: '{"kind":"OAuthRedirectReference","apiVersion":"v1","reference":{"kind":"Route","name":"grafana"}}'
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ai-infra-monitoring-kube-state-metrics
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, pods, nodes, persistentvolumeclaims]
+    verbs: [list, watch]
+  # CustomResourceState (config/ksm-crs.yaml): Kueue LocalQueues.
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [list, watch]
+  - apiGroups: [kueue.x-k8s.io]
+    resources: [localqueues]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ai-infra-monitoring-kube-state-metrics
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ai-infra-monitoring-kube-state-metrics
+subjects:
+  - kind: ServiceAccount
+    name: kube-state-metrics
+    namespace: ai-infra-monitoring
+---
+# Prometheus A discovers the DCGM exporter (endpoint slices) and model pods in any namespace,
+# and reads metrics endpoints that check the caller's token (Kueue).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ai-infra-monitoring-prometheus
+rules:
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ai-infra-monitoring-prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ai-infra-monitoring-prometheus
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: ai-infra-monitoring
+---
+# Only the pods of this package may reach Prometheus and kube-state-metrics
+# (remote write into prometheus-agg must not be open to the cluster).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: same-namespace-only
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [prometheus-raw, prometheus-agg, kube-state-metrics]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}

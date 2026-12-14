@@ -1,0 +1,132 @@
+# Prometheus A (prometheus-raw). Lines marked PARAM are install parameters.
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules/*.rules.yaml
+
+alerting:
+  alertmanagers:
+    # PARAM Alertmanager address. Empty: rules are evaluated, alerts are sent nowhere.
+    # Example: targets: [alertmanager.example.net:9093]; add scheme, path_prefix, tls_config or authorization as needed.
+    # Set the same block in prometheus-agg.yml (B sends FinalizedHourMissingInAgg); tests/check-manifests.sh compares them.
+    - static_configs:
+        - targets: []
+
+remote_write:
+  - url: http://prometheus-agg:9090/api/v1/write
+    write_relabel_configs:
+      # Only the finalized hourly per-client series go to Prometheus B; raw series never do.
+      - source_labels: [__name__]
+        regex: client:.*_v1:1h
+        action: keep
+
+scrape_configs:
+  - job_name: prometheus-raw
+    static_configs:
+      - targets: [localhost:9090]
+
+  # Prometheus B's own disk use and rule health, for the PrometheusStorage and PrometheusRuleFailures alerts.
+  - job_name: prometheus-agg
+    static_configs:
+      - targets: [prometheus-agg:9090]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: prometheus_tsdb_(storage_blocks_bytes|wal_storage_size_bytes|head_chunks_storage_size_bytes)|prometheus_rule_evaluation_failures_total|prometheus_rule_group_iterations_missed_total
+        action: keep
+
+  - job_name: kube-state-metrics
+    honor_labels: true
+    static_configs:
+      - targets: [kube-state-metrics:8080]
+
+  # DCGM exporter of the NVIDIA GPU Operator, one target per GPU node.
+  - job_name: dcgm-exporter
+    # Keep the exporter's namespace/pod/container labels (the pod holding the GPU), else attribution breaks.
+    honor_labels: true
+    kubernetes_sd_configs:
+      - role: endpointslice
+        namespaces:
+          names: [nvidia-gpu-operator]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_label_app, __meta_kubernetes_endpointslice_port]
+        regex: nvidia-dcgm-exporter;9400
+        action: keep
+      - source_labels: [__meta_kubernetes_endpointslice_endpoint_node_name]
+        target_label: node
+
+  # vLLM model pods (KServe). PARAM model-pod label selector.
+  - job_name: vllm
+    kubernetes_sd_configs:
+      - role: pod
+        selectors:
+          - role: pod
+            label: serving.kserve.io/inferenceservice
+    relabel_configs: &model_pod_relabel
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: Running
+        action: keep
+      # The serving runtime announces its metrics port and path in prometheus.io/* annotations.
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_port]
+        regex: .+
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        regex: (.+);(.+)
+        replacement: $1:$2
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        regex: (.+)
+        target_label: __metrics_path__
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
+    # Any project user can run a pod that matches this job, so keep only serving names: a pod must not be
+    # able to publish kube_*, DCGM_* or kueue_* series and change attribution (the rules also match on job).
+    metric_relabel_configs: &model_pod_metric_relabel
+      - source_labels: [__name__]
+        regex: vllm:.*|llm_d_.*
+        action: keep
+
+  # llm-d pods (KServe LLMInferenceService). PARAM model-pod label selector. Unverified: no llm-d deployment on the sandbox.
+  - job_name: llm-d
+    kubernetes_sd_configs:
+      - role: pod
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/part-of=llminferenceservice
+    relabel_configs: *model_pod_relabel
+    metric_relabel_configs: *model_pod_metric_relabel
+
+  # Kueue quota metrics (optional). No Kueue installed = no endpoints found = no target, no up series,
+  # so nothing fires. HTTPS with our service account token (ClusterRole: nonResourceURLs /metrics).
+  # The metrics certificate is self-signed by Kueue's own cert-manager Issuer, whose CA lives only in the
+  # Kueue namespace, so it cannot be verified from here; targets come only from that namespace's
+  # endpoint slices of the metrics service.
+  - job_name: kueue
+    scheme: https
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tls_config:
+      # shortcut: TLS not verified; switch to ca_file with the Kueue service CA once it is published outside the Kueue namespace.
+      insecure_skip_verify: true
+    kubernetes_sd_configs:
+      - role: endpointslice
+        namespaces:
+          names: [openshift-kueue-operator] # PARAM Kueue namespace
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_name, __meta_kubernetes_endpointslice_port_name]
+        regex: kueue-controller-manager-metrics-service;https
+        action: keep
+    metric_relabel_configs:
+      # Only the series the rules use. Both controller replicas report; the follower's copy is dropped.
+      - source_labels: [__name__]
+        regex: kueue_(cluster_queue_nominal_quota|cluster_queue_resource_reservation|cluster_queue_resource_usage|pending_workloads)
+        action: keep
+      - source_labels: [replica_role]
+        regex: follower
+        action: drop

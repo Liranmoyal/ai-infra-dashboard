@@ -1,0 +1,129 @@
+# Grafana behind the OpenShift oauth-proxy: users log in with their OpenShift account.
+# Grafana listens on localhost only, so the X-Forwarded-User header can come from the proxy alone.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  labels: {app: grafana}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: grafana}
+  template:
+    metadata:
+      labels: {app: grafana}
+    spec:
+      serviceAccountName: grafana
+      containers:
+        - name: grafana
+          image: docker.io/grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+          env:
+            - {name: GF_SERVER_HTTP_ADDR, value: 127.0.0.1}
+            - {name: GF_SERVER_HTTP_PORT, value: "3000"}
+            - {name: GF_AUTH_PROXY_ENABLED, value: "true"}
+            - {name: GF_AUTH_PROXY_HEADER_NAME, value: X-Forwarded-User}
+            # Only the oauth-proxy sidecar (same pod, loopback) may set the user header.
+            - {name: GF_AUTH_PROXY_WHITELIST, value: 127.0.0.1}
+            - {name: GF_AUTH_PROXY_HEADER_PROPERTY, value: username}
+            - {name: GF_AUTH_PROXY_AUTO_SIGN_UP, value: "true"}
+            - {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}
+            - {name: GF_AUTH_BASIC_ENABLED, value: "false"}
+            - {name: GF_USERS_AUTO_ASSIGN_ORG_ROLE, value: Viewer}
+            - {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}
+            # No OpenShift user may become the Grafana server admin by name; everything is provisioned.
+            - {name: GF_SECURITY_ADMIN_USER, value: grafana-local-admin}
+            # Closed network: no update checks, news, analytics or plugin downloads.
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+            - {name: GF_NEWS_NEWS_FEED_ENABLED, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
+            - name: LOKI_URL
+              valueFrom: {configMapKeyRef: {name: params, key: LOKI_URL}}
+            - name: LOKI_TENANT
+              valueFrom: {configMapKeyRef: {name: params, key: LOKI_TENANT}}
+            - name: LOKI_TOKEN
+              valueFrom: {secretKeyRef: {name: loki-token, key: token, optional: true}}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/grafana}
+            - {name: provisioning, mountPath: /etc/grafana/provisioning}
+            - {name: dashboards, mountPath: /etc/grafana/dashboards}
+            - {name: service-ca, mountPath: /etc/grafana/service-ca}
+        - name: oauth-proxy
+          image: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9:v4.20@sha256:0462eef0152a565795caa0a8e883bc0d0a0d8cbf04a0fafed7f930dddee1331c
+          # A fresh random cookie secret per start (32 hex chars); a restart only means logging in again.
+          command: [/bin/sh, -c]
+          args:
+            - >-
+              exec /usr/bin/oauth-proxy
+              --https-address=:8443
+              --provider=openshift
+              --openshift-service-account=grafana
+              --upstream=http://127.0.0.1:3000
+              --tls-cert=/etc/tls/private/tls.crt
+              --tls-key=/etc/tls/private/tls.key
+              --pass-user-headers=true
+              --openshift-sar='{"namespace":"ai-infra-monitoring","resource":"services","name":"grafana","verb":"get"}'
+              --cookie-secret="$$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          ports:
+            - {name: https, containerPort: 8443}
+          readinessProbe:
+            httpGet: {path: /oauth/healthz, port: https, scheme: HTTPS}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: tls, mountPath: /etc/tls/private}
+      volumes:
+        # Grafana state is rebuilt from provisioning on restart (users re-created at login).
+        - name: data
+          emptyDir: {}
+        - name: provisioning
+          configMap:
+            name: grafana-provisioning
+            items:
+              - {key: datasources.yaml, path: datasources/datasources.yaml}
+              - {key: dashboards.yaml, path: dashboards/dashboards.yaml}
+        - name: dashboards
+          # Created by the content component; optional so the base runs before the dashboards exist.
+          configMap: {name: grafana-dashboards, optional: true}
+        - name: service-ca
+          configMap: {name: openshift-service-ca.crt}
+        - name: tls
+          secret: {secretName: grafana-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  labels: {app: grafana}
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: grafana-tls
+spec:
+  selector: {app: grafana}
+  ports:
+    # Port 3000 is the oauth-proxy (HTTPS); Grafana itself is not reachable from outside the pod.
+    - {name: https, port: 3000, targetPort: https}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: grafana
+  labels: {app: grafana}
+spec:
+  to: {kind: Service, name: grafana}
+  port: {targetPort: https}
+  tls:
+    termination: reencrypt
+    insecureEdgeTerminationPolicy: Redirect

@@ -1,0 +1,24 @@
+# Rule files and dashboards as ConfigMaps. kustomize has no globs and fails on a missing file, so every
+# rules/*.rules.yaml and dashboards/*.json is listed by name; tests/check-manifests.sh fails if one is missing here.
+# The pods mount both ConfigMaps as optional volumes, so the base also runs without this component.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+configMapGenerator:
+  - name: prometheus-rules
+    files:
+      - ../../../rules/alerts.rules.yaml
+      - ../../../rules/attribution.rules.yaml
+      - ../../../rules/capacity.rules.yaml
+      - ../../../rules/dashboard.rules.yaml
+      - ../../../rules/health.rules.yaml
+      - ../../../rules/hourly.rules.yaml
+  # Prometheus B's own rules (rules/agg/), never loaded by A.
+  - name: prometheus-agg-rules
+    files:
+      - ../../../rules/agg/finalized.rules.yaml
+  - name: grafana-dashboards
+    files:
+      - ../../../dashboards/gpu-clients.json
+      - ../../../dashboards/gpu-fleet.json
+      - ../../../dashboards/serving-platform.json
