@@ -1225,18 +1225,27 @@ Pitfalls: The real saturation signal; KV usage alone is not.
 Recording rule. How hot is each GPU, as a share of the temperature where it starts to slow down?
 
 ```promql
-  DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
-/ on (UUID) group_left ()
-  max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter"} > 0)
+    DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
+  / on (UUID) group_left ()
+    max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter"} > 0)
+or
+    DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
+  / on (UUID) group_left ()
+    (
+        max by (UUID) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"})
+      + max by (UUID) (DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter"})
+      > 0
+    )
 ```
 
 How it works:
 
 - `DCGM_FI_DEV_GPU_TEMP_CELSIUS / on (UUID) group_left () max by (UUID) (..._SLOWDOWN_CELSIUS > 0)`.
+- `or ... / (max by (UUID) (..._TEMP_CELSIUS) + max by (UUID) (..._TEMP_MARGIN_CELSIUS) > 0)`: a GPU with no slowdown series uses current temperature plus its thermal margin (distance to the nearest slowdown threshold) as the slowdown temperature.
 
 Labels out: all DCGM labels.
 
-Pitfalls: A GPU that reports slowdown 0 gives no series rather than infinity.
+Pitfalls: A GPU that reports slowdown 0 and no margin gives no series rather than infinity. The margin may count to a different slowdown threshold (software or hardware) than the slowdown field.
 
 ### `gpu:clocks_event_fault:info`
 
@@ -2102,7 +2111,7 @@ How it works:
 
 Labels out: all DCGM labels.
 
-Pitfalls: Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120.
+Pitfalls: Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120, and on Blackwell 144-150 (NVLink5, replacing 74), 154, 155.
 
 ### `FinalizedHourMissing`
 

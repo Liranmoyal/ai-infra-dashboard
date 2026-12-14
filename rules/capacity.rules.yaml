@@ -6,6 +6,7 @@
 # Raw inputs read here:
 #   DCGM_FI_DEV_FB_CAPACITY_BYTES, DCGM_FI_DEV_GPU_TEMP_CELSIUS,
 #   DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS (dcgm-exporter 4.x defaults)
+#   DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (only with the dcgm-profiling overlay)
 #   DCGM_FI_DEV_CLOCKS_EVENT_REASONS (only with the dcgm-profiling overlay)
 #   vllm:kv_cache_usage_perc, vllm:num_requests_waiting, vllm:num_preemptions_total,
 #   up{job=~"vllm|llm-d"} (model pod targets, for GpuMemoryUsage)
@@ -126,11 +127,22 @@ groups:
           )
 
       # How hot is each GPU, as a share of the temperature where it starts to slow down?
+      # A GPU that leaves the slowdown field blank (no series; newer GPUs report the
+      # T.Limit margin instead) uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS,
+      # the distance to the nearest slowdown threshold, as its slowdown temperature.
       - record: gpu:temperature_to_slowdown:ratio
         expr: |2
-              DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
-            / on (UUID) group_left ()
-              max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter"} > 0)
+                DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
+              / on (UUID) group_left ()
+                max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter"} > 0)
+            or
+                DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
+              / on (UUID) group_left ()
+                (
+                    max by (UUID) (DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"})
+                  + max by (UUID) (DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter"})
+                  > 0
+                )
 
       # Which clock slowdown faults does each GPU report right now?
       # DCGM_FI_DEV_CLOCKS_EVENT_REASONS is a bit mask (NVML clocks event

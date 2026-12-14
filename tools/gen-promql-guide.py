@@ -489,8 +489,13 @@ EXPLAIN = {
                "`group by (...)`: value 1."],
         labels="namespace, pod, model_name", pitfalls="The real saturation signal; KV usage alone is not."),
     "gpu:temperature_to_slowdown:ratio": dict(
-        steps=["`DCGM_FI_DEV_GPU_TEMP_CELSIUS / on (UUID) group_left () max by (UUID) (..._SLOWDOWN_CELSIUS > 0)`."],
-        labels="all DCGM labels", pitfalls="A GPU that reports slowdown 0 gives no series rather than infinity."),
+        steps=["`DCGM_FI_DEV_GPU_TEMP_CELSIUS / on (UUID) group_left () max by (UUID) (..._SLOWDOWN_CELSIUS > 0)`.",
+               "`or ... / (max by (UUID) (..._TEMP_CELSIUS) + max by (UUID) (..._TEMP_MARGIN_CELSIUS) > 0)`: a GPU "
+               "with no slowdown series uses current temperature plus its thermal margin (distance to the nearest "
+               "slowdown threshold) as the slowdown temperature."],
+        labels="all DCGM labels",
+        pitfalls="A GPU that reports slowdown 0 and no margin gives no series rather than infinity. The margin may "
+                 "count to a different slowdown threshold (software or hardware) than the slowdown field."),
     "gpu:clocks_event_fault:info": dict(
         steps=["`floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 8) % 2 == 1`: bit 0x8 set; same for 0x20, 0x40, 0x80.",
                "`label_replace(..., \"reason\", ...)` names each bit; `or` joins them."],
@@ -638,6 +643,7 @@ EXPLAIN = {
     "GpuResourceNotCounted": dict(
         steps=["`kube_node_status_capacity{resource=~\"nvidia_com_mig.*|nvidia_com_gpu_shared\"} > 0`: a node offers "
                "MIG slices or renamed time-sliced GPUs, `group by (node, resource)`. `for: 15m`."],
+
         labels="node, resource",
         pitfalls="Every rule counts only nvidia.com/gpu requests, one pod per whole GPU; pods on these resources "
                  "are missing from usage and attribution, and nothing else says so."),
@@ -661,7 +667,8 @@ EXPLAIN = {
         steps=["`gpu:xid_new:code unless (... == 13 or ... == 45)`: every other new code, so an unknown code counts "
                "as hardware."],
         labels="all DCGM labels",
-        pitfalls="Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120."),
+        pitfalls="Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120, and on "
+                 "Blackwell 144-150 (NVLink5, replacing 74), 154, 155."),
     "FinalizedHourMissing": dict(
         steps=["`absent_over_time(client:gpu_hour_heartbeat_v1:1h[65m])`: no heartbeat in the last 65 minutes.",
                "`and on () count_over_time(...[3h])`: but there was one in the last 3 hours, so a fresh install "
