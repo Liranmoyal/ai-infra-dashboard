@@ -1630,13 +1630,13 @@ Pitfalls: Losing prometheus-agg loses the finalized billing data.
 
 ## health.rules.yaml
 
-### `node:gpu_maintenance:info`
+### `node:gpu_maintenance_active:info`
 
-Recording rule. Which nodes are in GPU maintenance right now: a GPU Operator driver upgrade in progress, or cordoned?
+Recording rule. Which nodes are in GPU maintenance right now: a GPU Operator driver upgrade under way, or cordoned?
 
 ```promql
   group by (node) (
-    kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!="",label_nvidia_com_gpu_driver_upgrade_state!="upgrade-done"}
+    kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-required"}
   )
 or
   group by (node) (kube_node_spec_unschedulable{job="kube-state-metrics"} == 1)
@@ -1644,12 +1644,30 @@ or
 
 How it works:
 
-- `kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!="", ...!="upgrade-done"}`: a driver upgrade in progress,
+- `kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-required"}`: a driver upgrade under way (upgrade-required is only queued),
 - `or kube_node_spec_unschedulable == 1`: or the node is cordoned. `group by (node)`.
 
 Labels out: node.
 
-Pitfalls: Needs the node label in the kube-state-metrics allowlist.
+Pitfalls: Needs the node label in the kube-state-metrics allowlist. Any cordoned node counts, GPU or not.
+
+### `node:gpu_maintenance:info`
+
+Recording rule. Which nodes may silence their expected maintenance alerts right now (the first 2 hours of maintenance)?
+
+```promql
+  node:gpu_maintenance_active:info
+unless on (node)
+  (count_over_time(node:gpu_maintenance_active:info[2h]) >= 115)
+```
+
+How it works:
+
+- `node:gpu_maintenance_active:info unless on (node) (count_over_time(...[2h]) >= 115)`: the same nodes, but only for the first ~2 hours of a maintenance.
+
+Labels out: node.
+
+Pitfalls: The silence it gives is capped on purpose: a longer maintenance gets its alerts back and GpuNodeMaintenanceLong.
 
 ### `gpu:non_kueue_holder:info`
 
@@ -1696,7 +1714,7 @@ Fires after the condition holds for 5m.
 
 How it works:
 
-- State upgrade-failed for 5m (reason=failed), or any other state except upgrade-done for 1h (reason=timeout).
+- State upgrade-failed for 5m (reason=failed), or any other state except upgrade-done and upgrade-required (queued) for 1h (reason=timeout).
 
 Labels out: node, upgrade_state, reason.
 
@@ -1709,7 +1727,7 @@ Alert (critical). Alert: a GPU driver upgrade on a node has not finished after a
 ```promql
 group by (node, upgrade_state) (
   label_replace(
-    kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed"},
+    kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed|upgrade-required"},
     "upgrade_state", "$1", "label_nvidia_com_gpu_driver_upgrade_state", "(.+)"
   )
 )
@@ -1719,11 +1737,31 @@ Fires after the condition holds for 1h.
 
 How it works:
 
-- State upgrade-failed for 5m (reason=failed), or any other state except upgrade-done for 1h (reason=timeout).
+- State upgrade-failed for 5m (reason=failed), or any other state except upgrade-done and upgrade-required (queued) for 1h (reason=timeout).
 
 Labels out: node, upgrade_state, reason.
 
 Pitfalls: The real problem behind the silenced maintenance alerts.
+
+### `GpuNodeMaintenanceLong`
+
+Alert (warning). Alert: a GPU node has been in maintenance or cordoned for more than 12 hours.
+
+```promql
+  node:gpu_maintenance_active:info
+and on (node)
+  kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_count!=""}
+```
+
+Fires after the condition holds for 12h.
+
+How it works:
+
+- `node:gpu_maintenance_active:info and on (node) kube_node_labels{label_nvidia_com_gpu_count!=""}`: a GPU node cordoned or in a driver upgrade. `for: 12h`.
+
+Labels out: node.
+
+Pitfalls: 12h is a choice: longer than an upgrade or a repair in one shift, short enough to catch a forgotten cordon the same day.
 
 ### `KubeStateMetricsDown`
 
@@ -2194,7 +2232,7 @@ problem. Tests are in `rules/tests/`.
 | GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature, quiet when GpuClockThrottle fires; test `test_temperature_and_clock_throttle` |
 | Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle, KueueQuotaIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
 | KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated; test `test_vllm_kv_cache_needs_waiting_or_preemption_for_critical` |
-| Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node | upgrade-failed, or not done after 1h | node:gpu_maintenance:info, GpuDriverUpgradeStuck; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck` (health) |
+| Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
 | XID error | XIDs 13, 31, 43, 45 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
 | Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod Pending 15m while a pod outside Kueue holds the GPU | KueueReservedNotAllocated; test `test_kueue_reserved_not_allocated_names_the_holder` |
 | Kueue quota full | A full quota is what a quota is for | Full and busy low, or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; test `test_kueue_quota_blocked_and_idle` |

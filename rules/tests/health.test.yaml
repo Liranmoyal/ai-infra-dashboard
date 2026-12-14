@@ -18,6 +18,9 @@ tests:
         values: '1x70'
       - series: 'kube_node_labels{job="kube-state-metrics", node="n-plain"}'
         values: '1x70'
+      # n-queued waits for its turn (upgrade-required): not maintenance, not stuck.
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-queued", label_nvidia_com_gpu_driver_upgrade_state="upgrade-required"}'
+        values: '1x70'
       - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-plain"}'
         values: '1x70'
       - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-done"}'
@@ -227,4 +230,53 @@ tests:
         eval_time: 25m
         exp_samples:
           - labels: '{job="prometheus-agg"}'
+            value: 1
+
+  # n-cordon stays cordoned for 13h with its vLLM pod failing to scrape.
+  # The maintenance silence lasts about 2h, then VllmMetricsMissing comes
+  # back; GpuNodeMaintenanceLong fires after 12h. n-cpu (no GPU) is
+  # cordoned too and never gets the long-maintenance alert.
+  - name: test_long_cordon_silence_capped_and_alerted
+    interval: 1m
+    input_series:
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-cordon"}'
+        values: '1x800'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-cordon", label_nvidia_com_gpu_count="8"}'
+        values: '1x800'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-cpu"}'
+        values: '1x800'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-cpu"}'
+        values: '1x800'
+      - series: 'up{job="vllm", namespace="ns", pod="p1", node="n-cordon"}'
+        values: '0x800'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p1", condition="true"}'
+        values: '1x800'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p1"}'
+        values: '-3600x800'
+    promql_expr_test:
+      - expr: node:gpu_maintenance:info
+        eval_time: 1h
+        exp_samples:
+          - labels: 'node:gpu_maintenance:info{node="n-cordon"}'
+            value: 1
+          - labels: 'node:gpu_maintenance:info{node="n-cpu"}'
+            value: 1
+      - expr: node:gpu_maintenance:info
+        eval_time: 2h30m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="VllmMetricsMissing", alertstate="firing"})
+        eval_time: 1h30m
+        exp_samples: []
+      - expr: count by (pod) (ALERTS{alertname="VllmMetricsMissing", alertstate="firing"})
+        eval_time: 2h30m
+        exp_samples:
+          - labels: '{pod="p1"}'
+            value: 1
+      - expr: count(ALERTS{alertname="GpuNodeMaintenanceLong", alertstate="firing"})
+        eval_time: 11h
+        exp_samples: []
+      - expr: count by (node) (ALERTS{alertname="GpuNodeMaintenanceLong", alertstate="firing"})
+        eval_time: 12h30m
+        exp_samples:
+          - labels: '{node="n-cordon"}'
             value: 1

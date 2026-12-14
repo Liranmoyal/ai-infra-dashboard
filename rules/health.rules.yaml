@@ -13,16 +13,27 @@ groups:
   - name: gpu-health
     interval: 1m
     rules:
-      # Which nodes are in GPU maintenance right now: a GPU Operator driver upgrade in progress, or cordoned?
-      # Alerts that are expected during maintenance (exporter down, pods
-      # restarting) use `unless on (node)` with this series.
-      - record: node:gpu_maintenance:info
+      # Which nodes are in GPU maintenance right now: a GPU Operator driver upgrade under way, or cordoned?
+      # upgrade-required only means queued for an upgrade (the node still runs
+      # its pods, maxParallelUpgrades holds it back), so it is not maintenance.
+      - record: node:gpu_maintenance_active:info
         expr: |2
               group by (node) (
-                kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!="",label_nvidia_com_gpu_driver_upgrade_state!="upgrade-done"}
+                kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-required"}
               )
             or
               group by (node) (kube_node_spec_unschedulable{job="kube-state-metrics"} == 1)
+
+      # Which nodes may silence their expected maintenance alerts right now (the first 2 hours of maintenance)?
+      # Alerts that are expected during maintenance (exporter down, pods
+      # restarting) use `unless on (node)` with this series. After about 2h
+      # (115 of the last 120 one-minute samples, a few missed evaluations
+      # allowed) the alerts come back; GpuNodeMaintenanceLong says why.
+      - record: node:gpu_maintenance:info
+        expr: |2
+              node:gpu_maintenance_active:info
+            unless on (node)
+              (count_over_time(node:gpu_maintenance_active:info[2h]) >= 115)
 
       # Which GPUs are held by pods that Kueue does not manage, and by whom?
       # Holder labels are renamed so they can sit next to the blocked pod's labels.
@@ -57,15 +68,17 @@ groups:
           reason: failed
         annotations:
           summary: GPU driver upgrade failed on node {{ $labels.node }}
-          description: The GPU Operator reports upgrade-failed on node {{ $labels.node }}. Its GPUs stay unusable and the maintenance alerts for this node are silenced. Check the nvidia-driver-daemonset pod logs on the node.
+          description: The GPU Operator reports upgrade-failed on node {{ $labels.node }}. Its GPUs stay unusable; the maintenance alerts for this node are silenced for the first 2 hours only. Check the nvidia-driver-daemonset pod logs on the node.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
 
       # Alert: a GPU driver upgrade on a node has not finished after an hour.
+      # upgrade-required (queued behind other nodes) is not counted: a long
+      # queue is normal with maxParallelUpgrades 1.
       - alert: GpuDriverUpgradeStuck
         expr: |
           group by (node, upgrade_state) (
             label_replace(
-              kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed"},
+              kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed|upgrade-required"},
               "upgrade_state", "$1", "label_nvidia_com_gpu_driver_upgrade_state", "(.+)"
             )
           )
@@ -76,7 +89,25 @@ groups:
           reason: timeout
         annotations:
           summary: GPU driver upgrade on node {{ $labels.node }} is stuck in {{ $labels.upgrade_state }}
-          description: Node {{ $labels.node }} has been in GPU driver upgrade state {{ $labels.upgrade_state }} for more than an hour. The maintenance alerts for this node are silenced meanwhile. Check for pods that block the drain and the GPU Operator logs.
+          description: Node {{ $labels.node }} has been in GPU driver upgrade state {{ $labels.upgrade_state }} for more than an hour. Its maintenance alerts were silenced for the first 2 hours only. Check for pods that block the drain and the GPU Operator logs.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
+
+      # Alert: a GPU node has been in maintenance or cordoned for more than 12 hours.
+      # 12h: longer than a driver upgrade (GpuDriverUpgradeStuck fires at 1h) or
+      # a planned repair within one shift, short enough that a forgotten cordon
+      # is caught the same day. Its GPUs are lost capacity meanwhile.
+      - alert: GpuNodeMaintenanceLong
+        expr: |2
+              node:gpu_maintenance_active:info
+            and on (node)
+              kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_count!=""}
+        for: 12h
+        labels:
+          severity: warning
+          layer: platform
+        annotations:
+          summary: GPU node {{ $labels.node }} has been in maintenance or cordoned for more than 12 hours
+          description: Node {{ $labels.node }} has been cordoned or in a GPU driver upgrade for more than 12 hours, so its GPUs take no new work. Its maintenance alerts are no longer silenced (the silence lasts 2 hours). Uncordon the node if the work is done (oc adm uncordon {{ $labels.node }}), or finish the repair.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
 
       # Alert: kube-state-metrics is down.

@@ -51,7 +51,9 @@ groups:
 
       # Alert: GPU metrics stopped arriving.
       # A node in GPU maintenance (driver upgrade, cordoned) is expected to
-      # lose its exporter; GpuDriverUpgradeStuck covers a maintenance that hangs.
+      # lose its exporter, for the first 2h of the maintenance (see
+      # node:gpu_maintenance:info); GpuDriverUpgradeStuck and
+      # GpuNodeMaintenanceLong cover a maintenance that hangs.
       - alert: DcgmExporterDown
         expr: |2
               (up{job=~".*dcgm.*"} == 0 unless on (node) node:gpu_maintenance:info)

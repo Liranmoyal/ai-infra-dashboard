@@ -145,7 +145,7 @@ problem. Tests are in `rules/tests/`.
 | GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature, quiet when GpuClockThrottle fires; test `test_temperature_and_clock_throttle` |
 | Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle, KueueQuotaIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
 | KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated; test `test_vllm_kv_cache_needs_waiting_or_preemption_for_critical` |
-| Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node | upgrade-failed, or not done after 1h | node:gpu_maintenance:info, GpuDriverUpgradeStuck; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck` (health) |
+| Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
 | XID error | XIDs 13, 31, 43, 45 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
 | Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod Pending 15m while a pod outside Kueue holds the GPU | KueueReservedNotAllocated; test `test_kueue_reserved_not_allocated_names_the_holder` |
 | Kueue quota full | A full quota is what a quota is for | Full and busy low, or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; test `test_kueue_quota_blocked_and_idle` |
@@ -519,20 +519,31 @@ EXPLAIN = {
     "PrometheusStorage": dict(
         steps=["`prometheus:storage_used:ratio >=` the level (critical `for: 15m`; warning `unless` critical, `for: 30m`)."],
         labels="job", pitfalls="Losing prometheus-agg loses the finalized billing data."),
-    "node:gpu_maintenance:info": dict(
-        steps=["`kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!=\"\", ...!=\"upgrade-done\"}`: a "
-               "driver upgrade in progress,",
+    "node:gpu_maintenance_active:info": dict(
+        steps=["`kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!~\"|upgrade-done|upgrade-required\"}`: a "
+               "driver upgrade under way (upgrade-required is only queued),",
                "`or kube_node_spec_unschedulable == 1`: or the node is cordoned. `group by (node)`."],
-        labels="node", pitfalls="Needs the node label in the kube-state-metrics allowlist."),
+        labels="node", pitfalls="Needs the node label in the kube-state-metrics allowlist. Any cordoned node counts, "
+                                "GPU or not."),
+    "node:gpu_maintenance:info": dict(
+        steps=["`node:gpu_maintenance_active:info unless on (node) (count_over_time(...[2h]) >= 115)`: the same nodes, "
+               "but only for the first ~2 hours of a maintenance."],
+        labels="node", pitfalls="The silence it gives is capped on purpose: a longer maintenance gets its alerts "
+                                "back and GpuNodeMaintenanceLong."),
     "gpu:non_kueue_holder:info": dict(
         steps=["`gpu:assignment_info unless on (namespace, pod) kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=\"\"}`: "
                "GPUs held by pods Kueue does not manage.",
                "`label_replace` copies namespace, pod, client to holder_namespace, holder_pod, holder_client."],
         labels="UUID, gpu, hostname, namespace, pod, client, holder_*", pitfalls="Kueue pods carry the cluster-queue-name label once admitted."),
     "GpuDriverUpgradeStuck": dict(
-        steps=["State upgrade-failed for 5m (reason=failed), or any other state except upgrade-done for 1h "
-               "(reason=timeout)."],
+        steps=["State upgrade-failed for 5m (reason=failed), or any other state except upgrade-done and "
+               "upgrade-required (queued) for 1h (reason=timeout)."],
         labels="node, upgrade_state, reason", pitfalls="The real problem behind the silenced maintenance alerts."),
+    "GpuNodeMaintenanceLong": dict(
+        steps=["`node:gpu_maintenance_active:info and on (node) kube_node_labels{label_nvidia_com_gpu_count!=\"\"}`: "
+               "a GPU node cordoned or in a driver upgrade. `for: 12h`."],
+        labels="node", pitfalls="12h is a choice: longer than an upgrade or a repair in one shift, short enough to "
+                                "catch a forgotten cordon the same day."),
     "KubeStateMetricsDown": dict(
         steps=["`up{job=\"kube-state-metrics\"} == 0 or absent(...)`. `for: 5m`."],
         labels="job, instance (none when absent)", pitfalls="While down, attribution drifts to unattributed."),
