@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# vllm.prom is captured live; llm-d.docs.prom is from upstream docs (no llm-d on the sandbox).
-fixtures=(fixtures/vllm.prom fixtures/llm-d.docs.prom)
+# Both captured live on the sandbox: vllm.prom (KServe vLLM), llm-d.prom (llm-d scheduler and vLLM engine).
+fixtures=(fixtures/vllm.prom fixtures/llm-d.prom)
 fixture="${fixtures[*]}"
 
 # A ${var:regex} value escapes '.' as '\.', which LogQL rejects inside a double-quoted string; use backticks.
