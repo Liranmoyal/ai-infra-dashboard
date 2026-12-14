@@ -795,7 +795,7 @@ Pitfalls: Reserved does not mean running: an admitted job's pod can still wait f
 
 ### `client:kueue_gpu_admitted:sum`
 
-Recording rule. How many GPUs do the client's admitted (running) Kueue workloads use?
+Recording rule. How many GPUs does Kueue count as used by the client's admitted workloads (admitted, not necessarily running)?
 
 ```promql
 sum by (client, flavor) (
@@ -811,7 +811,7 @@ How it works:
 
 Labels out: client, flavor.
 
-Pitfalls: Counts Kueue's view of usage, not pods: GPU pods outside Kueue are not here (see client:gpu_allocated:count).
+Pitfalls: Counts Kueue's view of usage, not pods: admitted does not mean running (the pods may still be Pending), and GPU pods outside Kueue are not here (see client:gpu_allocated:count).
 
 ### `client:kueue_pending_workloads:sum`
 

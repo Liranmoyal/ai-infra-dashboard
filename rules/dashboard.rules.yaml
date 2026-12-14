@@ -123,7 +123,7 @@ groups:
               cluster_queue:client:info
           )
 
-      # How many GPUs do the client's admitted (running) Kueue workloads use?
+      # How many GPUs does Kueue count as used by the client's admitted workloads (admitted, not necessarily running)?
       - record: client:kueue_gpu_admitted:sum
         expr: |
           sum by (client, flavor) (

@@ -366,7 +366,8 @@ EXPLAIN = {
     "client:kueue_gpu_admitted:sum": dict(
         steps=["The same join over `kueue_cluster_queue_resource_usage`: GPUs used by admitted workloads."],
         labels="client, flavor",
-        pitfalls="Counts Kueue's view of usage, not pods: GPU pods outside Kueue are not here (see client:gpu_allocated:count)."),
+        pitfalls="Counts Kueue's view of usage, not pods: admitted does not mean running (the pods may still be "
+                 "Pending), and GPU pods outside Kueue are not here (see client:gpu_allocated:count)."),
     "client:kueue_pending_workloads:sum": dict(
         steps=["`max by (cluster_queue, status) (kueue_pending_workloads)`: waiting workloads per ClusterQueue, "
                "`active` (waiting their turn) or `inadmissible` (cannot be admitted now).",

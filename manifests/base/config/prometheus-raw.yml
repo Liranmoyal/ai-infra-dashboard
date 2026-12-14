@@ -104,6 +104,7 @@ scrape_configs:
     authorization:
       credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
     tls_config:
+      # shortcut: TLS not verified; switch to ca_file with the Kueue service CA once it is published outside the Kueue namespace.
       insecure_skip_verify: true
     kubernetes_sd_configs:
       - role: endpointslice

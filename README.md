@@ -12,6 +12,7 @@ Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 - Alertmanager routing. Alerts are evaluated and sent to the address you set; nobody has seen them arrive.
 - Real usernames. Emails and other odd names are handled by rules and unit tests only.
 - Kueue layouts other than one ClusterQueue per client.
+- Quota set directly on a Kueue Cohort object is not counted: only ClusterQueue nominal quota is.
 - Mirroring: the `oc image mirror` and `oc-mirror` commands below follow the documentation but were not run.
 - The Prometheus B backup commands below were not run.
 
