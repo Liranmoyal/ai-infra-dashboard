@@ -1,0 +1,107 @@
+# Test Alertmanager for ai-infra-monitoring: a sandbox stand-in, not part of manifests/base.
+# Receivers deliver nowhere; read what arrived with: GET /api/v2/alerts.
+# Apply: oc apply -n ai-infra-monitoring -f examples/alertmanager/alertmanager.yaml
+# Then set targets: [alertmanager:9093] in both Prometheus configs (README, "Alertmanager").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-example
+data:
+  alertmanager.yml: |
+    route:
+      receiver: default
+      group_by: [alertname, layer]
+      group_wait: 10s
+      routes:
+        # Dead man's switch: Watchdog always fires; route it to its own receiver.
+        - receiver: deadman
+          matchers: [alertname="Watchdog"]
+          group_wait: 0s
+          repeat_interval: 1m
+    receivers:
+      - name: default
+      - name: deadman
+    inhibit_rules:
+      # Full but idle explains the capacity alert: reclaim before buying.
+      - source_matchers: [alertname="GpuFleetFullButIdle"]
+        target_matchers: [alertname="GpuModelCapacity"]
+        equal: [modelName]
+      - source_matchers: [alertname="KueueQuotaIdle"]
+        target_matchers: [alertname="KueueQuotaUsage"]
+        equal: [client]
+      # Idle reserved quota explains the same client's idle GPUs: one alert to act on.
+      - source_matchers: [alertname="KueueQuotaIdle"]
+        target_matchers: [alertname="ClientGpuIdle"]
+        equal: [client]
+      # GpuFleetFullButIdle is not used to inhibit ClientGpuIdle: it has no client label, and
+      # ClientGpuIdle names whom to ask. Both stay; the fleet alert only inhibits GpuModelCapacity.
+      # A hardware XID explains the other symptoms of the same GPU.
+      - source_matchers: [alertname="GpuXidHardware"]
+        target_matchers: [alertname=~"GpuClockThrottle|GpuTemperature|GpuMemoryUsage|GpuXidApplication"]
+        equal: [UUID]
+      # A critical throttle explains a critical temperature on the same GPU.
+      - source_matchers: [alertname="GpuClockThrottle", severity="critical"]
+        target_matchers: [alertname="GpuTemperature"]
+        equal: [UUID]
+      # A broken collector makes the alerts that depend on it noise.
+      - source_matchers: [alertname="KubeStateMetricsDown"]
+        target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
+      - source_matchers: [alertname="DcgmExporterDown"]
+        target_matchers: [alertname="GpuNodeWithoutMetrics"]
+        equal: [node]
+      # A model pod without metrics: its GPU memory alert is the same incident. A guard only:
+      # GpuMemoryUsage already skips vllm/llm-d scrape targets, also while their scrape fails.
+      - source_matchers: [alertname="VllmMetricsMissing"]
+        target_matchers: [alertname="GpuMemoryUsage"]
+        equal: [namespace, pod]
+      - source_matchers: [alertname="RemoteWriteToAggFailing"]
+        target_matchers: [alertname=~"FinalizedHourMissing|FinalizedHourMissingInAgg"]
+    # Route Watchdog (severity none) to a dead man's switch receiver; never inhibit it.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager-example
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: alertmanager-example}
+  template:
+    metadata:
+      labels: {app: alertmanager-example}
+    spec:
+      containers:
+        - name: alertmanager
+          # quay.io/prometheus/alertmanager:v0.35.1 (multi-arch index)
+          image: quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/tmp/alertmanager
+          ports:
+            - {name: web, containerPort: 9093}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: web}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: config, mountPath: /etc/alertmanager}
+            - {name: tmp, mountPath: /tmp/alertmanager}
+      volumes:
+        - name: config
+          configMap: {name: alertmanager-example}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+spec:
+  selector: {app: alertmanager-example}
+  ports:
+    - {name: web, port: 9093, targetPort: web}
