@@ -1,0 +1,366 @@
+# Target GPU models (L40, RTX 6000 Ada, RTX PRO 6000 Blackwell Server Edition,
+# HGX B300) with synthetic series in each model's label shape: dcgm-exporter
+# 4.9 labels as in fixtures/dcgm.prom plus the scrape labels job, instance and
+# node. modelName strings are what nvidia-smi / NVML report for these cards
+# (README, "GPU models"). Never seen on the real hardware: these tests show the
+# rules hold for the label shapes and fields documented by NVIDIA, nothing more.
+rule_files:
+  - ../attribution.rules.yaml
+  - ../dashboard.rules.yaml
+  - ../capacity.rules.yaml
+  - ../health.rules.yaml
+  - ../alerts.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # One mixed fleet: attribution, allocation, completeness, temperature basis,
+  # XID classes and the per-node alerts for every target model at once.
+  - name: test_mixed_target_fleet
+    interval: 1m
+    input_series:
+      # HGX B300 node: 8 GPUs, GPUs 0-5 held by research/train-0 (requests 7), GPU 6 has no DCGM series, GPU 7 free. Profiling present; no slowdown field, thermal margin instead.
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="0", UUID="GPU-b3000000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.9x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="0", UUID="GPU-b3000000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.5x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="0", UUID="GPU-b3000000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '85x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="0", UUID="GPU-b3000000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '5x130'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="1", UUID="GPU-b3000001-0000-4000-8000-000000000001", pci_bus_id="00000000:28:00.0", device="nvidia1", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.9x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="1", UUID="GPU-b3000001-0000-4000-8000-000000000001", pci_bus_id="00000000:28:00.0", device="nvidia1", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.5x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="1", UUID="GPU-b3000001-0000-4000-8000-000000000001", pci_bus_id="00000000:28:00.0", device="nvidia1", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '60x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="1", UUID="GPU-b3000001-0000-4000-8000-000000000001", pci_bus_id="00000000:28:00.0", device="nvidia1", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '30x130'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="2", UUID="GPU-b3000002-0000-4000-8000-000000000002", pci_bus_id="00000000:38:00.0", device="nvidia2", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.9x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="2", UUID="GPU-b3000002-0000-4000-8000-000000000002", pci_bus_id="00000000:38:00.0", device="nvidia2", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.5x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="2", UUID="GPU-b3000002-0000-4000-8000-000000000002", pci_bus_id="00000000:38:00.0", device="nvidia2", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '60x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="2", UUID="GPU-b3000002-0000-4000-8000-000000000002", pci_bus_id="00000000:38:00.0", device="nvidia2", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '30x130'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="3", UUID="GPU-b3000003-0000-4000-8000-000000000003", pci_bus_id="00000000:48:00.0", device="nvidia3", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.9x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="3", UUID="GPU-b3000003-0000-4000-8000-000000000003", pci_bus_id="00000000:48:00.0", device="nvidia3", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.5x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="3", UUID="GPU-b3000003-0000-4000-8000-000000000003", pci_bus_id="00000000:48:00.0", device="nvidia3", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '60x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="3", UUID="GPU-b3000003-0000-4000-8000-000000000003", pci_bus_id="00000000:48:00.0", device="nvidia3", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '30x130'
+      # XID 145 (NVLink5 RLW error, Blackwell): hardware.
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="3", UUID="GPU-b3000003-0000-4000-8000-000000000003", pci_bus_id="00000000:48:00.0", device="nvidia3", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '_x5 145x30'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="4", UUID="GPU-b3000004-0000-4000-8000-000000000004", pci_bus_id="00000000:58:00.0", device="nvidia4", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.9x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="4", UUID="GPU-b3000004-0000-4000-8000-000000000004", pci_bus_id="00000000:58:00.0", device="nvidia4", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.5x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="4", UUID="GPU-b3000004-0000-4000-8000-000000000004", pci_bus_id="00000000:58:00.0", device="nvidia4", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '60x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="4", UUID="GPU-b3000004-0000-4000-8000-000000000004", pci_bus_id="00000000:58:00.0", device="nvidia4", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '30x130'
+      # XID 137 (NVLink privilege error, illegal peer access): application.
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="4", UUID="GPU-b3000004-0000-4000-8000-000000000004", pci_bus_id="00000000:58:00.0", device="nvidia4", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '_x5 137x30'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="5", UUID="GPU-b3000005-0000-4000-8000-000000000005", pci_bus_id="00000000:68:00.0", device="nvidia5", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.9x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="5", UUID="GPU-b3000005-0000-4000-8000-000000000005", pci_bus_id="00000000:68:00.0", device="nvidia5", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '0.5x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="5", UUID="GPU-b3000005-0000-4000-8000-000000000005", pci_bus_id="00000000:68:00.0", device="nvidia5", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '60x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="5", UUID="GPU-b3000005-0000-4000-8000-000000000005", pci_bus_id="00000000:68:00.0", device="nvidia5", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="trainer", namespace="research", pod="train-0"}'
+        values: '30x130'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="7", UUID="GPU-b3000007-0000-4000-8000-000000000007", pci_bus_id="00000000:88:00.0", device="nvidia7", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07"}'
+        values: '0x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="7", UUID="GPU-b3000007-0000-4000-8000-000000000007", pci_bus_id="00000000:88:00.0", device="nvidia7", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07"}'
+        values: '0x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="7", UUID="GPU-b3000007-0000-4000-8000-000000000007", pci_bus_id="00000000:88:00.0", device="nvidia7", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07"}'
+        values: '60x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", gpu="7", UUID="GPU-b3000007-0000-4000-8000-000000000007", pci_bus_id="00000000:88:00.0", device="nvidia7", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07"}'
+        values: '30x130'
+      # L40 node: idle workbench ds-team/nb-0. Slowdown and margin both present: slowdown wins (the margin 2 would read 97%).
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.2.10:9400", node="gpu-l40-01", gpu="0", UUID="GPU-l40a0000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA L40", hostname="gpu-l40-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="nb-0", namespace="ds-team", pod="nb-0"}'
+        values: '0.03x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.2.10:9400", node="gpu-l40-01", gpu="0", UUID="GPU-l40a0000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA L40", hostname="gpu-l40-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="nb-0", namespace="ds-team", pod="nb-0"}'
+        values: '0.01x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.2.10:9400", node="gpu-l40-01", gpu="0", UUID="GPU-l40a0000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA L40", hostname="gpu-l40-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="nb-0", namespace="ds-team", pod="nb-0"}'
+        values: '70x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter", instance="10.0.2.10:9400", node="gpu-l40-01", gpu="0", UUID="GPU-l40a0000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA L40", hostname="gpu-l40-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="nb-0", namespace="ds-team", pod="nb-0"}'
+        values: '92x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.2.10:9400", node="gpu-l40-01", gpu="0", UUID="GPU-l40a0000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA L40", hostname="gpu-l40-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="nb-0", namespace="ds-team", pod="nb-0"}'
+        values: '2x130'
+      # RTX 6000 Ada node: no profiling series, so busy falls back to GPU_UTIL (degraded); idle.
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.3.10:9400", node="gpu-rtx6000ada-01", gpu="0", UUID="GPU-ada00000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA RTX 6000 Ada Generation", hostname="gpu-rtx6000ada-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="render", namespace="viz", pod="render-0"}'
+        values: '0.02x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.3.10:9400", node="gpu-rtx6000ada-01", gpu="0", UUID="GPU-ada00000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA RTX 6000 Ada Generation", hostname="gpu-rtx6000ada-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="render", namespace="viz", pod="render-0"}'
+        values: '50x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter", instance="10.0.3.10:9400", node="gpu-rtx6000ada-01", gpu="0", UUID="GPU-ada00000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA RTX 6000 Ada Generation", hostname="gpu-rtx6000ada-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="render", namespace="viz", pod="render-0"}'
+        values: '93x130'
+      # RTX PRO 6000 Blackwell Server Edition node: KServe pod, profiling present, margin only (80 + 12 = 92).
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.4.10:9400", node="gpu-rtxpro6000-01", gpu="0", UUID="GPU-pro00000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA RTX PRO 6000 Blackwell Server Edition", hostname="gpu-rtxpro6000-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="kserve-container", namespace="serving", pod="llm-predictor-0"}'
+        values: '0.7x130'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", instance="10.0.4.10:9400", node="gpu-rtxpro6000-01", gpu="0", UUID="GPU-pro00000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA RTX PRO 6000 Blackwell Server Edition", hostname="gpu-rtxpro6000-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="kserve-container", namespace="serving", pod="llm-predictor-0"}'
+        values: '0.5x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter", instance="10.0.4.10:9400", node="gpu-rtxpro6000-01", gpu="0", UUID="GPU-pro00000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA RTX PRO 6000 Blackwell Server Edition", hostname="gpu-rtxpro6000-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="kserve-container", namespace="serving", pod="llm-predictor-0"}'
+        values: '80x130'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS{job="dcgm-exporter", instance="10.0.4.10:9400", node="gpu-rtxpro6000-01", gpu="0", UUID="GPU-pro00000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0", modelName="NVIDIA RTX PRO 6000 Blackwell Server Edition", hostname="gpu-rtxpro6000-01", DCGM_FI_SYSTEM_DRIVER_VERSION="595.91.07", container="kserve-container", namespace="serving", pod="llm-predictor-0"}'
+        values: '12x130'
+      # Exporters up.
+      - series: 'up{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01"}'
+        values: '1x130'
+      - series: 'up{job="dcgm-exporter", instance="10.0.2.10:9400", node="gpu-l40-01"}'
+        values: '1x130'
+      - series: 'up{job="dcgm-exporter", instance="10.0.3.10:9400", node="gpu-rtx6000ada-01"}'
+        values: '1x130'
+      - series: 'up{job="dcgm-exporter", instance="10.0.4.10:9400", node="gpu-rtxpro6000-01"}'
+        values: '1x130'
+      # Namespaces: three labelled, serving attributed by the requester annotation.
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="research", label_client="alice"}'
+        values: '1x130'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ds-team", label_client="carol"}'
+        values: '1x130'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="viz", label_client="dave"}'
+        values: '1x130'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="serving"}'
+        values: '1x130'
+      - series: 'kube_namespace_annotations{job="kube-state-metrics", namespace="serving", annotation_openshift_io_requester="erin@example.com"}'
+        values: '1x130'
+      # GPU pods: train-0 requests 7 GPUs (one has no DCGM series).
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="research", pod="train-0", container="trainer", node="gpu-b300-01", resource="nvidia_com_gpu", unit="integer"}'
+        values: '7x130'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="research", pod="train-0", phase="Running"}'
+        values: '1x130'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="research", pod="train-0"}'
+        values: '1x130'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ds-team", pod="nb-0", container="nb-0", node="gpu-l40-01", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x130'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ds-team", pod="nb-0", phase="Running"}'
+        values: '1x130'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ds-team", pod="nb-0", label_notebook_name="nb-0"}'
+        values: '1x130'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="viz", pod="render-0", container="render", node="gpu-rtx6000ada-01", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x130'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="viz", pod="render-0", phase="Running"}'
+        values: '1x130'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="viz", pod="render-0"}'
+        values: '1x130'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="serving", pod="llm-predictor-0", container="kserve-container", node="gpu-rtxpro6000-01", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x130'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="serving", pod="llm-predictor-0", phase="Running"}'
+        values: '1x130'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="serving", pod="llm-predictor-0", label_serving_kserve_io_inferenceservice="llm"}'
+        values: '1x130'
+    promql_expr_test:
+      # Profiling decided per GPU: only the RTX 6000 Ada (no GR_ENGINE series) is degraded.
+      - expr: count by (modelName, degraded) (gpu:busy:ratio)
+        eval_time: 20m
+        exp_samples:
+          - labels: '{modelName="NVIDIA B300 SXM6 AC", degraded="false"}'
+            value: 7
+          - labels: '{modelName="NVIDIA L40", degraded="false"}'
+            value: 1
+          - labels: '{modelName="NVIDIA RTX 6000 Ada Generation", degraded="true"}'
+            value: 1
+          - labels: '{modelName="NVIDIA RTX PRO 6000 Blackwell Server Edition", degraded="false"}'
+            value: 1
+      # Allocation by UUID: the 8-GPU pod counts 6 visible GPUs once each (no
+      # false sharing), the free GPU counts nothing, the email requester works.
+      - expr: client:gpu_allocated:count
+        eval_time: 20m
+        exp_samples:
+          - labels: 'client:gpu_allocated:count{client="alice", workload_type="other"}'
+            value: 6
+          - labels: 'client:gpu_allocated:count{client="carol", workload_type="workbench"}'
+            value: 1
+          - labels: 'client:gpu_allocated:count{client="dave", workload_type="other"}'
+            value: 1
+          - labels: 'client:gpu_allocated:count{client="erin@example.com", workload_type="inference"}'
+            value: 1
+      - expr: gpu:allocated:share < 1
+        eval_time: 20m
+        exp_samples: []
+      - expr: client:gpu_busy:sum{client="alice"}
+        eval_time: 20m
+        exp_samples:
+          - labels: 'client:gpu_busy:sum{client="alice", workload_type="other"}'
+            value: 3
+      # Who holds each B300 GPU: six rows for train-0, GPU 7 with no pod.
+      - expr: count by (hostname, pod, client) (gpu:assignment_info{hostname="gpu-b300-01"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{hostname="gpu-b300-01", pod="train-0", client="alice"}'
+            value: 6
+          - labels: '{hostname="gpu-b300-01"}'
+            value: 1
+      # Completeness: the GPU with no DCGM series is uncounted, so alice's hour is incomplete.
+      - expr: pod:gpu_uncounted:count > 0
+        eval_time: 20m
+        exp_samples:
+          - labels: 'pod:gpu_uncounted:count{namespace="research", pod="train-0", node="gpu-b300-01"}'
+            value: 1
+      - expr: client:gpu_fully_counted:bool
+        eval_time: 20m
+        exp_samples:
+          - labels: 'client:gpu_fully_counted:bool{client="alice"}'
+            value: 0
+          - labels: 'client:gpu_fully_counted:bool{client="carol"}'
+            value: 1
+          - labels: 'client:gpu_fully_counted:bool{client="dave"}'
+            value: 1
+          - labels: 'client:gpu_fully_counted:bool{client="erin@example.com"}'
+            value: 1
+      # Model capacity from the data: 6 of the 7 reporting B300 GPUs are allocated.
+      - expr: model:gpu_allocated:ratio * 7
+        eval_time: 20m
+        exp_samples:
+          - labels: '{modelName="NVIDIA B300 SXM6 AC"}'
+            value: 6
+          - labels: '{modelName="NVIDIA L40"}'
+            value: 7
+          - labels: '{modelName="NVIDIA RTX 6000 Ada Generation"}'
+            value: 7
+          - labels: '{modelName="NVIDIA RTX PRO 6000 Blackwell Server Edition"}'
+            value: 7
+      # Temperature basis: slowdown field where present (L40 70/92, Ada 50/93),
+      # else current + margin (B300 85/(85+5), RTX PRO 80/(80+12)).
+      - expr: round(max by (modelName) (gpu:temperature_to_slowdown:ratio{gpu="0"}), 0.001)
+        eval_time: 20m
+        exp_samples:
+          - labels: '{modelName="NVIDIA B300 SXM6 AC"}'
+            value: 0.944
+          - labels: '{modelName="NVIDIA L40"}'
+            value: 0.761
+          - labels: '{modelName="NVIDIA RTX 6000 Ada Generation"}'
+            value: 0.538
+          - labels: '{modelName="NVIDIA RTX PRO 6000 Blackwell Server Edition"}'
+            value: 0.870
+      # XID classes: 145 (NVLink5) is hardware, 137 (NVLink privilege) is the application.
+      - expr: count by (alertname, severity, gpu) (ALERTS{alertstate="firing", alertname=~"GpuXid.*"})
+        eval_time: 8m
+        exp_samples:
+          - labels: '{alertname="GpuXidHardware", severity="critical", gpu="3"}'
+            value: 1
+          - labels: '{alertname="GpuXidApplication", severity="warning", gpu="4"}'
+            value: 1
+      # Per-node alerts: the missing B300 GPU, the B300 GPU 5 °C from slowdown
+      # (critical) and the RTX PRO at 87% (warning). No sharing, nothing down.
+      - expr: count by (alertname, severity, node, modelName) (ALERTS{alertstate="firing", alertname=~"GpuTemperature|GpuNodeWithoutMetrics|GpuSharedByMultiplePods|DcgmExporterDown|GpuResourceNotCounted|GpuFabricManagerDown"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="GpuNodeWithoutMetrics", severity="warning", node="gpu-b300-01"}'
+            value: 1
+          - labels: '{alertname="GpuTemperature", severity="critical", node="gpu-b300-01", modelName="NVIDIA B300 SXM6 AC"}'
+            value: 1
+          - labels: '{alertname="GpuTemperature", severity="warning", node="gpu-rtxpro6000-01", modelName="NVIDIA RTX PRO 6000 Blackwell Server Edition"}'
+            value: 1
+      # Idle after 2h: the L40 workbench and the RTX 6000 Ada (approximate busy) only.
+      - expr: count by (client, workload_type, degraded) (ALERTS{alertstate="firing", alertname="ClientGpuIdle"})
+        eval_time: 125m
+        exp_samples:
+          - labels: '{client="carol", workload_type="workbench", degraded="false"}'
+            value: 1
+          - labels: '{client="dave", workload_type="other", degraded="true"}'
+            value: 1
+
+  # Fabric Manager on NVSwitch nodes: failed (4) alerts after 15m; a node in
+  # maintenance (starting, 2) and the PCIe L40 (0, not supported) stay quiet.
+  - name: test_fabric_manager_down_on_b300
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-01", gpu="0", UUID="GPU-gpu-b300-01-0", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01"}'
+        values: '3x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-01", gpu="1", UUID="GPU-gpu-b300-01-1", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01"}'
+        values: '3x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-01", gpu="2", UUID="GPU-gpu-b300-01-2", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01"}'
+        values: '3x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-01", gpu="3", UUID="GPU-gpu-b300-01-3", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01"}'
+        values: '3x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-01", gpu="4", UUID="GPU-gpu-b300-01-4", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01"}'
+        values: '3x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-01", gpu="5", UUID="GPU-gpu-b300-01-5", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01"}'
+        values: '3x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-01", gpu="6", UUID="GPU-gpu-b300-01-6", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01"}'
+        values: '3x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-01", gpu="7", UUID="GPU-gpu-b300-01-7", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-01"}'
+        values: '3x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-02", gpu="0", UUID="GPU-gpu-b300-02-0", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-02"}'
+        values: '4x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-02", gpu="1", UUID="GPU-gpu-b300-02-1", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-02"}'
+        values: '4x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-02", gpu="2", UUID="GPU-gpu-b300-02-2", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-02"}'
+        values: '4x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-02", gpu="3", UUID="GPU-gpu-b300-02-3", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-02"}'
+        values: '4x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-02", gpu="4", UUID="GPU-gpu-b300-02-4", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-02"}'
+        values: '4x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-02", gpu="5", UUID="GPU-gpu-b300-02-5", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-02"}'
+        values: '4x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-02", gpu="6", UUID="GPU-gpu-b300-02-6", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-02"}'
+        values: '4x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-02", gpu="7", UUID="GPU-gpu-b300-02-7", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-02"}'
+        values: '4x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-03", gpu="0", UUID="GPU-gpu-b300-03-0", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-03"}'
+        values: '2x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-03", gpu="1", UUID="GPU-gpu-b300-03-1", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-03"}'
+        values: '2x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-03", gpu="2", UUID="GPU-gpu-b300-03-2", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-03"}'
+        values: '2x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-03", gpu="3", UUID="GPU-gpu-b300-03-3", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-03"}'
+        values: '2x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-03", gpu="4", UUID="GPU-gpu-b300-03-4", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-03"}'
+        values: '2x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-03", gpu="5", UUID="GPU-gpu-b300-03-5", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-03"}'
+        values: '2x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-03", gpu="6", UUID="GPU-gpu-b300-03-6", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-03"}'
+        values: '2x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-b300-03", gpu="7", UUID="GPU-gpu-b300-03-7", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-03"}'
+        values: '2x30'
+      - series: 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter", node="gpu-l40-01", gpu="0", UUID="GPU-l40-0", modelName="NVIDIA L40", hostname="gpu-l40-01"}'
+        values: '0x30'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="gpu-b300-03"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GpuFabricManagerDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GpuFabricManagerDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              layer: hardware
+              node: gpu-b300-02
+              hostname: gpu-b300-02
+            exp_annotations:
+              summary: NVLink fabric is not ready on node gpu-b300-02 (Fabric Manager status 4)
+              description: 'GPUs on node gpu-b300-02 report Fabric Manager status 4 (1 not started, 2 starting, 4 failed, 5 unrecognized, 6 NVML too old; 3 is healthy) for 15 minutes. Without the NVLink fabric the GPUs lose peer-to-peer and multi-GPU jobs fail or run slowly. Check the nvidia-fabricmanager and nvlsm logs in the GPU Operator driver pod of that node.'
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=gpu-b300-02
+
+  # MIG with the single strategy (B300, RTX PRO 6000 Blackwell): the node still
+  # offers nvidia.com/gpu, but DCGM series carry GPU_I_ID, so it is flagged.
+  - name: test_mig_single_strategy_flagged
+    interval: 1m
+    input_series:
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="gpu-b300-mig", resource="nvidia_com_gpu", unit="integer"}'
+        values: '14x30'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{job="dcgm-exporter", node="gpu-b300-mig", gpu="0", UUID="GPU-mig-0", modelName="NVIDIA B300 SXM6 AC", hostname="gpu-b300-mig", GPU_I_PROFILE="3g.135gb", GPU_I_ID="1"}'
+        values: '1e9x30'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{job="dcgm-exporter", node="gpu-l40-01", gpu="0", UUID="GPU-l40-0", modelName="NVIDIA L40", hostname="gpu-l40-01"}'
+        values: '1e9x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GpuResourceNotCounted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: accounting
+              node: gpu-b300-mig
+              resource: nvidia_com_gpu (MIG mode)
+            exp_annotations:
+              summary: Node gpu-b300-mig offers nvidia_com_gpu (MIG mode), which GPU accounting does not count
+              description: Node gpu-b300-mig advertises the resource nvidia_com_gpu (MIG mode) (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_gpu (MIG mode) are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=gpu-b300-mig
