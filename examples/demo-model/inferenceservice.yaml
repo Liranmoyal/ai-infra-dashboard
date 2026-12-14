@@ -1,0 +1,30 @@
+# Small ungated model, downloaded from Hugging Face at start-up (no token, outbound internet needed).
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: qwen25-05b-instruct
+  namespace: aid-demo
+  annotations:
+    serving.kserve.io/deploymentMode: Standard
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1
+    model:
+      modelFormat:
+        name: vLLM
+      runtime: vllm-upstream
+      # Appended to the runtime args; the model id is vllm serve's positional argument.
+      args:
+        - --max-model-len=4096
+        - --gpu-memory-utilization=0.85
+        - Qwen/Qwen2.5-0.5B-Instruct
+      resources:
+        requests:
+          cpu: "1"
+          memory: 4Gi
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "4"
+          memory: 8Gi
+          nvidia.com/gpu: "1"
