@@ -10,7 +10,7 @@ import os
 import re
 import sys
 
-RULE_FILES = ["attribution", "hourly", "dashboard", "alerts"]  # order of the guide
+RULE_FILES = ["attribution", "hourly", "dashboard", "capacity", "health", "alerts"]  # order of the guide
 
 INTRO = """# PromQL guide: GPU usage accounting
 
@@ -53,6 +53,112 @@ too old for a normal lookup. `offset -59m` shifts the 1-hour window forward, so 
 - `and on () (minute() == 0)`: keep the result only in minute 0 of each hour, so an hourly series gets
   one sample per hour.
 """
+
+TABLES = """
+## Thresholds
+
+Every capacity alert compares with one of three recorded constants at the top of `rules/capacity.rules.yaml`.
+To change one: edit its `vector(...)`, run `make check` (the tests in `rules/tests/capacity.test.yaml` use 75%,
+85% and 95%, so move them if the new level crosses one), regenerate the dashboards and this guide, deploy.
+
+| Constant | Value | Why |
+|---|---|---|
+| `capacity:warning:ratio` | {warning} | Early enough to act (plan, reclaim, talk to the team) before anything breaks. |
+| `capacity:critical:ratio` | {critical} | Little headroom left: the next job, request or day of data may not fit. |
+| `capacity:busy_low:ratio` | {busy_low} | A full fleet or quota this idle is a waste problem, not a capacity problem. |
+
+| Alert | Warning after | Critical after | Why this duration |
+|---|---|---|---|
+| GpuModelCapacity | 30m | 30m | Ignores short bursts of batch jobs. |
+| GpuFleetFullButIdle | 2h | - | Idleness must last to be worth reclaiming. |
+| KueueQuotaUsage | 1h | 1h | Quota is planned in hours, not minutes. |
+| KueueClientBlocked | - | 30m | A team waiting half an hour is blocked. |
+| KueueQuotaIdle | 2h | - | As GpuFleetFullButIdle. |
+| GpuMemoryUsage | 15m | 15m | Memory peaks during a step are normal. |
+| VllmKvCacheUsage | 10m | - | Full KV cache alone can be normal. |
+| VllmSaturated | - | 10m | Waiting or preempted requests for 10 minutes hurt users. |
+| GpuTemperature | 10m | 5m | Close to slowdown needs action fast. |
+| GpuClockThrottle | 5m | 5m | A fault reason that stays is not a blip. |
+| PrometheusStorage | 30m | 15m | Disk fills slowly; near full, act fast. |
+
+Warning and critical of one alert share the alertname; each warning has `unless` on its critical condition, so
+one GPU, client or pod never shows both.
+
+No power alert: a GPU under load running at its power limit (SW power cap) is normal. The fault signal is the
+clock event reasons (GpuClockThrottle).
+
+## Alertmanager inhibit rules (recommended)
+
+Alertmanager is external (a PARAM), so this is not shipped. What PromQL already does (warning `unless` critical,
+quota `unless` blocked, KV `unless` saturated, temperature warning `unless` throttling, maintenance `unless on (node)`)
+is not repeated here.
+
+```yaml
+inhibit_rules:
+  # Full but idle explains the capacity alert: reclaim before buying.
+  - source_matchers: [alertname="GpuFleetFullButIdle"]
+    target_matchers: [alertname="GpuModelCapacity"]
+    equal: [modelName]
+  - source_matchers: [alertname="KueueQuotaIdle"]
+    target_matchers: [alertname="KueueQuotaUsage"]
+    equal: [client]
+  # A hardware XID explains the other symptoms of the same GPU.
+  - source_matchers: [alertname="GpuXidHardware"]
+    target_matchers: [alertname=~"GpuClockThrottle|GpuTemperature|GpuMemoryUsage|GpuXidApplication"]
+    equal: [UUID]
+  # A critical throttle explains a critical temperature on the same GPU.
+  - source_matchers: [alertname="GpuClockThrottle", severity="critical"]
+    target_matchers: [alertname="GpuTemperature"]
+    equal: [UUID]
+  # A broken collector makes the alerts that depend on it noise.
+  - source_matchers: [alertname="KubeStateMetricsDown"]
+    target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
+  - source_matchers: [alertname="DcgmExporterDown"]
+    target_matchers: [alertname="GpuNodeWithoutMetrics"]
+    equal: [node]
+  - source_matchers: [alertname="RemoteWriteToAggFailing"]
+    target_matchers: [alertname="FinalizedHourMissing"]
+# Route Watchdog (severity none) to a dead man's switch receiver; never inhibit it.
+```
+
+## Coverage matrix
+
+| Layer | Capacity | Saturation | Errors / faults | Health / down | Waste / idle |
+|---|---|---|---|---|---|
+| Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle | DcgmExporterDown | GpuFleetFullButIdle |
+| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck | GpuNodeWithoutMetrics; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
+| Scheduling / Kueue | KueueQuotaUsage | KueueClientBlocked | KueueReservedNotAllocated | KueueMetricsMissing | KueueQuotaIdle |
+| Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
+| Serving | VllmKvCacheUsage | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
+| Client / budget | KueueQuotaUsage | KueueClientBlocked | NamespaceWithoutOwner, GpuSharedByMultiplePods | FinalizedHourMissing | ClientGpuIdle, KueueQuotaIdle |
+| Monitoring | PrometheusStorage | RemoteWriteToAggFailing (pending samples) | RemoteWriteToAggFailing (failed samples) | KubeStateMetricsDown, Watchdog | gap: nothing to waste |
+
+## By design vs real problem
+
+A metric in one layer can look bad but be normal because of another layer, or look fine and hide a real
+problem. Tests are in `rules/tests/`.
+
+| Signal (layer A) | Why it is normal or misleading (layer B) | Real-problem signal | Handled by |
+|---|---|---|---|
+| GPU memory ~90% full on a vLLM pod | vLLM preallocates GPU memory for its KV cache | Requests waiting or preempted | GpuMemoryUsage skips pods exporting vLLM KV metrics; test `test_gpu_memory_skips_only_vllm_pods` (capacity) |
+| GPU at its power limit | SW power cap under load is normal | Clock event reasons HW slowdown, power brake, thermal | GpuClockThrottle; test `test_temperature_and_clock_throttle` (power cap stays quiet) |
+| GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature, quiet when GpuClockThrottle fires; test `test_temperature_and_clock_throttle` |
+| Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle, KueueQuotaIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
+| KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated; test `test_vllm_kv_cache_needs_waiting_or_preemption_for_critical` |
+| Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node | upgrade-failed, or not done after 1h | node:gpu_maintenance:info, GpuDriverUpgradeStuck; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck` (health) |
+| XID error | XIDs 13, 31, 43, 45 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
+| Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod Pending 15m while a pod outside Kueue holds the GPU | KueueReservedNotAllocated; test `test_kueue_reserved_not_allocated_names_the_holder` |
+| Kueue quota full | A full quota is what a quota is for | Full and busy low, or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; test `test_kueue_quota_blocked_and_idle` |
+| Fleet fully allocated | Allocation is not use | Allocated at critical and busy below 30% | GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle` |
+| New vLLM pod: GPU allocated, busy 0, not Ready | The model is loading | Ready pod older than 15m without metrics; idle for 2h | VllmMetricsMissing, ClientGpuIdle (2h); test `test_vllm_metrics_missing_grace_and_maintenance` |
+| GPU briefly unattributed | GPU Operator validator pods run a few minutes in operator namespaces | A namespace without owner holding GPUs for 30m | NamespaceWithoutOwner; test `test_unowned_gpu_namespace_alerts` (alerts) |
+| Suspended Kueue job at 0 GPUs | A suspended workload reserves nothing | Workloads pending with a full quota | KueueClientBlocked; panel Pending Kueue workloads |
+| Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours without complete data (last 24h) |
+| Uneven KV cache across llm-d pods | Prefix-aware routing sends similar prompts to the same pod on purpose | Saturation on one pod | VllmSaturated is per pod; panel KV cache usage per pod |
+| Remote write sent timestamp lags | Only the hourly _v1 series are sent | Failed or pending samples, prometheus-agg down | RemoteWriteToAggFailing; test `test_remote_write_to_agg_failing` (health) |
+| Inference GPU memory full, no vLLM | Triton, TGI or a custom runtime does not preallocate like vLLM | The same memory alert as any pod | GpuMemoryUsage; test `test_gpu_memory_skips_only_vllm_pods` (ftriton) |
+"""
+
 
 OUTRO = "\nEach panel explains its own query in its (i) tooltip.\n"
 
@@ -274,24 +380,171 @@ EXPLAIN = {
         labels="client, flavor",
         pitfalls="Finalized and remote-written to Prometheus B (name matches client:.*_v1:1h). No sample for a client "
                  "without Kueue quota."),
+    "capacity:warning:ratio": dict(
+        steps=["`vector(0.8)`: the warning level, one constant series every capacity alert compares with."],
+        labels="none", pitfalls="Change it here only; the dashboards read the same number."),
+    "capacity:critical:ratio": dict(
+        steps=["`vector(0.9)`: the critical level."], labels="none", pitfalls="As capacity:warning:ratio."),
+    "capacity:busy_low:ratio": dict(
+        steps=["`vector(0.3)`: below 30% busy, a full fleet or quota is doing little work."],
+        labels="none", pitfalls="Used by GpuFleetFullButIdle and KueueQuotaIdle."),
+    "gpu:owner:info": dict(
+        steps=["`topk by (UUID) (1, group by (...) (gpu:assignment_info))`: one holder per GPU.",
+               "`or on (UUID) label_replace(..., \"client\", \"none\", ...)`: GPUs nobody holds get client=\"none\"."],
+        labels="UUID, namespace, pod, client, workload_type, model",
+        pitfalls="A GPU shared by several pods shows one of them; GpuSharedByMultiplePods reports the sharing."),
+    "client:gpu_busy_source:info": dict(
+        steps=["Pairs each client's GPUs with the degraded label of gpu:busy:ratio.",
+               "The degraded=\"true\" branch first, `or on (client, workload_type)` the rest: true wins."],
+        labels="client, workload_type, degraded", pitfalls="Value is always 1; only the label matters."),
+    "model:gpu_allocated:ratio": dict(
+        steps=["`sum by (modelName) (gpu:allocated:share)`: allocated GPUs per model.",
+               "`/ count by (modelName) (group by (UUID, modelName) (gpu:busy:ratio))`: over all GPUs of the model."],
+        labels="modelName", pitfalls="No series for a model with no allocated GPU (0% never alerts)."),
+    "model:gpu_allocated_busy:ratio": dict(
+        steps=["`avg by (modelName) (... and on (UUID) gpu:allocated:share)`: average busy of allocated GPUs only.",
+               "`* on (modelName) group_left (degraded)`: true when any of them is degraded."],
+        labels="modelName, degraded", pitfalls="Idle unallocated GPUs are left out on purpose."),
+    "cluster_queue:kueue_gpu_reserved:ratio": dict(
+        steps=["`max by (cluster_queue, flavor) (reservation) / (max by (...) (nominal_quota) > 0)`: reserved share "
+               "of the GPU quota; a quota of 0 gives no series.",
+               "`* on (cluster_queue) group_left (client) cluster_queue:client:info`: whose quota it is."],
+        labels="cluster_queue, flavor, client", pitfalls="Borrowing in a cohort can push it above 100%."),
+    "gpu:fb_used:ratio": dict(
+        steps=["`gpu:fb_used:bytes / on (UUID) group_left () max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES > 0)`."],
+        labels="all DCGM labels", pitfalls="vLLM fills most memory on purpose; GpuMemoryUsage leaves vLLM pods out."),
+    "pod:vllm_kv_cache_usage:ratio": dict(
+        steps=["`max by (namespace, pod, model_name) (vllm:kv_cache_usage_perc)`: 0 to 1 despite the name.",
+               "`* on (namespace) group_left (client) (namespace:client:info or ... \"unattributed\")`: owner."],
+        labels="namespace, pod, model_name, client", pitfalls="Full under concurrency is normal; see pod:vllm_saturated:info."),
+    "pod:vllm_saturated:info": dict(
+        steps=["`sum by (...) (vllm:num_requests_waiting) > 0`: requests wait,",
+               "`or sum by (...) (increase(vllm:num_preemptions_total[5m])) > 0`: or requests were preempted.",
+               "`group by (...)`: value 1."],
+        labels="namespace, pod, model_name", pitfalls="The real saturation signal; KV usage alone is not."),
+    "gpu:temperature_to_slowdown:ratio": dict(
+        steps=["`DCGM_FI_DEV_GPU_TEMP_CELSIUS / on (UUID) group_left () max by (UUID) (..._SLOWDOWN_CELSIUS > 0)`."],
+        labels="all DCGM labels", pitfalls="A GPU that reports slowdown 0 gives no series rather than infinity."),
+    "gpu:clocks_event_fault:info": dict(
+        steps=["`floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 8) % 2 == 1`: bit 0x8 set; same for 0x20, 0x40, 0x80.",
+               "`label_replace(..., \"reason\", ...)` names each bit; `or` joins them."],
+        labels="all DCGM labels plus reason",
+        pitfalls="Needs the dcgm-profiling overlay. SW power cap (0x4) and idle (0x1) are normal and left out."),
+    "prometheus:storage_used:ratio": dict(
+        steps=["`sum by (job) ({__name__=~\"prometheus_tsdb_(storage_blocks_bytes|wal_...|head_chunks_...)\"})`: "
+               "bytes on disk per Prometheus (A scrapes B's /metrics for this).",
+               "`/ on (job) max by (job) (label_replace(kube_persistentvolumeclaim_resource_requests_storage_bytes, "
+               "...))`: over the PVC size (STORAGE_RAW / STORAGE_AGG of params.env)."],
+        labels="job", pitfalls="Uses the requested PVC size; a bigger provisioned volume makes it pessimistic."),
+    "GpuModelCapacity": dict(
+        steps=["`model:gpu_allocated:ratio >= on () group_left () capacity:critical:ratio`: critical; the warning "
+               "uses the warning level `unless` the critical one holds. `for: 30m`.",
+               "The critical description reads model:gpu_allocated_busy:ratio with a `query` template."],
+        labels="modelName", pitfalls="Full but idle is reported apart by GpuFleetFullButIdle."),
+    "GpuFleetFullButIdle": dict(
+        steps=["`model:gpu_allocated_busy:ratio < ... busy_low` `and on (modelName)` allocated at the critical "
+               "level. `for: 2h`."],
+        labels="modelName, degraded", pitfalls="Reclaim before buying; approximate when degraded."),
+    "KueueClientBlocked": dict(
+        steps=["Reserved at the critical level `and on (cluster_queue) sum by (cluster_queue) "
+               "(kueue_pending_workloads) > 0`. `for: 30m`."],
+        labels="cluster_queue, flavor, client", pitfalls="No Kueue metrics, no series, no alert."),
+    "KueueQuotaUsage": dict(
+        steps=["Critical: reserved at the critical level `unless` the blocked condition (KueueClientBlocked).",
+               "Warning: at the warning level `unless` at the critical level. `for: 1h`."],
+        labels="cluster_queue, flavor, client", pitfalls="No Kueue metrics, no alert."),
+    "KueueQuotaIdle": dict(
+        steps=["Reserved at the critical level `and on (client)` the client's busy share below busy_low.",
+               "`* on (client) group_left (degraded)`: approximate flag. `for: 2h`."],
+        labels="cluster_queue, flavor, client, degraded", pitfalls="A 'shared' ClusterQueue has no client to compare."),
+    "GpuMemoryUsage": dict(
+        steps=["`gpu:fb_used:ratio >=` the level (warning `unless` critical), joined to gpu:owner:info.",
+               "`unless on (namespace, pod) vllm:kv_cache_usage_perc`: only pods that export vLLM KV metrics are left "
+               "out; other runtimes, workbenches and unheld GPUs alert. `for: 15m`."],
+        labels="DCGM labels plus namespace, pod, client, workload_type, model", pitfalls="vLLM reserves memory by design."),
+    "VllmSaturated": dict(
+        steps=["`pod:vllm_kv_cache_usage:ratio >= critical` `and on (...) pod:vllm_saturated:info`. `for: 10m`."],
+        labels="namespace, pod, model_name, client", pitfalls="KV high alone is only VllmKvCacheUsage (warning)."),
+    "VllmKvCacheUsage": dict(
+        steps=["KV at the warning level `unless` the VllmSaturated condition. `for: 10m`."],
+        labels="namespace, pod, model_name, client", pitfalls="Often normal under load; llm-d prefix routing makes pods uneven."),
+    "GpuClockThrottle": dict(
+        steps=["Critical: gpu:clocks_event_fault:info with reason hw_slowdown or hw_power_brake.",
+               "Warning: any other fault reason, `unless on (UUID)` a critical one. Joined to gpu:owner:info. `for: 5m`."],
+        labels="DCGM labels plus reason and owner labels", pitfalls="Quiet without the dcgm-profiling overlay."),
+    "GpuTemperature": dict(
+        steps=["`gpu:temperature_to_slowdown:ratio >=` the level (critical `for: 5m`; warning `unless` critical, "
+               "`for: 10m`), joined to gpu:owner:info.",
+               "The warning also `unless on (UUID) ALERTS{alertname=\"GpuClockThrottle\", alertstate=\"firing\"}`: "
+               "the throttle alert already explains it."],
+        labels="DCGM labels plus owner labels", pitfalls="Hot under load is normal; the slowdown margin is what counts."),
+    "PrometheusStorage": dict(
+        steps=["`prometheus:storage_used:ratio >=` the level (critical `for: 15m`; warning `unless` critical, `for: 30m`)."],
+        labels="job", pitfalls="Losing prometheus-agg loses the finalized billing data."),
+    "node:gpu_maintenance:info": dict(
+        steps=["`kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!=\"\", ...!=\"upgrade-done\"}`: a "
+               "driver upgrade in progress,",
+               "`or kube_node_spec_unschedulable == 1`: or the node is cordoned. `group by (node)`."],
+        labels="node", pitfalls="Needs the node label in the kube-state-metrics allowlist."),
+    "gpu:non_kueue_holder:info": dict(
+        steps=["`gpu:assignment_info unless on (namespace, pod) kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=\"\"}`: "
+               "GPUs held by pods Kueue does not manage.",
+               "`label_replace` copies namespace, pod, client to holder_namespace, holder_pod, holder_client."],
+        labels="UUID, gpu, hostname, namespace, pod, client, holder_*", pitfalls="Kueue pods carry the cluster-queue-name label once admitted."),
+    "GpuDriverUpgradeStuck": dict(
+        steps=["State upgrade-failed for 5m (reason=failed), or any other state except upgrade-done for 1h "
+               "(reason=timeout)."],
+        labels="node, upgrade_state, reason", pitfalls="The real problem behind the silenced maintenance alerts."),
+    "KubeStateMetricsDown": dict(
+        steps=["`up{job=\"kube-state-metrics\"} == 0 or absent(...)`. `for: 5m`."],
+        labels="job, instance (none when absent)", pitfalls="While down, attribution drifts to unattributed."),
+    "RemoteWriteToAggFailing": dict(
+        steps=["`increase(prometheus_remote_storage_samples_failed_total[1h]) > 0`: samples dropped,",
+               "`or prometheus_remote_storage_samples_pending > 0`: samples stuck in the queue,",
+               "`or up{job=\"prometheus-agg\"} == 0`: B down. `for: 15m`."],
+        labels="remote_name, url, or job, instance",
+        pitfalls="Only hourly series are sent, so the sent-timestamp lag is normal and not used."),
+    "VllmMetricsMissing": dict(
+        steps=["`up{job=\"vllm\"} == 0` `and on (namespace, pod)` Ready `and` older than 15 minutes "
+               "(`time() - kube_pod_start_time > 900`), `unless on (node) node:gpu_maintenance:info`. `for: 10m`."],
+        labels="job, instance, namespace, pod, node", pitfalls="The vllm job scrapes every KServe runtime pod."),
+    "KueueMetricsMissing": dict(
+        steps=["`group(ocpai_localqueue_info) unless on () max(up{job=\"kueue\"}) == 1`: LocalQueues exist but no "
+               "healthy Kueue target. `for: 15m`."],
+        labels="none", pitfalls="Without LocalQueues Kueue is optional and stays quiet."),
+    "KueueReservedNotAllocated": dict(
+        steps=["Pods with the Kueue cluster-queue-name label, Pending, asking for a GPU.",
+               "`* on (cluster_queue) group_left (client) cluster_queue:client:info`: the queue's client.",
+               "`* on () group_left (holder_..., UUID, gpu, hostname) topk(1, gpu:non_kueue_holder:info)`: one GPU "
+               "holder outside Kueue; no holder, no alert. `for: 15m`."],
+        labels="namespace, pod, cluster_queue, client, holder_namespace, holder_pod, holder_client, UUID, gpu, hostname",
+        pitfalls="Names one holder; there may be more."),
+    "Watchdog": dict(
+        steps=["`vector(1)`: always fires."], labels="none",
+        pitfalls="Route to a dead man's switch; its silence means Prometheus A or the alert path is down."),
     "ClientGpuIdle": dict(
         steps=["client:gpu_busy:sum / client:gpu_allocated:count: busy share of each client's held GPUs.",
-               "`< 0.05`: below 5%. `for: 2h`: for two hours in a row."],
-        labels="client, workload_type",
-        pitfalls="Threshold and duration are placeholders for the team to decide."),
+               "`< 0.05`: below 5%. `for: 2h`: for two hours in a row.",
+               "`* on (client, workload_type) group_left (degraded) client:gpu_busy_source:info`: adds degraded=\"true\" "
+               "when busy is approximate; the description then says so."],
+        labels="client, workload_type, degraded",
+        pitfalls="Threshold and duration are placeholders for the team to decide. The 2h also covers model loading "
+                 "(allocated, busy 0) of a new vLLM pod."),
     "GpuSharedByMultiplePods": dict(
         steps=["`gpu:allocated:share < 1`: a GPU split between pods. `for: 5m`."],
         labels="the GPU and pod labels of the share",
         pitfalls="Attribution for that GPU is split evenly and is not valid."),
     "DcgmExporterDown": dict(
-        steps=["`up{job=~\".*dcgm.*\"} == 0`: the exporter target is down.",
+        steps=["`up{job=~\".*dcgm.*\"} == 0`: the exporter target is down, "
+               "`unless on (node) node:gpu_maintenance:info`: except on a node in a driver upgrade or cordoned.",
                "`or absent(gpu:busy:ratio)`: or no GPU series exist at all. `for: 10m`."],
         labels="job and instance, or none for the absent case",
         pitfalls="The job name pattern is not confirmed on every cluster."),
     "GpuNodeWithoutMetrics": dict(
         steps=["`pod:gpu_requested:count unless on (namespace, pod) gpu:allocated:share`: running GPU pods that "
                "have no GPU series.",
-               "`count by (node)`: how many per node. `for: 10m`."],
+               "`count by (node)`: how many per node, `unless on (node) node:gpu_maintenance:info`: not during "
+               "maintenance. `for: 10m`."],
         labels="node",
         pitfalls="A GPU node with no GPU pods is not detected here (nothing goes uncounted)."),
     "NamespaceWithoutOwner": dict(
@@ -299,12 +552,22 @@ EXPLAIN = {
                "`group by (namespace)`. `for: 30m`."],
         labels="namespace",
         pitfalls="Only namespaces that hold GPUs, so unowned platform namespaces stay quiet."),
-    "GpuXidError": dict(
+    "gpu:xid_new:code": dict(
         steps=["`DCGM_FI_DEV_XID_ERROR > 0`: the last XID code of the GPU is set.",
                "`unless (... offset 10m == ... and changes(...[10m]) == 0)`: drop GPUs whose code is the same as "
-               "10 minutes ago and did not change, so only a new code fires."],
+               "10 minutes ago and did not change, so only a new code stays (for 10 minutes)."],
         labels="all DCGM labels",
         pitfalls="The same code repeating is not seen again (no counter exists by default). No series until a first XID."),
+    "GpuXidApplication": dict(
+        steps=["`gpu:xid_new:code == 13 or ... == 45`: a new application XID (13, 31, 43, 45).",
+               "`* on (UUID) group_left (client, workload_type, model) gpu:owner:info`: who uses the GPU."],
+        labels="DCGM labels plus client, workload_type, model",
+        pitfalls="Warning, not critical: the workload caused it and the GPU is fine."),
+    "GpuXidHardware": dict(
+        steps=["`gpu:xid_new:code unless (... == 13 or ... == 45)`: every other new code, so an unknown code counts "
+               "as hardware."],
+        labels="all DCGM labels",
+        pitfalls="Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120."),
     "FinalizedHourMissing": dict(
         steps=["`absent_over_time(client:gpu_hour_heartbeat_v1:1h[65m])`: no heartbeat in the last 65 minutes.",
                "`and on () count_over_time(...[3h])`: but there was one in the last 3 hours, so a fresh install "
@@ -315,7 +578,7 @@ EXPLAIN = {
 
 
 def parse(path):
-    """(kind, name, question, expr, for) for each rule, from the simple layout of our rule files."""
+    """(kind, name, question, expr, for, severity) for each rule, from the simple layout of our rule files."""
     lines = open(path).read().split("\n")
     out = []
     for i, line in enumerate(lines):
@@ -327,7 +590,7 @@ def parse(path):
         while j > 0 and lines[j - 1].strip().startswith("#"):
             j -= 1
         question = lines[j].strip().lstrip("#").strip() if j < i else ""
-        expr, dur, k = [], "", i + 1
+        expr, dur, sev, k = [], "", "", i + 1
         while k < len(lines) and (lines[k].startswith(ind + " ") or not lines[k].strip()):
             em = re.match(r"^(\s+)expr: (.*)$", lines[k])
             if em:
@@ -338,6 +601,9 @@ def parse(path):
                         k += 1
                     continue
                 expr = [em.group(2)]
+            sm = re.match(r"^\s+severity: (\S+)", lines[k])
+            if sm:
+                sev = sm.group(1)
             fm = re.match(r"^\s+for: (\S+)", lines[k])
             if fm:
                 dur = fm.group(1)
@@ -347,7 +613,7 @@ def parse(path):
         while expr and not expr[-1].strip():
             expr.pop()
         cut = min(len(x) - len(x.lstrip()) for x in expr if x.strip())
-        out.append((kind, name, question, "\n".join(x[cut:] for x in expr), dur))
+        out.append((kind, name, question, "\n".join(x[cut:] for x in expr), dur, sev))
     return out
 
 
@@ -357,12 +623,12 @@ def main():
     for f in RULE_FILES:
         rules = parse(os.path.join(root, "rules", f + ".rules.yaml"))
         parts.append(f"\n## {f}.rules.yaml\n")
-        for kind, name, question, expr, dur in rules:
+        for kind, name, question, expr, dur, sev in rules:
             assert question, f"{name}: no comment line above the rule"
             assert name in EXPLAIN, f"{name}: no explanation in tools/gen-promql-guide.py"
             seen.add(name)
             e = EXPLAIN[name]
-            head = "Alert" if kind == "alert" else "Recording rule"
+            head = f"Alert ({sev})" if kind == "alert" else "Recording rule"
             parts.append(f"\n### `{name}`\n\n{head}. {question}\n\n```promql\n{expr}\n```\n")
             if dur:
                 parts.append(f"\nFires after the condition holds for {dur}.\n")
@@ -370,6 +636,10 @@ def main():
             parts.append(f"\nLabels out: {e['labels']}.\n\nPitfalls: {e['pitfalls']}\n")
     extra = set(EXPLAIN) - seen
     assert not extra, f"explanations for rules that do not exist: {sorted(extra)}"
+    const = {n: re.search(r"vector\((.*)\)", e).group(1)
+             for _, n, _, e, _, _ in parse(os.path.join(root, "rules", "capacity.rules.yaml")) if n.startswith("capacity:")}
+    parts.append(TABLES.format(warning=const["capacity:warning:ratio"], critical=const["capacity:critical:ratio"],
+                               busy_low=const["capacity:busy_low:ratio"]))
     parts.append(OUTRO)
     sys.stdout.write("".join(parts))
 

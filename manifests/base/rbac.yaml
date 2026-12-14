@@ -22,7 +22,7 @@ metadata:
   name: ai-infra-monitoring-kube-state-metrics
 rules:
   - apiGroups: [""]
-    resources: [namespaces, pods, nodes]
+    resources: [namespaces, pods, nodes, persistentvolumeclaims]
     verbs: [list, watch]
   # CustomResourceState (config/ksm-crs.yaml): Kueue LocalQueues.
   - apiGroups: [apiextensions.k8s.io]

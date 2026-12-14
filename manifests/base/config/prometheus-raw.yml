@@ -27,6 +27,15 @@ scrape_configs:
     static_configs:
       - targets: [localhost:9090]
 
+  # Prometheus B's own disk use, for the PrometheusStorage alert (B evaluates no rules).
+  - job_name: prometheus-agg
+    static_configs:
+      - targets: [prometheus-agg:9090]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: prometheus_tsdb_(storage_blocks_bytes|wal_storage_size_bytes|head_chunks_storage_size_bytes)
+        action: keep
+
   - job_name: kube-state-metrics
     honor_labels: true
     static_configs:

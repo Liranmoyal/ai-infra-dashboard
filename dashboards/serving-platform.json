@@ -994,7 +994,7 @@
         {
           "type": "timeseries",
           "title": "KV cache usage per pod",
-          "description": "How full the model's working memory for running requests is. Above 90% for long leads to preemptions and slow answers. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "How full the model's working memory for running requests is. High alone can be normal (vLLM fills it under load); it is a problem when requests also wait or get preempted (VllmSaturated). Yellow and red are the alert levels. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1019,7 +1019,27 @@
                 "spanNulls": false,
                 "showPoints": "never",
                 "lineWidth": 1,
-                "fillOpacity": 10
+                "fillOpacity": 10,
+                "thresholdsStyle": {
+                  "mode": "line+area"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 0.8
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.9
+                  }
+                ]
               },
               "min": 0,
               "max": 1
@@ -2231,6 +2251,74 @@
         },
         {
           "type": "stat",
+          "title": "Prometheus disk used",
+          "description": "How full the disk of each Prometheus is. Yellow and red are the PrometheusStorage alert levels. prometheus-agg holds the finalized billing data: if its disk fills, billing history is lost. Blocks + WAL + head chunks of each Prometheus over its PVC size (recorded series prometheus:storage_used:ratio; prometheus-raw scrapes prometheus-agg for its numbers). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "prometheus:storage_used:ratio",
+              "legendFormat": "{{job}}",
+              "range": false,
+              "instant": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 0.8
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.9
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              },
+              "noValue": "no data"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto"
+          },
+          "id": 29,
+          "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 20,
+            "y": 47
+          }
+        },
+        {
+          "type": "stat",
           "title": "Hours without complete data (last 24h)",
           "description": "Hours of the last day whose hourly numbers are missing or incomplete. 0 is good. Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Data source: Prometheus B (finalized hourly numbers, 180 days).",
           "datasource": {
@@ -2283,12 +2371,12 @@
             "graphMode": "none",
             "textMode": "auto"
           },
-          "id": 29,
+          "id": 30,
           "gridPos": {
             "h": 4,
             "w": 4,
-            "x": 20,
-            "y": 47
+            "x": 0,
+            "y": 51
           }
         },
         {
@@ -2360,11 +2448,11 @@
               }
             }
           ],
-          "id": 30,
+          "id": 31,
           "gridPos": {
             "h": 7,
             "w": 12,
-            "x": 0,
+            "x": 4,
             "y": 51
           }
         },
@@ -2418,12 +2506,12 @@
               }
             }
           ],
-          "id": 31,
+          "id": 32,
           "gridPos": {
             "h": 7,
             "w": 12,
-            "x": 12,
-            "y": 51
+            "x": 0,
+            "y": 58
           }
         }
       ],
@@ -2488,12 +2576,12 @@
             "colorMode": "value",
             "graphMode": "none"
           },
-          "id": 33,
+          "id": 34,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 0,
-            "y": 59
+            "y": 66
           }
         },
         {
@@ -2533,12 +2621,12 @@
             "colorMode": "value",
             "graphMode": "none"
           },
-          "id": 34,
+          "id": 35,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 8,
-            "y": 59
+            "y": 66
           }
         },
         {
@@ -2581,12 +2669,12 @@
               }
             }
           ],
-          "id": 35,
+          "id": 36,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 16,
-            "y": 59
+            "y": 66
           }
         },
         {
@@ -2698,12 +2786,12 @@
               "mode": "multi"
             }
           },
-          "id": 36,
+          "id": 37,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 63
+            "y": 70
           }
         },
         {
@@ -2745,12 +2833,12 @@
               "mode": "multi"
             }
           },
-          "id": 37,
+          "id": 38,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 63
+            "y": 70
           }
         },
         {
@@ -2901,12 +2989,12 @@
               }
             }
           ],
-          "id": 38,
+          "id": 39,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 71
+            "y": 78
           }
         },
         {
@@ -2964,12 +3052,12 @@
               }
             }
           ],
-          "id": 39,
+          "id": 40,
           "gridPos": {
             "h": 7,
             "w": 10,
             "x": 0,
-            "y": 79
+            "y": 86
           }
         },
         {
@@ -3082,12 +3170,12 @@
               }
             }
           ],
-          "id": 40,
+          "id": 41,
           "gridPos": {
             "h": 7,
             "w": 7,
             "x": 10,
-            "y": 79
+            "y": 86
           }
         },
         {
@@ -3098,12 +3186,12 @@
             "mode": "markdown",
             "content": "Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not complete.**\n\n| Xid | Meaning |\n|---|---|\n| 13 | Graphics engine exception |\n| 31 | GPU memory page fault |\n| 32 | Invalid or corrupted push buffer stream |\n| 43 | GPU stopped processing (often an application fault) |\n| 45 | Preemptive cleanup after earlier errors |\n| 48 | Double-bit ECC error |\n| 61 | Internal micro-controller breakpoint or warning |\n| 62 | Internal micro-controller halt |\n| 63 | ECC page retirement or row remapping event |\n| 64 | ECC page retirement or row remapping failure |\n| 74 | NVLink error |\n| 79 | GPU has fallen off the bus |\n| 92 | High single-bit ECC error rate |\n| 94 | Contained ECC error |\n| 95 | Uncontained ECC error |\n| 119 | GSP RPC timeout |\n| 120 | GSP error |\n"
           },
-          "id": 41,
+          "id": 42,
           "gridPos": {
             "h": 7,
             "w": 7,
             "x": 17,
-            "y": 79
+            "y": 86
           }
         },
         {
@@ -3154,12 +3242,12 @@
             "colorMode": "value",
             "graphMode": "none"
           },
-          "id": 42,
+          "id": 43,
           "gridPos": {
             "h": 4,
             "w": 6,
             "x": 0,
-            "y": 86
+            "y": 93
           }
         },
         {
@@ -3210,12 +3298,12 @@
             "colorMode": "value",
             "graphMode": "none"
           },
-          "id": 43,
+          "id": 44,
           "gridPos": {
             "h": 4,
             "w": 6,
             "x": 6,
-            "y": 86
+            "y": 93
           }
         },
         {
@@ -3263,12 +3351,12 @@
               "mode": "multi"
             }
           },
-          "id": 44,
+          "id": 45,
           "gridPos": {
             "h": 4,
             "w": 12,
             "x": 12,
-            "y": 86
+            "y": 93
           }
         },
         {
@@ -3311,21 +3399,21 @@
             "wrapLogMessage": true,
             "enableLogDetails": true
           },
-          "id": 45,
+          "id": 46,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 90
+            "y": 97
           }
         }
       ],
-      "id": 32,
+      "id": 33,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 58
+        "y": 65
       }
     }
   ]
