@@ -1,0 +1,98 @@
+# Sandbox only: single-node MinIO as the LokiStack object store. Not for production.
+# Credentials come from Secret logging-loki-s3 (see README.md), the same Secret the LokiStack reads.
+# MinIO no longer publishes images on quay.io or Docker Hub; this is Chainguard's build, pinned by digest.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: minio
+  namespace: openshift-logging
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+  namespace: openshift-logging
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: minio}
+  template:
+    metadata:
+      labels: {app: minio}
+    spec:
+      containers:
+        - name: minio
+          image: cgr.dev/chainguard/minio@sha256:f6ecf956e424c4c2e1fc441a1066a49bf6fc941712572799185bc9670a595990
+          args: [server, /data]
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: {secretKeyRef: {name: logging-loki-s3, key: access_key_id}}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: logging-loki-s3, key: access_key_secret}}
+          ports:
+            - containerPort: 9000
+          readinessProbe:
+            httpGet: {path: /minio/health/ready, port: 9000}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: minio
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: openshift-logging
+spec:
+  selector: {app: minio}
+  ports:
+    - port: 9000
+      targetPort: 9000
+---
+# Creates the bucket named in logging-loki-s3 once MinIO is up.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-bucket
+  namespace: openshift-logging
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: mc
+          image: cgr.dev/chainguard/minio-client@sha256:fac24f2b3ba950ce47bf3a8987c30458463eaccfe3b87e6878f9e54e92f9099e
+          args: [mb, --ignore-existing, local/$(BUCKET)]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: ACCESS
+              valueFrom: {secretKeyRef: {name: logging-loki-s3, key: access_key_id}}
+            - name: SECRET
+              valueFrom: {secretKeyRef: {name: logging-loki-s3, key: access_key_secret}}
+            - name: BUCKET
+              valueFrom: {secretKeyRef: {name: logging-loki-s3, key: bucketnames}}
+            - name: MC_HOST_local
+              value: http://$(ACCESS):$(SECRET)@minio.openshift-logging.svc:9000
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}

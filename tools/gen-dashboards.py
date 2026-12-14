@@ -451,7 +451,8 @@ def fleet():
              unit="percentunit", minmax=(0, None)), 12, 8)
     L.add(ts("Temperature (% of slowdown temperature)", [t(f"gpu:temperature_to_slowdown:ratio{{{F}}}", LEG)],
              "Current temperature divided by the slowdown temperature the GPU reports (recorded series "
-             "gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS. " + OFF_BY_DEFAULT,
+             "gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS; a GPU that leaves it "
+             "blank uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (thermal margin). " + OFF_BY_DEFAULT,
              unit="percentunit", minmax=(0, 1), steps=CAP_STEPS), 12, 8)
     L.add(ts("GPU temperature", [t(f"{M_TEMP}{{{F}}}", LEG)], unit="celsius"), 12, 8)
 
@@ -742,7 +743,8 @@ def clients():
 # ---------- 3. Serving and platform ----------
 # vLLM names checked on a live vLLM v0.35.0 pod (aid-demo, 2026-12-14) and in fixtures/vllm.prom.
 VSEL = 'namespace=~"$serving_ns", model_name=~"$vllm_model", pod=~"$vllm_pod"'
-# llm-d: UNVERIFIED LIVE. llm-d is not deployed on the sandbox; names come from fixtures/vllm.prom only.
+# llm-d scheduler (EPP) names checked on OpenShift AI 3.5.6 (llm-d-router v0.10.0, aid-llmd, 2026-12-14) and in
+# fixtures/llm-d.prom. The llm-d vLLM engine is in the vLLM panels above (same vllm: names, llm-d scrape job).
 LSEL = 'namespace=~"$llmd_ns"'
 OPS_NS = "$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}"
 COMPONENTS = [("GPU Operator", "$gpu_operator_ns", "gpu-operator-.*"),
@@ -756,11 +758,15 @@ COMPONENTS = [("GPU Operator", "$gpu_operator_ns", "gpu-operator-.*"),
               ("llm-d scheduler", "${llmd_ns:pipe}", "$llmd_pod_regex")]
 # Loki: label names and tenants are variables; node journal lines have an empty namespace label.
 NODE_LOGS = '{${log_type_label}="${infra_log_type}", ${ns_label}="", ${host_label}=~`${node:regex}`}'
-OPS_SEL = '${ns_label}!="", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`'
+# Namespace names only, no wildcards: the LokiStack gateway answers 400 to a wildcard namespace matcher in the
+# application tenant for a non-admin token.
+OPS_SEL = ('${ns_label}!="", '
+           '${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`')
 OPS_LOGS = {"app": '{${log_type_label}="${app_log_type}", ' + OPS_SEL + "}",
             "infra": '{${log_type_label}="${infra_log_type}", ' + OPS_SEL + "}"}
 SEVERITY = " |~ `(?i)(${severity:pipe})`"
-KERNEL_TYPES = [("NVRM", "NVRM"), ("Xid", "Xid"), ("fallen off the bus", "fallen off the bus"),
+# \bXid\b: case-insensitive "Xid" alone matched "sandboxID" in every CRI-O journal line on the sandbox.
+KERNEL_TYPES = [("NVRM", "NVRM"), ("Xid", r"\bXid\b"), ("fallen off the bus", "fallen off the bus"),
                 ("ECC / uncorrectable", r"\bECC\b|uncorrectable"),
                 ("PCIe / AER", "AER:|PCIe Bus Error|pcieport.*error"),
                 ("thermal / power throttling", "clock throttled|temperature above threshold|thermal event|power limit notification"),
@@ -773,7 +779,10 @@ XID = {13: "Graphics engine exception", 31: "GPU memory page fault", 32: "Invali
        62: "Internal micro-controller halt", 63: "ECC page retirement or row remapping event",
        64: "ECC page retirement or row remapping failure", 74: "NVLink error", 79: "GPU has fallen off the bus",
        92: "High single-bit ECC error rate", 94: "Contained ECC error", 95: "Uncontained ECC error",
-       119: "GSP RPC timeout", 120: "GSP error"}
+       119: "GSP RPC timeout", 120: "GSP error", 137: "NVLink privilege error (illegal peer access)",
+       **{c: "NVLink5 error (Blackwell, replaces 74)" for c in range(144, 151)},
+       154: "GPU recovery action changed", 155: "Hardware or driver error (Blackwell)"}
+XID_APP = {13, 31, 43, 45, 137}  # same split as GpuXidApplication / GpuXidHardware in rules/alerts.rules.yaml
 XID_OVR = {"matcher": {"id": "byName", "options": "xid"},
            "properties": [{"id": "mappings", "value": [{"type": "value", "options": {
                str(k): {"text": f"{k}: {v}"} for k, v in XID.items()}}]}]}
@@ -830,15 +839,16 @@ def serving_platform():
         "Share of prompt tokens served from the prefix cache. No line = no prompt traffic in the interval.",
         "percentunit", minmax=(0, 1)), 8, 8)
 
-    L.row("llm-d (names not verified on a live cluster)", collapsed=True)
-    unverified = "llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live. "
+    L.row("llm-d router (scheduler)", collapsed=True)
+    epp = "From the llm-d scheduler (EPP) pods, scrape job llm-d-epp. "
     L.add(ts("Router request rate and errors", [
         t(f"sum by (target_model_name) (rate(llm_d_epp_request_total{{{LSEL}}}[$__rate_interval]))", "{{target_model_name}}", "A"),
         t(f"sum by (error_code) (rate(llm_d_epp_request_error_total{{{LSEL}}}[$__rate_interval]))", "error {{error_code}}", "B")],
-        unverified, "reqps"), 10, 8)
+        epp + "Errors are requests the router itself rejects (for example BadRequest); a model server error passes "
+        "through and is counted by vLLM.", "reqps"), 10, 8)
     L.add(ts("Router request latency (end to end)",
-             quantiles("llm_d_epp_request_duration_seconds", "target_model_name", LSEL), unverified, "s"), 10, 8)
-    L.add(stat("Ready endpoints", f"sum(llm_d_epp_ready_endpoints{{{LSEL}}})", unverified, noValue="no llm-d found"), 4, 8)
+             quantiles("llm_d_epp_request_duration_seconds", "target_model_name", LSEL), epp, "s"), 10, 8)
+    L.add(stat("Ready endpoints", f"sum(llm_d_epp_ready_endpoints{{{LSEL}}})", epp, noValue="no llm-d found"), 4, 8)
 
     L.row("Platform health", collapsed=True)
     for title, ns, pod in COMPONENTS:
@@ -869,13 +879,13 @@ def serving_platform():
 
     L.row("Kernel and operator errors (Loki)", collapsed=True)
     infra = {"ds": LOKI_INFRA}
-    L.add(panel("stat", "Node log lines (journal, kernel), selected nodes", [lt(count_lines(NODE_LOGS, "$__range"))],
+    L.add(panel("stat", "Node log lines (journal, kernel), selected nodes", [lt(count_lines(NODE_LOGS, "$__range"), qtype="instant")],
                 "All node log lines from the selected nodes in the time range. NO LOGS FOUND means log forwarding is "
                 "missing or the label names or tenant are wrong, not that the node is healthy.", "short", LOKI_INFRA,
                 NO_LOGS, options=LOG_STAT_OPTS), 8, 4)
     L.add(panel("stat", "Kernel and node error lines", [lt(
         f"{count_lines(NODE_LOGS, '$__range', filt=f' |~ `(?i)({KERNEL_RE})`')} or "
-        f"({count_lines(NODE_LOGS, '$__range')} * 0)")],
+        f"({count_lines(NODE_LOGS, '$__range')} * 0)", qtype="instant")],
         "Lines matching any error pattern. 0 = logs arrive and none match. NO LOGS FOUND = nothing arrives.",
         "short", LOKI_INFRA, {"noValue": "NO LOGS FOUND"}, options=LOG_STAT_OPTS), 8, 4)
     L.add(panel("table", "Log lines per node", [lt(count_lines(NODE_LOGS, "$__range", by="${host_label}"), qtype="instant")],
@@ -918,12 +928,14 @@ def serving_platform():
         transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True},
                                                         "renameByName": {"Value": "lines"}}}]), 7, 7)
     xid_md = ("Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not "
-              "complete.**\n\n| Xid | Meaning |\n|---|---|\n" + "".join(f"| {k} | {v} |\n" for k, v in XID.items()))
+              "complete.** Cause as in the XID alerts: any code not listed as application counts as hardware or driver."
+              "\n\n| Xid | Meaning | Cause |\n|---|---|---|\n" +
+              "".join(f"| {k} | {v} | {'application' if k in XID_APP else 'hardware or driver'} |\n" for k, v in XID.items()))
     L.add({"type": "text", "title": "Xid lookup (to be verified, not complete)",
            "description": describe("Xid lookup (to be verified, not complete)", "", None, None),
            "options": {"mode": "markdown", "content": xid_md}}, 7, 7)
     for name, key, ds in [("application", "app", LOKI_APP), ("infrastructure", "infra", LOKI_INFRA)]:
-        L.add(panel("stat", f"Operator log lines, {name} tenant", [lt(count_lines(OPS_LOGS[key], "$__range"), ds=ds)],
+        L.add(panel("stat", f"Operator log lines, {name} tenant", [lt(count_lines(OPS_LOGS[key], "$__range"), ds=ds, qtype="instant")],
                     "All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive.",
                     "short", ds, NO_LOGS, options=LOG_STAT_OPTS), 6, 4)
     L.add(panel("timeseries", "Operator lines matching severity, by namespace and pod", [
@@ -946,14 +958,16 @@ def serving_platform():
              'label_values(vllm:num_requests_running{namespace=~"$serving_ns", model_name=~"$vllm_model"}, pod)'),
         qvar("llmd_ns", "llm-d namespace", "label_values(llm_d_epp_ready_endpoints, namespace)"),
         textvar("llmd_pod_regex", "llm-d scheduler pod regex", ".*-(epp|router-scheduler).*",
-                "Pod name pattern of the llm-d endpoint picker. To be verified on a live cluster."),
+                "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it "
+                "<LLMInferenceService>-kserve-router-scheduler-<hash>."),
         textvar("gpu_operator_ns", "GPU Operator namespace", "nvidia-gpu-operator"),
         textvar("nfd_ns", "NFD namespace", "openshift-nfd"),
         textvar("rhoai_operator_ns", "OpenShift AI operator namespace", "redhat-ods-operator"),
         textvar("rhoai_apps_ns", "OpenShift AI applications namespace", "redhat-ods-applications"),
         qvar("node", "Node", f"label_values({M_UTIL}, {HOST})", all_value=".+"),
         dict(loki_var, name="loki_infra", label="Loki tenant: infrastructure"),
-        dict(loki_var, name="loki_app", label="Loki tenant: application"),
+        dict(loki_var, name="loki_app", label="Loki tenant: application",
+             current={"text": "loki-application", "value": "loki-application"}),
         textvar("log_type_label", "LogQL label: log type", "log_type"),
         textvar("infra_log_type", "log type value: infrastructure", "infrastructure"),
         textvar("app_log_type", "log type value: application", "application"),

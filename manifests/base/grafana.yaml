@@ -42,6 +42,10 @@ spec:
               valueFrom: {configMapKeyRef: {name: params, key: LOKI_URL}}
             - name: LOKI_TENANT
               valueFrom: {configMapKeyRef: {name: params, key: LOKI_TENANT}}
+            - name: LOKI_APP_URL
+              valueFrom: {configMapKeyRef: {name: params, key: LOKI_APP_URL}}
+            - name: LOKI_APP_TENANT
+              valueFrom: {configMapKeyRef: {name: params, key: LOKI_APP_TENANT}}
             - name: LOKI_TOKEN
               valueFrom: {secretKeyRef: {name: loki-token, key: token, optional: true}}
           resources:
@@ -71,6 +75,7 @@ spec:
               --tls-key=/etc/tls/private/tls.key
               --pass-user-headers=true
               --openshift-sar='{"namespace":"ai-infra-monitoring","resource":"services","name":"grafana","verb":"get"}'
+              --openshift-delegate-urls='{"/":{"namespace":"ai-infra-monitoring","resource":"services","name":"grafana","verb":"get"}}'
               --cookie-secret="$$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
           ports:
             - {name: https, containerPort: 8443}

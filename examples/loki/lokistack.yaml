@@ -1,0 +1,25 @@
+# Sandbox only: smallest LokiStack (1x.demo, no replication) on the MinIO bucket from minio.yaml.
+apiVersion: loki.grafana.com/v1
+kind: LokiStack
+metadata:
+  name: logging-loki
+  namespace: openshift-logging
+spec:
+  managementState: Managed
+  size: 1x.demo
+  limits:
+    global:
+      ingestion:
+        # The default 4 MB/s answers 429 while the collector sends the node journal backlog after install.
+        ingestionRate: 16
+        ingestionBurstSize: 32
+  storage:
+    schemas:
+      - version: v13
+        effectiveDate: "2024-10-01"
+    secret:
+      name: logging-loki-s3
+      type: s3
+  storageClassName: gp3-csi
+  tenants:
+    mode: openshift-logging

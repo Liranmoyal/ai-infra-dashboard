@@ -74,6 +74,69 @@ subjects:
     name: prometheus
     namespace: ai-infra-monitoring
 ---
+# Token Prometheus A sends to llm-d scheduler (EPP) pods. Those pods are picked by labels any project user can
+# set, so this token may only GET /metrics; Prometheus's own token (pods and services cluster-wide) never goes there.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: metrics-reader
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: metrics-reader-token
+  annotations:
+    kubernetes.io/service-account.name: metrics-reader
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ai-infra-monitoring-metrics-reader
+rules:
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ai-infra-monitoring-metrics-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ai-infra-monitoring-metrics-reader
+subjects:
+  - kind: ServiceAccount
+    name: metrics-reader
+    namespace: ai-infra-monitoring
+---
+# oauth-proxy --openshift-delegate-urls (bearer tokens on the Grafana route) validates the caller's
+# token and checks its access: it needs tokenreviews and subjectaccessreviews.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ai-infra-monitoring-grafana-auth
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ai-infra-monitoring-grafana-auth
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ai-infra-monitoring-grafana-auth
+subjects:
+  - kind: ServiceAccount
+    name: grafana
+    namespace: ai-infra-monitoring
+---
 # Only the pods of this package may reach Prometheus and kube-state-metrics
 # (remote write into prometheus-agg must not be open to the cluster).
 apiVersion: networking.k8s.io/v1

@@ -6,18 +6,20 @@ GPU usage per client on OpenShift AI. Two Prometheus instances (A: raw data, 30 
 
 Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 
-- Other GPU models (L40, RTX 6000, B300). Dashboards read hardware from metrics, but nobody has looked at them on these cards.
+- Other GPU models (L40, RTX 6000 Ada or RTX PRO 6000 Blackwell Server Edition, B300). Rules, dashboards and the overlay were checked against NVIDIA documentation and run on synthetic series in `rules/tests/gpu-models.test.yaml`, but nobody has looked at them on these cards. "GPU models" below lists what only the hardware can confirm and a day-one checklist.
+- Not seen live: the thermal margin fallback for `GpuTemperature`, `GpuFabricManagerDown` (Fabric Manager status), MIG detection from the DCGM `GPU_I_ID` label (`GpuResourceNotCounted`), and the XID codes 137 and 144-150. They follow the DCGM field reference and the NVIDIA XID catalog only.
 - More than one GPU or GPU node, and shared GPUs (time-slicing, MIG). With one GPU, the two test clients ran one after the other.
 - `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
-- Loki queries (the log panels) against a real production Loki. The sandbox has no Loki, so the Loki data source and the log panels have never returned data. Run `tools/loki-preflight.sh` first (below).
-- llm-d metric names (OpenShift AI 3.4.2). The `llm-d` scrape job and its panels are a guess.
-- Alertmanager routing. Alerts are evaluated and sent to the address you set; nobody has seen them arrive.
+- Loki against the production LokiStack. The log panels were verified only on a sandbox LokiStack: Red Hat OpenShift Logging 6.6.3 and Loki Operator 6.6.3, size `1x.demo`, ViaQ data model, MinIO storage (`examples/loki/`). Every Loki panel query returned data through Grafana there, except the node-error panels, which are empty because the node logged no matching errors in the window. Run `tools/loki-preflight.sh` first (below).
+- XID lines in Loki. No XID happened on the sandbox, so none was seen in Loki. Kernel messages do reach the infrastructure tenant (node journal, `"TRANSPORT":"kernel"`), including the NVIDIA driver's `NVRM:` lines, so an XID line should arrive the same way. The Xid and PCI address parsers were checked only on a sample line in the NVIDIA format.
+- llm-d on OpenShift AI 3.4.2. The `llm-d` and `llm-d-epp` scrape jobs, metric names (`fixtures/llm-d.prom`), labels and panels were checked on OpenShift AI 3.5.6 only (`examples/llm-d/`: one vLLM replica, no prefill/decode split, so no routing sidecar was seen). On 3.5.6 the vLLM engine serves HTTPS on port 8000 and the scheduler (EPP) checks a bearer token on port 9090; 3.4.2 may differ.
+- Your own Alertmanager. Delivery was checked against a test Alertmanager (`examples/alertmanager/`) only; the OpenShift built-in Alertmanager option below was checked up to its 401 and not tried further.
 - Real usernames. Emails and other odd names are handled by rules and unit tests only.
 - Kueue layouts other than one ClusterQueue per client.
 - Quota set directly on a Kueue Cohort object is not counted: only ClusterQueue nominal quota is.
 - Mirroring: the `oc image mirror` and `oc-mirror` commands below follow the documentation but were not run.
 - The Prometheus B backup and re-sync commands below were not run.
-- Not seen live: `kube_pod_status_unschedulable` (KueueReservedNotAllocated) and MIG or `nvidia.com/gpu.shared` capacity in `kube_node_status_capacity` (GpuResourceNotCounted) follow the kube-state-metrics documentation; Prometheus B sending its alert to Alertmanager.
+- Not seen live: `kube_pod_status_unschedulable` (KueueReservedNotAllocated) and MIG or `nvidia.com/gpu.shared` capacity in `kube_node_status_capacity` (GpuResourceNotCounted) follow the kube-state-metrics documentation; an alert from Prometheus B arriving in Alertmanager (B's `FinalizedHourMissingInAgg` never fired; only B's Alertmanager target status was seen).
 - Pod churn and completeness: an hour is complete for a client only if all its requested GPUs were counted in 59 of 60 minutes. Whether pod starts and stops leave a minute in which kube-state-metrics and DCGM disagree has not been measured; a client with many short pods may see more incomplete hours.
 
 ## Prerequisites
@@ -101,14 +103,24 @@ A re-apply that changes the rules or the Prometheus A config restarts `prometheu
 | `STORAGE_CLASS` | `gp3-csi` | **Change this.** `gp3-csi` is the sandbox's class (AWS). Use one from `oc get sc`, or the install will hang with unbound volumes. |
 | `LOKI_URL` | gateway of the `openshift-logging` LokiStack, infrastructure tenant | Existing Loki, read-only data source. |
 | `LOKI_TENANT` | `infrastructure` | Loki tenant. |
+| `LOKI_APP_URL` | same gateway, application tenant | Second Loki data source (`loki-application`): vLLM, llm-d, GPU Operator and OpenShift AI logs are application logs. |
+| `LOKI_APP_TENANT` | `application` | Loki tenant of that data source. |
 
-The Loki token goes in a Secret, not in `params.env`: `oc -n ai-infra-monitoring create secret generic loki-token --from-literal=token=<token>`. Restart `grafana` after creating it. To check Loki before you rely on the log panels: `LOKI_TOKEN=<token> tools/loki-preflight.sh <loki-base-url> <tenant>`.
+The Loki token goes in a Secret, not in `params.env`. It must belong to a service account that may read both tenants: `get` on `application` and `infrastructure` (API group `loki.grafana.com`, resource name `logs`) cluster-wide, and `list` on namespaces. Without `list` on namespaces, the gateway answers 403 for the application tenant. Logging 6.6 has no ready-made reader role for this, so the install creates the service account `loki-reader` and the ClusterRole `ai-infra-monitoring-loki-reader` (`manifests/base/loki-reader.yaml`). After the install, create the Secret (`kubectl create token` caps the token at the API server's maximum; renew it before it expires):
+
+```bash
+kubectl -n ai-infra-monitoring create token loki-reader --duration=8760h \
+  | oc -n ai-infra-monitoring create secret generic loki-token --from-file=token=/dev/stdin
+oc -n ai-infra-monitoring rollout restart deploy/grafana
+```
+
+To check Loki before you rely on the log panels, from a workstation, against the gateway route (`oc -n openshift-logging get route logging-loki`): `LOKI_TOKEN=<token> tools/loki-preflight.sh https://<route-host> infrastructure`. Both tenants must show HTTP 200.
 
 Volume claims cannot be changed after the first install. To grow a volume later, edit the PVC (`oc -n ai-infra-monitoring edit pvc data-prometheus-raw-0`), not `params.env`. Changing `STORAGE_CLASS` later has no effect on existing volumes.
 
 Lines marked `PARAM` in `manifests/base/config/`:
 
-- `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere); the model-pod label selectors for the `vllm` and `llm-d` jobs; the Kueue namespace (`openshift-kueue-operator`).
+- `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere; see "Alertmanager"); the model-pod label selectors for the `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`).
 - `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends one alert, `FinalizedHourMissingInAgg`). `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 
@@ -133,7 +145,7 @@ tools/attribute-namespaces.sh --apply    # labels namespaces that have only the 
 
 ## DCGM profiling overlay (recommended)
 
-By default the DCGM exporter does not publish profiling fields. Without them, efficiency (`DCGM_FI_PROF_SM_UTIL_RATIO`-based) and the per-GPU limits panels are empty, and busy falls back to `DCGM_FI_DEV_GPU_UTIL_RATIO`, marked `degraded="true"`. The overlay adds a metrics file to the GPU Operator's exporter. It does touch the GPU Operator ClusterPolicy, so read `manifests/overlays/dcgm-profiling/kustomization.yaml` first. Steps are in that file's header; in short:
+By default the DCGM exporter does not publish profiling fields. Without them, efficiency (`DCGM_FI_PROF_SM_UTIL_RATIO`-based) and the per-GPU limits panels are empty, and busy falls back to `DCGM_FI_DEV_GPU_UTIL_RATIO`, marked `degraded="true"`. The overlay also enables the thermal margin (the temperature basis for GPUs that leave the slowdown temperature blank) and the Fabric Manager status (`GpuFabricManagerDown`, NVSwitch nodes such as HGX B300). The overlay adds a metrics file to the GPU Operator's exporter. It does touch the GPU Operator ClusterPolicy, so read `manifests/overlays/dcgm-profiling/kustomization.yaml` first. Steps are in that file's header; in short:
 
 ```bash
 oc get clusterpolicy                                   # note the name
@@ -142,6 +154,57 @@ oc patch clusterpolicy gpu-cluster-policy --type merge -p "$(cat manifests/overl
 ```
 
 The overlay's namespace is `nvidia-gpu-operator`; change it if your GPU Operator lives elsewhere. Revert command is in the same header.
+
+## GPU models
+
+Rules and dashboards hold no model names: models, limits and profiling support come from each GPU's own DCGM series. `rules/tests/gpu-models.test.yaml` runs the rules on synthetic series shaped like the target cards: an 8-GPU B300 node with one multi-GPU pod and one GPU missing, an L40, and both RTX 6000 variants. Only the L4 has been seen live.
+
+What NVIDIA documents for the target (checked 2026-12-14; `modelName` is the nvidia-smi name, the node label is that name with dashes):
+
+| `modelName` | Memory, power limit | Profiling (`DCGM_FI_PROF_*`) | Slowdown temperature | Other |
+|---|---|---|---|---|
+| `NVIDIA L40` | 48 GB, 300 W | Datacenter Ada: supported (DCGM supports profiling on datacenter GPUs from Volta) | Expected, as on the L4 | PCIe, no NVLink, no MIG |
+| `NVIDIA RTX 6000 Ada Generation` | 48 GB, 300 W | Not a datacenter product; one cloud reports some profiling fields missing on it. Missing busy falls back to `degraded="true"` | Expected | Workstation card, not in the GPU Operator supported list |
+| `NVIDIA RTX PRO 6000 Blackwell Server Edition` | 96 GB, 400-600 W (the power cable can cap it at 450 W) | Not stated | May be blank: newer GPUs report a T.Limit margin instead | In the GPU Operator supported list; MIG up to 4 instances |
+| `NVIDIA B300 SXM6 AC` (some boards `... SXM6 PC`) | 275040 MiB (288 GB), 1100 W | Not stated. Keep `DCGM_FI_PROF_NVLINK_TX/RX_BYTES` off: DCGM Exporter 4.9.0 crashloops on B200 with them | May be blank, as above | 8 GPUs per HGX node, NVSwitch, Fabric Manager and nvlsm in the driver pod, MIG up to 7 |
+
+"RTX 6000" is probably the RTX PRO 6000 Blackwell Server Edition: it is the passive server card, it is in the GPU Operator supported list, and the target runs current drivers next to L40 and B300. Both variants are handled the same way.
+
+What the rules do for these models:
+
+- Temperature: a GPU without `DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS` uses current + `DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS` (distance to the nearest slowdown threshold) as its slowdown temperature, so `GpuTemperature` and the panel keep their 80/90% levels.
+- `GpuFabricManagerDown`: a GPU whose Fabric Manager status is neither 0 (not supported, PCIe cards) nor 3 (success) for 15 minutes. Without the NVLink fabric, B300 GPUs lose peer-to-peer.
+- XIDs: 137 (NVLink privilege error, an illegal peer access) is the application's. 144-150 (NVLink5 errors, which replace 74 on Blackwell), 154 and 155 stay hardware or driver, like every other code.
+- MIG with the single strategy keeps the resource `nvidia.com/gpu`; `GpuResourceNotCounted` now also fires on DCGM series with a `GPU_I_ID` label.
+- 8 GPUs per node and multi-GPU pods: allocation joins on GPU UUID, one share per GPU, and a GPU missing from DCGM shows in `pod:gpu_uncounted:count` and `GpuNodeWithoutMetrics`.
+- Thresholds are shares of each GPU's own limits (memory, power, temperature), not L4 numbers. The "Idle allocated" stat on the GPU fleet dashboard turns orange at 0.5 GPUs for the whole fleet.
+
+Only the hardware can confirm: the exact `modelName` strings; which profiling fields each card reports (and whether GR_ENGINE on B300 counts all of both dies); whether the slowdown field or the margin is reported, and whether the margin counts to the same threshold as the slowdown field (the two may differ by a few degrees); the Fabric Manager status values on B300; the XID series labels in dcgm-exporter 4.9; and per-instance labels in MIG mode.
+
+### Day-one checklist (about 10 minutes, read-only)
+
+Run on the target after installing the package and the overlay. All queries go to Prometheus A:
+
+```bash
+q() { oc -n ai-infra-monitoring exec prometheus-raw-0 -- promtool query instant http://localhost:9090 "$1"; }
+```
+
+1. The exporter runs with the overlay: `oc -n nvidia-gpu-operator get pods -l app=nvidia-dcgm-exporter` (Running, no restarts), then `oc -n nvidia-gpu-operator logs -l app=nvidia-dcgm-exporter --tail=300 | grep -i -E "profil|dcp|not supported|error"`.
+2. Models and GPU counts: `q 'count by (modelName) (DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter"})'`. The total must equal `q 'sum(kube_node_status_capacity{resource="nvidia_com_gpu"})'`. Write the real `modelName` strings into the table above.
+3. Every field per model. Each count must equal that model's GPU count from step 2:
+   ```bash
+   q 'count by (modelName, __name__) ({job="dcgm-exporter", __name__=~"DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO|DCGM_FI_PROF_SM_UTIL_RATIO|DCGM_FI_DEV_FB_USED_BYTES|DCGM_FI_DEV_FB_CAPACITY_BYTES|DCGM_FI_DEV_BOARD_POWER_WATTS|DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS|DCGM_FI_DEV_GPU_TEMP_CELSIUS|DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS|DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS|DCGM_FI_DEV_CLOCKS_EVENT_REASONS|DCGM_FI_DEV_FABRIC_MANAGER_STATUS"})'
+   ```
+   GR_ENGINE missing: busy for that model is `degraded="true"` (approximate). Slowdown and margin: at least one per GPU. Fabric Manager status: B300 only. `DCGM_FI_DEV_XID_ERROR` has no series until a first XID.
+4. Derived series cover every GPU: `q 'count by (modelName, degraded) (gpu:busy:ratio)'` and `q 'count by (modelName) (gpu:temperature_to_slowdown:ratio)'`. A model missing from the second query has neither slowdown nor margin, and `GpuTemperature` is blind for it.
+5. Limits look right: `q 'max by (modelName) (DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS)'` (B300 about 1100, RTX PRO 450 or 600, L40 and RTX 6000 Ada 300) and `q 'max by (modelName) (DCGM_FI_DEV_FB_CAPACITY_BYTES)'`.
+6. Profiling is real: while a GPU job runs, `q 'max by (modelName) (DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO)'` is above 0 and below `q 'max by (modelName) (DCGM_FI_DEV_GPU_UTIL_RATIO)'`.
+7. B300 joins: `q 'count by (hostname, modelName) (DCGM_FI_DEV_GPU_UTIL_RATIO)'` is 8 per B300 node. With a multi-GPU pod running, `q 'pod:gpu_uncounted:count > 0'` and `q 'gpu:allocated:share < 1'` are empty, and `q 'count by (namespace, pod) (gpu:allocated:share)'` equals its GPU request.
+8. Fabric: `q 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS != 0'` is 3 on every B300 GPU. On a B300 node, `oc -n nvidia-gpu-operator logs <driver pod> | grep -i -E "fabric|nvlsm"` shows both started.
+9. MIG is off: `q 'count by (node) ({job="dcgm-exporter", GPU_I_ID!=""})'` is empty.
+10. Pods are attached: `q 'count(DCGM_FI_DEV_GPU_UTIL_RATIO{pod!=""})'` equals `q 'sum(pod:gpu_requested:count)'`.
+
+Sources: DCGM field identifiers and feature overview (docs.nvidia.com/datacenter/dcgm/latest), `dcgm_structs.h` in github.com/NVIDIA/DCGM (Fabric Manager status values), NVIDIA XID catalog (docs.nvidia.com/deploy/xid-errors), GPU Operator platform support and 26.7 release notes, Fabric Manager user guide, NVIDIA product pages, Oracle OCI B300 quick start (nvidia-smi output), NVIDIA cluster-readiness-engine ADR 094 (B300 node label), DigitalOcean monitoring limits (RTX 6000 Ada profiling).
 
 ## GPU Operator: driver upgrades on KServe clusters
 
@@ -195,7 +258,46 @@ B loads the new blocks by itself (overlapping blocks are merged at the next comp
 
 ## Grafana
 
-Open the route (`oc -n ai-infra-monitoring get route grafana`) and sign in with your OpenShift login. Access goes through an OAuth proxy; a user may enter if they can `get` the `grafana` service in `ai-infra-monitoring` (for example, with the `view` role in that namespace). Dashboards are in the folder "GPU usage": GPU fleet, GPU clients, Serving and platform.
+Open the route (`oc -n ai-infra-monitoring get route grafana`) and sign in with your OpenShift login. Access goes through an OAuth proxy; a user may enter if they can `get` the `grafana` service in `ai-infra-monitoring` (for example, with the `view` role in that namespace).
+
+For scripts, the same rule applies to a bearer token (`--openshift-delegate-urls`): `curl -H "Authorization: Bearer $(oc whoami -t)" https://<route>/api/search`. A user or service account without that access gets 403; a request with no token is sent to the OpenShift login. The proxy needs `tokenreviews` and `subjectaccessreviews` for this; `manifests/base/rbac.yaml` grants both to the `grafana` service account. Dashboards are in the folder "GPU usage": GPU fleet, GPU clients, Serving and platform.
+
+## Alertmanager
+
+Prometheus A and B send alerts to the same Alertmanager. Set the address in both `manifests/base/config/prometheus-raw.yml` and `prometheus-agg.yml`: the `alerting` blocks must be identical (`make check` compares them), then apply as usual. For an Alertmanager in this namespace:
+
+```yaml
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+```
+
+For one elsewhere, use `host:port` and add `scheme`, `path_prefix`, `tls_config` or `authorization` to the same block. Check both instances: `oc -n ai-infra-monitoring exec prometheus-raw-0 -- wget -qO- localhost:9090/api/v1/alertmanagers` (and `prometheus-agg-0`) must list the URL under `activeAlertmanagers`.
+
+To try the delivery without a real Alertmanager, `examples/alertmanager/alertmanager.yaml` is a test Alertmanager (upstream image pinned by digest, the inhibit rules below, receivers that deliver nowhere): `oc -n ai-infra-monitoring apply -f examples/alertmanager/alertmanager.yaml`, then read `/api/v2/alerts` on port 9093. It is not part of `manifests/base`.
+
+### Option: the OpenShift built-in Alertmanager
+
+`alertmanager-main` in `openshift-monitoring` can be the target, but it is not open to the namespace. It answers only on HTTPS (`alertmanager-main.openshift-monitoring.svc:9094`, a kube-rbac-proxy; plain HTTP gets 400, no token gets 401) and authorizes the caller's bearer token against `alertmanagers/api` named `main` in `openshift-monitoring`. The `prometheus` service account here has no such right. Needed:
+
+1. A cluster-admin binds the role `monitoring-alertmanager-edit` to it, in `openshift-monitoring` (this adds a RoleBinding to a namespace that is not yours): `oc -n openshift-monitoring create rolebinding ai-infra-alertmanager --role=monitoring-alertmanager-edit --serviceaccount=ai-infra-monitoring:prometheus`
+2. The same block in both Prometheus configs (the service account token and the service CA are already mounted in the pod):
+
+```yaml
+alerting:
+  alertmanagers:
+    - scheme: https
+      authorization:
+        credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tls_config:
+        ca_file: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+        server_name: alertmanager-main.openshift-monitoring.svc
+      static_configs:
+        - targets: [alertmanager-main.openshift-monitoring.svc:9094]
+```
+
+Not tried: step 1 changes `openshift-monitoring`. Our alerts would also share that Alertmanager's routes, and cluster-monitoring users would see them; its configuration is managed by the cluster, so the inhibit rules below cannot be added there without editing the `alertmanager-main` secret.
 
 ## Alertmanager inhibit rules
 
