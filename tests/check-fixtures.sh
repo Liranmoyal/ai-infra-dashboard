@@ -8,7 +8,8 @@ fail=0
 check() { if "$@"; then echo "ok: $*"; else echo "FAIL: $*"; fail=1; fi; }
 
 check test -s "$f"
-for m in DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO DCGM_FI_PROF_SM_UTIL_RATIO DCGM_FI_DEV_GPU_UTIL_RATIO; do
+for m in DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO DCGM_FI_PROF_SM_UTIL_RATIO DCGM_FI_DEV_GPU_UTIL_RATIO \
+  DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS; do
   check grep -q "^$m{" "$f"
 done
 for l in UUID modelName pci_bus_id hostname; do

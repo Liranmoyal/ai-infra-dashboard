@@ -1,4 +1,4 @@
-# Shipped default-counters.csv of dcgm-exporter 4.7.0-4.9.0 (GPU Operator 26.7.3) with DCGM_FI_PROF_SM_UTIL_RATIO enabled.
+# Shipped default-counters.csv of dcgm-exporter 4.7.0-4.9.0 (GPU Operator 26.7.3) with DCGM_FI_PROF_SM_UTIL_RATIO, DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS and DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS enabled.
 # Format
 # If line starts with a '#' it is considered a comment
 # DCGM FIELD, Prometheus metric type, help message
@@ -19,13 +19,13 @@ DCGM_FI_DEV_GPU_TEMP_CELSIUS, gauge, GPU temperature (in C).
 # DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS,    gauge, Distance to the nearest GPU slowdown temperature threshold (in C).
 # DCGM_FI_DEV_GPU_MAX_OP_TEMP_CELSIUS,    gauge, Maximum operating GPU temperature (in C).
 # DCGM_FI_DEV_MEMORY_MAX_OP_TEMP_CELSIUS, gauge, Maximum operating memory temperature (in C).
-# DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS,  gauge, GPU temperature at which clocks slow down (in C).
+DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS,  gauge, GPU temperature at which clocks slow down (in C).
 # DCGM_FI_DEV_GPU_TEMP_SHUTDOWN_CELSIUS,  gauge, GPU temperature at which the GPU shuts down (in C).
 
 # Power
 DCGM_FI_DEV_BOARD_POWER_WATTS, gauge, Power draw (in W).
 # DCGM_FI_DEV_BOARD_POWER_LIMIT_REQUESTED_WATTS, gauge, Configured board power limit (in W).
-# DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS,  gauge, Effective board power limit enforced by the driver after all limiters (in W).
+DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS,  gauge, Effective board power limit enforced by the driver after all limiters (in W).
 # DCGM_FI_DEV_GPU_PSTATE,                        gauge, Performance state from 0 (highest) to 15.
 DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL, counter, GPU energy consumed since the driver was reloaded in joules.
 # DCGM_FI_DEV_FAN_SPEED_RATIO,                       gauge, Fan speed as a ratio of its maximum speed.

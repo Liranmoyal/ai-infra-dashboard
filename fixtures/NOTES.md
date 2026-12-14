@@ -1,7 +1,7 @@
 # DCGM fixture notes (sandbox capture 2026-12-14)
 
 `fixtures/dcgm.prom` is one scrape of the sandbox DCGM exporter, taken by `tools/capture-dcgm.sh`
-while the GPU ran at about 95% busy.
+while the GPU was busy (GPU_UTIL 0.97, GR_ENGINE 0.72, SM 0.67).
 
 ## Exporter
 
@@ -26,9 +26,9 @@ The 3.x names are gone. The image still ships `1.x-compatibility-metrics.csv`, w
 | `DCGM_FI_DEV_FB_FREE` | `DCGM_FI_DEV_FB_FREE_BYTES` | present (default) | was MiB, now bytes |
 | (none) | `DCGM_FI_DEV_FB_CAPACITY_BYTES`, `DCGM_FI_DEV_FB_RESERVED_BYTES` | present (default) | bytes |
 | `DCGM_FI_DEV_POWER_USAGE` | `DCGM_FI_DEV_BOARD_POWER_WATTS` | present (default) | W, same |
-| `DCGM_FI_DEV_POWER_MGMT_LIMIT` | `DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS` (also `..._LIMIT_REQUESTED_WATTS`) | absent: commented out in the defaults, not in the overlay | W |
+| `DCGM_FI_DEV_POWER_MGMT_LIMIT` | `DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS` | present only with the overlay (commented out in the defaults); 72 on the L4. `..._LIMIT_REQUESTED_WATTS` stays off | W |
 | `DCGM_FI_DEV_GPU_TEMP` | `DCGM_FI_DEV_GPU_TEMP_CELSIUS` | present (default) | C, same |
-| `DCGM_FI_DEV_SLOWDOWN_TEMP` | `DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS` | absent: commented out in the defaults, not in the overlay | C |
+| `DCGM_FI_DEV_SLOWDOWN_TEMP` | `DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS` | present only with the overlay (commented out in the defaults); 95 on the L4 | C |
 | `DCGM_FI_DEV_XID_ERRORS` | `DCGM_FI_DEV_XID_ERROR` (singular) | enabled in the defaults but no series in the scrape: no XID since driver load, and the exporter skips blank values | value of the last XID |
 | (none) | `DCGM_EXP_XID_ERRORS_COUNT` (gauge, window), `DCGM_EXP_XID_ERRORS_TOTAL` (counter) | absent: commented out in the defaults | count |
 
@@ -46,9 +46,11 @@ the L4 reports nothing for them.
 - Full label set of a GPU series with a pod attached, in exporter order:
 
 ```
-DCGM_FI_PROF_SM_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0.904442
+DCGM_FI_PROF_SM_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0.669882
 ```
 
+- Every series, including the two limits, carries the same label set, so the limits also get `namespace`/`pod`
+  while a pod holds the GPU. Join limits to usage on `UUID` (or `hostname`+`gpu`), not on `pod`.
 - The driver version label is `DCGM_FI_SYSTEM_DRIVER_VERSION` (the 3.x name was `DCGM_FI_DRIVER_VERSION`).
 - These are labels on the exporter page. After the ServiceMonitor scrape, Prometheus also adds target
   labels (`instance`, `job`, `endpoint`, `service`), and the exporter's `namespace`/`pod` become
