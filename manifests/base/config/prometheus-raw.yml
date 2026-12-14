@@ -27,13 +27,13 @@ scrape_configs:
     static_configs:
       - targets: [localhost:9090]
 
-  # Prometheus B's own disk use, for the PrometheusStorage alert (B evaluates no rules).
+  # Prometheus B's own disk use and rule health, for the PrometheusStorage and PrometheusRuleFailures alerts.
   - job_name: prometheus-agg
     static_configs:
       - targets: [prometheus-agg:9090]
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: prometheus_tsdb_(storage_blocks_bytes|wal_storage_size_bytes|head_chunks_storage_size_bytes)
+        regex: prometheus_tsdb_(storage_blocks_bytes|wal_storage_size_bytes|head_chunks_storage_size_bytes)|prometheus_rule_evaluation_failures_total|prometheus_rule_group_iterations_missed_total
         action: keep
 
   - job_name: kube-state-metrics
@@ -84,6 +84,12 @@ scrape_configs:
         target_label: pod
       - source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
+    # Any project user can run a pod that matches this job, so keep only serving names: a pod must not be
+    # able to publish kube_*, DCGM_* or kueue_* series and change attribution (the rules also match on job).
+    metric_relabel_configs: &model_pod_metric_relabel
+      - source_labels: [__name__]
+        regex: vllm:.*|llm_d_.*
+        action: keep
 
   # llm-d pods (KServe LLMInferenceService). PARAM model-pod label selector. Unverified: no llm-d deployment on the sandbox.
   - job_name: llm-d
@@ -93,6 +99,7 @@ scrape_configs:
           - role: pod
             label: app.kubernetes.io/part-of=llminferenceservice
     relabel_configs: *model_pod_relabel
+    metric_relabel_configs: *model_pod_metric_relabel
 
   # Kueue quota metrics (optional). No Kueue installed = no endpoints found = no target, no up series,
   # so nothing fires. HTTPS with our service account token (ClusterRole: nonResourceURLs /metrics).

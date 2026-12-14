@@ -109,12 +109,12 @@ groups:
       # code repeating cannot be told apart (no counter exists).
       - record: gpu:xid_new:code
         expr: |2
-            DCGM_FI_DEV_XID_ERROR > 0
+            DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"} > 0
           unless
             (
-                DCGM_FI_DEV_XID_ERROR offset 10m == DCGM_FI_DEV_XID_ERROR
+                DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"} offset 10m == DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"}
               and
-                changes(DCGM_FI_DEV_XID_ERROR[10m]) == 0
+                changes(DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"}[10m]) == 0
             )
 
       # Alert: a GPU reported an XID caused by the application (13, 31, 43, 45).

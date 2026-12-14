@@ -10,17 +10,17 @@ tests:
   - name: test_driver_upgrade_maintenance_and_stuck
     interval: 1m
     input_series:
-      - series: 'kube_node_labels{node="n-done", label_nvidia_com_gpu_driver_upgrade_state="upgrade-done"}'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-done", label_nvidia_com_gpu_driver_upgrade_state="upgrade-done"}'
         values: '1x70'
-      - series: 'kube_node_labels{node="n-drain", label_nvidia_com_gpu_driver_upgrade_state="drain-required"}'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-drain", label_nvidia_com_gpu_driver_upgrade_state="drain-required"}'
         values: '1x70'
-      - series: 'kube_node_labels{node="n-failed", label_nvidia_com_gpu_driver_upgrade_state="upgrade-failed"}'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-failed", label_nvidia_com_gpu_driver_upgrade_state="upgrade-failed"}'
         values: '1x70'
-      - series: 'kube_node_labels{node="n-plain"}'
+      - series: 'kube_node_labels{job="kube-state-metrics", node="n-plain"}'
         values: '1x70'
-      - series: 'kube_node_spec_unschedulable{node="n-plain"}'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-plain"}'
         values: '1x70'
-      - series: 'kube_node_spec_unschedulable{node="n-done"}'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-done"}'
         values: '0x70'
     promql_expr_test:
       - expr: node:gpu_maintenance:info
@@ -101,23 +101,23 @@ tests:
         values: '0x30'
       - series: 'up{job="vllm", namespace="ns", pod="p-notready", node="n1"}'
         values: '0x30'
-      - series: 'kube_pod_status_ready{namespace="ns", pod="p-old", condition="true"}'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-old", condition="true"}'
         values: '1x30'
-      - series: 'kube_pod_status_ready{namespace="ns", pod="p-young", condition="true"}'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-young", condition="true"}'
         values: '1x30'
-      - series: 'kube_pod_status_ready{namespace="ns", pod="p-maint", condition="true"}'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-maint", condition="true"}'
         values: '1x30'
-      - series: 'kube_pod_status_ready{namespace="ns", pod="p-notready", condition="true"}'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-notready", condition="true"}'
         values: '0x30'
-      - series: 'kube_pod_start_time{namespace="ns", pod="p-old"}'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-old"}'
         values: '-3600x30'
-      - series: 'kube_pod_start_time{namespace="ns", pod="p-young"}'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-young"}'
         values: '60x30'
-      - series: 'kube_pod_start_time{namespace="ns", pod="p-maint"}'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-maint"}'
         values: '-3600x30'
-      - series: 'kube_pod_start_time{namespace="ns", pod="p-notready"}'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-notready"}'
         values: '-3600x30'
-      - series: 'kube_node_spec_unschedulable{node="n2"}'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n2"}'
         values: '1x30'
     promql_expr_test:
       - expr: count by (pod) (ALERTS{alertstate="firing", alertname="VllmMetricsMissing"})
@@ -136,7 +136,7 @@ tests:
   - name: test_kueue_metrics_missing
     interval: 1m
     input_series:
-      - series: 'ocpai_localqueue_info{namespace="ns", local_queue="default", cluster_queue="cq"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns", local_queue="default", cluster_queue="cq"}'
         values: '1x40'
       - series: 'up{job="kueue", instance="k1"}'
         values: '1x10 0x30'
@@ -165,20 +165,20 @@ tests:
   - name: test_kueue_reserved_not_allocated_names_the_holder
     interval: 1m
     input_series:
-      - series: 'kube_pod_labels{namespace="aid-demo", pod="gpu-train-a-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
         values: '1x30'
-      - series: 'kube_pod_status_phase{namespace="aid-demo", pod="gpu-train-a-1", phase="Pending"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", phase="Pending"}'
         values: '1x30'
-      - series: 'kube_pod_container_resource_requests{namespace="aid-demo", pod="gpu-train-a-1", container="c", resource="nvidia_com_gpu", unit="integer"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="gpu-train-a-1", container="c", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x30'
       # cpu-batch: admitted, Pending, but asks for no GPU: quiet.
-      - series: 'kube_pod_labels{namespace="aid-demo", pod="cpu-batch-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="cpu-batch-1", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
         values: '1x30'
-      - series: 'kube_pod_status_phase{namespace="aid-demo", pod="cpu-batch-1", phase="Pending"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="aid-demo", pod="cpu-batch-1", phase="Pending"}'
         values: '1x30'
       - series: 'cluster_queue:client:info{cluster_queue="demo-team", client="demo-team"}'
         values: '1x30'
-      - series: 'kube_pod_labels{namespace="aid-demo", pod="qwen-predictor-1"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="qwen-predictor-1"}'
         values: '1x30'
       - series: 'gpu:assignment_info{UUID="GPU-1", gpu="0", hostname="node-a", namespace="aid-demo", pod="qwen-predictor-1", client="demo-team", workload_type="inference", model="qwen"}'
         values: '1x30'

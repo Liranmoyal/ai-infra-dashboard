@@ -9,9 +9,9 @@ tests:
   - name: test_label_wins_over_requester
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
         values: '1x10'
-      - series: 'kube_namespace_annotations{namespace="ns-a", annotation_openshift_io_requester="alice"}'
+      - series: 'kube_namespace_annotations{job="kube-state-metrics", namespace="ns-a", annotation_openshift_io_requester="alice"}'
         values: '1x10'
     promql_expr_test:
       - expr: namespace:client:info
@@ -23,9 +23,9 @@ tests:
   - name: test_requester_email_attributes
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-b"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-b"}'
         values: '1x10'
-      - series: 'kube_namespace_annotations{namespace="ns-b", annotation_openshift_io_requester="a@b.com"}'
+      - series: 'kube_namespace_annotations{job="kube-state-metrics", namespace="ns-b", annotation_openshift_io_requester="a@b.com"}'
         values: '1x10'
     promql_expr_test:
       - expr: namespace:client:info
@@ -37,9 +37,9 @@ tests:
   - name: test_unlabelled_namespace_is_unattributed
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-c"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-c"}'
         values: '1x10'
-      - series: 'kube_namespace_annotations{namespace="ns-c"}'
+      - series: 'kube_namespace_annotations{job="kube-state-metrics", namespace="ns-c"}'
         values: '1x10'
     promql_expr_test:
       - expr: namespace:client:info
@@ -51,34 +51,34 @@ tests:
   - name: test_missing_profiling_falls_back_degraded
     interval: 1m
     input_series:
-      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
         values: '0.4x10'
     promql_expr_test:
       - expr: gpu:busy:ratio
         eval_time: 5m
         exp_samples:
-          - labels: 'gpu:busy:ratio{gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244", degraded="true"}'
+          - labels: 'gpu:busy:ratio{job="dcgm-exporter", gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244", degraded="true"}'
             value: 0.4
 
   - name: test_profiling_present_not_degraded
     interval: 1m
     input_series:
-      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
         values: '0.9x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
         values: '0.7x10'
-      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
         values: '0.5x10'
     promql_expr_test:
       - expr: gpu:busy:ratio
         eval_time: 5m
         exp_samples:
-          - labels: 'gpu:busy:ratio{gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244", degraded="false"}'
+          - labels: 'gpu:busy:ratio{job="dcgm-exporter", gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244", degraded="false"}'
             value: 0.7
       - expr: gpu:efficiency:ratio
         eval_time: 5m
         exp_samples:
-          - labels: 'gpu:efficiency:ratio{gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
+          - labels: 'gpu:efficiency:ratio{job="dcgm-exporter", gpu="0", UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7", pci_bus_id="00000000:36:00.0", device="nvidia0", modelName="NVIDIA L4", hostname="ip-10-0-3-164.eu-central-1.compute.internal", DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07", container="kserve-container", namespace="my-first-model", pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"}'
             value: 0.5
 
   # Allocation counts running pods that request GPUs, split by workload type;
@@ -86,43 +86,43 @@ tests:
   - name: test_allocated_counts_running_gpu_pods_by_workload
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
         values: '1x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="inf"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="inf"}'
         values: '0.8x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-2", gpu="1", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="nb"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-2", gpu="1", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="nb"}'
         values: '0.1x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-3", gpu="2", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="job"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-3", gpu="2", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="job"}'
         values: '0.5x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-4", gpu="3", modelName="NVIDIA L4", hostname="node-a"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-4", gpu="3", modelName="NVIDIA L4", hostname="node-a"}'
         values: '0x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-5", gpu="4", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="pending"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-5", gpu="4", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="pending"}'
         values: '0x10'
-      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="inf", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="inf", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x10'
-      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="nb", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="nb", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x10'
-      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="job", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="job", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x10'
-      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="pending", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="pending", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{namespace="ns-a", pod="inf", phase="Running"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="inf", phase="Running"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{namespace="ns-a", pod="nb", phase="Running"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="nb", phase="Running"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{namespace="ns-a", pod="job", phase="Running"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="job", phase="Running"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{namespace="ns-a", pod="pending", phase="Running"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="pending", phase="Running"}'
         values: '0x10'
-      - series: 'kube_pod_status_phase{namespace="ns-a", pod="pending", phase="Pending"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="pending", phase="Pending"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="inf", label_serving_kserve_io_inferenceservice="llama"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="inf", label_serving_kserve_io_inferenceservice="llama"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="nb", label_notebook_name="my-notebook"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="nb", label_notebook_name="my-notebook"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="job"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="job"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="pending"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="pending"}'
         values: '1x10'
     promql_expr_test:
       - expr: client:gpu_allocated:count
@@ -149,23 +149,23 @@ tests:
   - name: test_two_pods_one_uuid_allocated_not_doubled
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
         values: '1x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
         values: '0.6x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p2"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p2"}'
         values: '0.6x10'
-      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x10'
-      - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p2", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p2", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p1", phase="Running"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{namespace="ns-a", pod="p2", phase="Running"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p2", phase="Running"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p1"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="p2"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p2"}'
         values: '1x10'
     promql_expr_test:
       - expr: client:gpu_allocated:count
@@ -185,13 +185,13 @@ tests:
   - name: test_namespace_missing_from_ksm_is_unattributed
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
         values: '1x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-z", pod="p1"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-z", pod="p1"}'
         values: '0.4x10'
-      - series: 'kube_pod_container_resource_requests{namespace="ns-z", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-z", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{namespace="ns-z", pod="p1", phase="Running"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-z", pod="p1", phase="Running"}'
         values: '1x10'
     promql_expr_test:
       - expr: client:gpu_allocated:count
@@ -204,3 +204,51 @@ tests:
         exp_samples:
           - labels: 'client:gpu_busy:sum{client="unattributed", workload_type="other"}'
             value: 0.4
+
+  # A project pod scraped by the vllm job publishes fake kube-state-metrics
+  # and DCGM series (the scrape keeps only vllm:/llm_d_ names; this is the
+  # second line of defence): attribution and counts must not change.
+  - name: test_fake_series_from_vllm_job_change_nothing
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x10'
+      - series: 'kube_namespace_labels{job="vllm", namespace="ns-a", label_client="evil"}'
+        values: '1x10'
+      - series: 'kube_namespace_labels{job="vllm", namespace="ns-evil", label_client="team-x"}'
+        values: '1x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.4x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="vllm", UUID="GPU-FAKE", gpu="1", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{job="vllm", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '7x10'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p1"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="vllm", namespace="ns-a", pod="p1", label_notebook_name="fake"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: namespace:client:info
+        eval_time: 5m
+        exp_samples:
+          - labels: 'namespace:client:info{namespace="ns-a", client="team-x", attribution_source="label"}'
+            value: 1
+      - expr: client:gpu_allocated:count
+        eval_time: 5m
+        exp_samples:
+          - labels: 'client:gpu_allocated:count{client="team-x", workload_type="other"}'
+            value: 1
+      - expr: client:gpu_busy:sum
+        eval_time: 5m
+        exp_samples:
+          - labels: 'client:gpu_busy:sum{client="team-x", workload_type="other"}'
+            value: 0.4
+      - expr: pod:gpu_requested:count
+        eval_time: 5m
+        exp_samples:
+          - labels: 'pod:gpu_requested:count{namespace="ns-a", pod="p1", node="node-a"}'
+            value: 1

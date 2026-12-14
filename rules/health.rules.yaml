@@ -18,10 +18,10 @@ groups:
       - record: node:gpu_maintenance:info
         expr: |2
               group by (node) (
-                kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!="",label_nvidia_com_gpu_driver_upgrade_state!="upgrade-done"}
+                kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!="",label_nvidia_com_gpu_driver_upgrade_state!="upgrade-done"}
               )
             or
-              group by (node) (kube_node_spec_unschedulable == 1)
+              group by (node) (kube_node_spec_unschedulable{job="kube-state-metrics"} == 1)
 
       # Which GPUs are held by pods that Kueue does not manage, and by whom?
       # Holder labels are renamed so they can sit next to the blocked pod's labels.
@@ -32,7 +32,7 @@ groups:
               label_replace(
                   group by (UUID, gpu, hostname, namespace, pod, client) (gpu:assignment_info)
                 unless on (namespace, pod)
-                  kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                  kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
                 "holder_namespace", "$1", "namespace", "(.+)"
               ),
               "holder_pod", "$1", "pod", "(.+)"
@@ -45,7 +45,7 @@ groups:
         expr: |
           group by (node, upgrade_state) (
             label_replace(
-              kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state="upgrade-failed"},
+              kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state="upgrade-failed"},
               "upgrade_state", "$1", "label_nvidia_com_gpu_driver_upgrade_state", "(.+)"
             )
           )
@@ -64,7 +64,7 @@ groups:
         expr: |
           group by (node, upgrade_state) (
             label_replace(
-              kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed"},
+              kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed"},
               "upgrade_state", "$1", "label_nvidia_com_gpu_driver_upgrade_state", "(.+)"
             )
           )
@@ -118,9 +118,9 @@ groups:
         expr: |2
               up{job="vllm"} == 0
             and on (namespace, pod)
-              kube_pod_status_ready{condition="true"} == 1
+              kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
             and on (namespace, pod)
-              time() - kube_pod_start_time > 900
+              time() - kube_pod_start_time{job="kube-state-metrics"} > 900
           unless on (node)
             node:gpu_maintenance:info
         for: 10m
@@ -135,7 +135,7 @@ groups:
       # Alert: Kueue is in use (LocalQueues exist) but its metrics do not arrive.
       - alert: KueueMetricsMissing
         expr: |2
-            group(ocpai_localqueue_info)
+            group(ocpai_localqueue_info{job="kube-state-metrics"})
           unless on ()
             max(up{job="kueue"}) == 1
         for: 15m
@@ -153,14 +153,14 @@ groups:
               (
                   group by (namespace, pod, cluster_queue) (
                     label_replace(
-                      kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                      kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
                       "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
                     )
                   )
                 and on (namespace, pod)
-                  kube_pod_status_phase{phase="Pending"} == 1
+                  kube_pod_status_phase{job="kube-state-metrics", phase="Pending"} == 1
                 and on (namespace, pod)
-                  kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0
+                  kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
               )
             * on (cluster_queue) group_left (client)
               cluster_queue:client:info

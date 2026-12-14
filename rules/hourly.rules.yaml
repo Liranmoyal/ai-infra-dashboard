@@ -43,9 +43,9 @@ groups:
         expr: |2
               vector(1)
             and on ()
-              count(kueue_cluster_queue_nominal_quota)
+              count(kueue_cluster_queue_nominal_quota{job="kueue"})
           and on ()
-            count(ocpai_localqueue_info)
+            count(ocpai_localqueue_info{job="kube-state-metrics"})
 
       # Efficiency summed over each client's allocated GPUs, this minute (numerator of the hourly average).
       # Efficiency averaged over allocated GPU time that has SM_UTIL_RATIO data

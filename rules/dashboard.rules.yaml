@@ -19,7 +19,7 @@ groups:
       # How much GPU memory (framebuffer) is in use on each GPU, in bytes?
       - record: gpu:fb_used:bytes
         expr: |
-          DCGM_FI_DEV_FB_USED_BYTES
+          DCGM_FI_DEV_FB_USED_BYTES{job="dcgm-exporter"}
 
       # For each GPU: which user, namespace, pod and model use it right now?
       # Who holds each GPU, value 1. Client and workload_type come from
@@ -46,14 +46,14 @@ groups:
                     (
                           group by (namespace, pod, model) (
                             label_replace(
-                              kube_pod_labels{label_serving_kserve_io_inferenceservice!=""},
+                              kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""},
                               "model", "$1", "label_serving_kserve_io_inferenceservice", "(.+)"
                             )
                           )
                         or on (namespace, pod)
                           group by (namespace, pod, model) (
                             label_replace(
-                              kube_pod_labels{label_notebook_name!=""},
+                              kube_pod_labels{job="kube-state-metrics", label_notebook_name!=""},
                               "model", "$1", "label_notebook_name", "(.+)"
                             )
                           )
@@ -75,7 +75,7 @@ groups:
                 (
                     group by (namespace, pod, model_source) (
                       label_replace(
-                        kube_pod_annotations{annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
+                        kube_pod_annotations{job="kube-state-metrics", annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
                         "model_source", "$1", "annotation_serving_kserve_io_storage_initializer_sourceuri", "(.+)"
                       )
                     )
@@ -90,9 +90,9 @@ groups:
       # 1 = ready, 0 = not ready; completed (Succeeded) pods are left out.
       - record: pod:status_ready:bool
         expr: |2
-            kube_pod_status_ready{condition="true"}
+            kube_pod_status_ready{job="kube-state-metrics", condition="true"}
           unless on (namespace, pod)
-            (kube_pod_status_phase{phase="Succeeded"} == 1)
+            (kube_pod_status_phase{job="kube-state-metrics", phase="Succeeded"} == 1)
 
       # How many vLLM tokens per second does each client use right now, per model?
       # vLLM tokens per second per client, namespace and model (type = prompt |
@@ -118,7 +118,7 @@ groups:
       - record: client:kueue_gpu_reserved:sum
         expr: |
           sum by (client, flavor) (
-              max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{resource="nvidia.com/gpu"})
+              max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
             * on (cluster_queue) group_left (client)
               cluster_queue:client:info
           )
@@ -127,7 +127,7 @@ groups:
       - record: client:kueue_gpu_admitted:sum
         expr: |
           sum by (client, flavor) (
-              max by (cluster_queue, flavor) (kueue_cluster_queue_resource_usage{resource="nvidia.com/gpu"})
+              max by (cluster_queue, flavor) (kueue_cluster_queue_resource_usage{job="kueue", resource="nvidia.com/gpu"})
             * on (cluster_queue) group_left (client)
               cluster_queue:client:info
           )
@@ -136,7 +136,7 @@ groups:
       - record: client:kueue_pending_workloads:sum
         expr: |
           sum by (client, status) (
-              max by (cluster_queue, status) (kueue_pending_workloads)
+              max by (cluster_queue, status) (kueue_pending_workloads{job="kueue"})
             * on (cluster_queue) group_left (client)
               cluster_queue:client:info
           )
@@ -163,7 +163,7 @@ groups:
                       (
                           group by (namespace, pod, cluster_queue) (
                             label_replace(
-                              kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                              kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
                               "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
                             )
                           )

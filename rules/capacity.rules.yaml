@@ -87,9 +87,9 @@ groups:
       - record: cluster_queue:kueue_gpu_reserved:ratio
         expr: |2
               (
-                  max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{resource="nvidia.com/gpu"})
+                  max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
                 /
-                  (max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"}) > 0)
+                  (max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu"}) > 0)
               )
             * on (cluster_queue) group_left (client)
               cluster_queue:client:info
@@ -99,7 +99,7 @@ groups:
         expr: |2
               gpu:fb_used:bytes
             / on (UUID) group_left ()
-              max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES > 0)
+              max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES{job="dcgm-exporter"} > 0)
 
       # How full is each vLLM pod's KV cache (0 to 1), and whose pod is it?
       - record: pod:vllm_kv_cache_usage:ratio
@@ -125,9 +125,9 @@ groups:
       # How hot is each GPU, as a share of the temperature where it starts to slow down?
       - record: gpu:temperature_to_slowdown:ratio
         expr: |2
-              DCGM_FI_DEV_GPU_TEMP_CELSIUS
+              DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
             / on (UUID) group_left ()
-              max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS > 0)
+              max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter"} > 0)
 
       # Which clock slowdown faults does each GPU report right now?
       # DCGM_FI_DEV_CLOCKS_EVENT_REASONS is a bit mask (NVML clocks event
@@ -136,13 +136,13 @@ groups:
       # (a GPU under load runs at its power limit) and are not recorded.
       - record: gpu:clocks_event_fault:info
         expr: |2
-              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 8) % 2 == 1, "reason", "hw_slowdown", "", "")
+              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 8) % 2 == 1, "reason", "hw_slowdown", "", "")
             or
-              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 32) % 2 == 1, "reason", "sw_thermal_slowdown", "", "")
+              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 32) % 2 == 1, "reason", "sw_thermal_slowdown", "", "")
             or
-              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 64) % 2 == 1, "reason", "hw_thermal_slowdown", "", "")
+              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 64) % 2 == 1, "reason", "hw_thermal_slowdown", "", "")
             or
-              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 128) % 2 == 1, "reason", "hw_power_brake", "", "")
+              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 128) % 2 == 1, "reason", "hw_power_brake", "", "")
 
       # What share of its disk (PVC) does each Prometheus use?
       # Blocks + WAL + head chunks, against the PVC size requested.
@@ -154,7 +154,7 @@ groups:
             / on (job)
               max by (job) (
                 label_replace(
-                  kube_persistentvolumeclaim_resource_requests_storage_bytes{persistentvolumeclaim=~"data-prometheus-(raw|agg)-0"},
+                  kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", persistentvolumeclaim=~"data-prometheus-(raw|agg)-0"},
                   "job", "$1", "persistentvolumeclaim", "data-(.+)-0"
                 )
               )
@@ -207,7 +207,7 @@ groups:
         expr: |2
               cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
             and on (cluster_queue)
-              sum by (cluster_queue) (kueue_pending_workloads) > 0
+              sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
         for: 30m
         labels:
           severity: critical
@@ -225,7 +225,7 @@ groups:
               (
                   cluster_queue:kueue_gpu_reserved:ratio
                 and on (cluster_queue)
-                  sum by (cluster_queue) (kueue_pending_workloads) > 0
+                  sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
               )
         for: 1h
         labels:

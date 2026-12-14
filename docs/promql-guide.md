@@ -48,20 +48,20 @@ Recording rule. Who owns each namespace (the client), and which link of the attr
 ```promql
 group by (namespace, client, attribution_source) (
       label_replace(
-        label_replace(kube_namespace_labels{label_client!=""}, "client", "$1", "label_client", "(.+)"),
+        label_replace(kube_namespace_labels{job="kube-state-metrics", label_client!=""}, "client", "$1", "label_client", "(.+)"),
         "attribution_source", "label", "", ""
       )
     or on (namespace)
       label_replace(
         label_replace(
-          kube_namespace_annotations{annotation_openshift_io_requester!=""},
+          kube_namespace_annotations{job="kube-state-metrics", annotation_openshift_io_requester!=""},
           "client", "$1", "annotation_openshift_io_requester", "(.+)"
         ),
         "attribution_source", "requester", "", ""
       )
   or on (namespace)
     label_replace(
-      label_replace(kube_namespace_labels, "client", "unattributed", "", ""),
+      label_replace(kube_namespace_labels{job="kube-state-metrics"}, "client", "unattributed", "", ""),
       "attribution_source", "none", "", ""
     )
 )
@@ -85,16 +85,16 @@ Recording rule. Is each pod an inference server, a workbench (notebook) or somet
 ```promql
 (
       label_replace(
-        group by (namespace, pod) (kube_pod_labels{label_serving_kserve_io_inferenceservice!=""}),
+        group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}),
         "workload_type", "inference", "", ""
       )
     or on (namespace, pod)
       label_replace(
-        group by (namespace, pod) (kube_pod_labels{label_notebook_name!=""}),
+        group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_notebook_name!=""}),
         "workload_type", "workbench", "", ""
       )
   or on (namespace, pod)
-    label_replace(group by (namespace, pod) (kube_pod_labels), "workload_type", "other", "", "")
+    label_replace(group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics"}), "workload_type", "other", "", "")
 )
 ```
 
@@ -113,9 +113,9 @@ Pitfalls: Needs both pod labels in the kube-state-metrics allowlist, or everythi
 Recording rule. How many GPUs does each running pod request?
 
 ```promql
-  sum by (namespace, pod, node) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)
+  sum by (namespace, pod, node) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0)
 and on (namespace, pod)
-  (kube_pod_status_phase{phase="Running"} == 1)
+  (kube_pod_status_phase{job="kube-state-metrics", phase="Running"} == 1)
 ```
 
 How it works:
@@ -134,10 +134,10 @@ Recording rule. How busy is each GPU right now (0..1)?
 
 ```promql
 (
-    label_replace(DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, "degraded", "false", "", "")
+    label_replace(DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter"}, "degraded", "false", "", "")
   or
     label_replace(
-      DCGM_FI_DEV_GPU_UTIL_RATIO unless on (UUID) DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO,
+      DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter"} unless on (UUID) DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter"},
       "degraded", "true", "", ""
     )
 )
@@ -158,7 +158,7 @@ Pitfalls: GPU_UTIL says 'some kernel ran', so degraded GPUs look busier than the
 Recording rule. How much of each GPU's compute (streaming multiprocessors) is active right now (0..1)?
 
 ```promql
-DCGM_FI_PROF_SM_UTIL_RATIO
+DCGM_FI_PROF_SM_UTIL_RATIO{job="dcgm-exporter"}
 ```
 
 How it works:
@@ -273,7 +273,7 @@ Recording rule. Which client owns each Kueue ClusterQueue?
 
 ```promql
     group by (cluster_queue, client) (
-        max by (namespace, cluster_queue) (ocpai_localqueue_info)
+        max by (namespace, cluster_queue) (ocpai_localqueue_info{job="kube-state-metrics"})
       * on (namespace) group_left (client)
         namespace:client:info
     )
@@ -281,16 +281,16 @@ Recording rule. Which client owns each Kueue ClusterQueue?
     (
       count by (cluster_queue) (
         group by (cluster_queue, client) (
-            max by (namespace, cluster_queue) (ocpai_localqueue_info)
+            max by (namespace, cluster_queue) (ocpai_localqueue_info{job="kube-state-metrics"})
           * on (namespace) group_left (client)
             namespace:client:info
         )
       ) == 1
     )
 or on (cluster_queue)
-  label_replace(group by (cluster_queue) (ocpai_localqueue_info), "client", "shared", "", "")
+  label_replace(group by (cluster_queue) (ocpai_localqueue_info{job="kube-state-metrics"}), "client", "shared", "", "")
 or on (cluster_queue)
-  label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota), "client", "unattributed", "", "")
+  label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota{job="kueue"}), "client", "unattributed", "", "")
 ```
 
 How it works:
@@ -311,7 +311,7 @@ Recording rule. How many GPUs is each client promised by Kueue (nominal quota), 
 
 ```promql
 sum by (client, flavor) (
-    max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})
+    max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu"})
   * on (cluster_queue) group_left (client)
     cluster_queue:client:info
 )
@@ -358,9 +358,9 @@ Recording rule. Did Kueue quota and the LocalQueue mapping both arrive this minu
 ```promql
     vector(1)
   and on ()
-    count(kueue_cluster_queue_nominal_quota)
+    count(kueue_cluster_queue_nominal_quota{job="kueue"})
 and on ()
-  count(ocpai_localqueue_info)
+  count(ocpai_localqueue_info{job="kube-state-metrics"})
 ```
 
 How it works:
@@ -639,7 +639,7 @@ Pitfalls: Dashboards keep only hours with 1, so an incomplete hour shows as a ga
 Recording rule. How much GPU memory (framebuffer) is in use on each GPU, in bytes?
 
 ```promql
-DCGM_FI_DEV_FB_USED_BYTES
+DCGM_FI_DEV_FB_USED_BYTES{job="dcgm-exporter"}
 ```
 
 How it works:
@@ -669,14 +669,14 @@ Recording rule. For each GPU: which user, namespace, pod and model use it right 
           (
                 group by (namespace, pod, model) (
                   label_replace(
-                    kube_pod_labels{label_serving_kserve_io_inferenceservice!=""},
+                    kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""},
                     "model", "$1", "label_serving_kserve_io_inferenceservice", "(.+)"
                   )
                 )
               or on (namespace, pod)
                 group by (namespace, pod, model) (
                   label_replace(
-                    kube_pod_labels{label_notebook_name!=""},
+                    kube_pod_labels{job="kube-state-metrics", label_notebook_name!=""},
                     "model", "$1", "label_notebook_name", "(.+)"
                   )
                 )
@@ -698,7 +698,7 @@ Recording rule. For each GPU: which user, namespace, pod and model use it right 
       (
           group by (namespace, pod, model_source) (
             label_replace(
-              kube_pod_annotations{annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
+              kube_pod_annotations{job="kube-state-metrics", annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
               "model_source", "$1", "annotation_serving_kserve_io_storage_initializer_sourceuri", "(.+)"
             )
           )
@@ -728,9 +728,9 @@ Pitfalls: A shared GPU gives one row per pod. served_model is often just the Inf
 Recording rule. Is each pod ready (1) or not (0), leaving out completed pods?
 
 ```promql
-  kube_pod_status_ready{condition="true"}
+  kube_pod_status_ready{job="kube-state-metrics", condition="true"}
 unless on (namespace, pod)
-  (kube_pod_status_phase{phase="Succeeded"} == 1)
+  (kube_pod_status_phase{job="kube-state-metrics", phase="Succeeded"} == 1)
 ```
 
 How it works:
@@ -779,7 +779,7 @@ Recording rule. How many of those GPUs has Kueue reserved for admitted or admitt
 
 ```promql
 sum by (client, flavor) (
-    max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{resource="nvidia.com/gpu"})
+    max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
   * on (cluster_queue) group_left (client)
     cluster_queue:client:info
 )
@@ -799,7 +799,7 @@ Recording rule. How many GPUs does Kueue count as used by the client's admitted 
 
 ```promql
 sum by (client, flavor) (
-    max by (cluster_queue, flavor) (kueue_cluster_queue_resource_usage{resource="nvidia.com/gpu"})
+    max by (cluster_queue, flavor) (kueue_cluster_queue_resource_usage{job="kueue", resource="nvidia.com/gpu"})
   * on (cluster_queue) group_left (client)
     cluster_queue:client:info
 )
@@ -819,7 +819,7 @@ Recording rule. How many Kueue workloads wait for quota, per client (status acti
 
 ```promql
 sum by (client, status) (
-    max by (cluster_queue, status) (kueue_pending_workloads)
+    max by (cluster_queue, status) (kueue_pending_workloads{job="kueue"})
   * on (cluster_queue) group_left (client)
     cluster_queue:client:info
 )
@@ -853,7 +853,7 @@ clamp_min(
             (
                 group by (namespace, pod, cluster_queue) (
                   label_replace(
-                    kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                    kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
                     "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
                   )
                 )
@@ -1027,9 +1027,9 @@ Recording rule. What share of its GPU quota has each ClusterQueue reserved, per 
 
 ```promql
   (
-      max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{resource="nvidia.com/gpu"})
+      max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
     /
-      (max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"}) > 0)
+      (max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu"}) > 0)
   )
 * on (cluster_queue) group_left (client)
   cluster_queue:client:info
@@ -1051,7 +1051,7 @@ Recording rule. What share of each GPU's memory (framebuffer) is in use?
 ```promql
   gpu:fb_used:bytes
 / on (UUID) group_left ()
-  max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES > 0)
+  max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES{job="dcgm-exporter"} > 0)
 ```
 
 How it works:
@@ -1112,9 +1112,9 @@ Pitfalls: The real saturation signal; KV usage alone is not.
 Recording rule. How hot is each GPU, as a share of the temperature where it starts to slow down?
 
 ```promql
-  DCGM_FI_DEV_GPU_TEMP_CELSIUS
+  DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
 / on (UUID) group_left ()
-  max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS > 0)
+  max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter"} > 0)
 ```
 
 How it works:
@@ -1130,13 +1130,13 @@ Pitfalls: A GPU that reports slowdown 0 gives no series rather than infinity.
 Recording rule. Which clock slowdown faults does each GPU report right now?
 
 ```promql
-  label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 8) % 2 == 1, "reason", "hw_slowdown", "", "")
+  label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 8) % 2 == 1, "reason", "hw_slowdown", "", "")
 or
-  label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 32) % 2 == 1, "reason", "sw_thermal_slowdown", "", "")
+  label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 32) % 2 == 1, "reason", "sw_thermal_slowdown", "", "")
 or
-  label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 64) % 2 == 1, "reason", "hw_thermal_slowdown", "", "")
+  label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 64) % 2 == 1, "reason", "hw_thermal_slowdown", "", "")
 or
-  label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 128) % 2 == 1, "reason", "hw_power_brake", "", "")
+  label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 128) % 2 == 1, "reason", "hw_power_brake", "", "")
 ```
 
 How it works:
@@ -1159,7 +1159,7 @@ Recording rule. What share of its disk (PVC) does each Prometheus use?
 / on (job)
   max by (job) (
     label_replace(
-      kube_persistentvolumeclaim_resource_requests_storage_bytes{persistentvolumeclaim=~"data-prometheus-(raw|agg)-0"},
+      kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", persistentvolumeclaim=~"data-prometheus-(raw|agg)-0"},
       "job", "$1", "persistentvolumeclaim", "data-(.+)-0"
     )
   )
@@ -1241,7 +1241,7 @@ Alert (critical). Alert: a team's Kueue GPU quota is fully reserved and its jobs
 ```promql
   cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
 and on (cluster_queue)
-  sum by (cluster_queue) (kueue_pending_workloads) > 0
+  sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
 ```
 
 Fires after the condition holds for 30m.
@@ -1264,7 +1264,7 @@ unless on (cluster_queue, flavor)
   (
       cluster_queue:kueue_gpu_reserved:ratio
     and on (cluster_queue)
-      sum by (cluster_queue) (kueue_pending_workloads) > 0
+      sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
   )
 ```
 
@@ -1565,10 +1565,10 @@ Recording rule. Which nodes are in GPU maintenance right now: a GPU Operator dri
 
 ```promql
   group by (node) (
-    kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!="",label_nvidia_com_gpu_driver_upgrade_state!="upgrade-done"}
+    kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!="",label_nvidia_com_gpu_driver_upgrade_state!="upgrade-done"}
   )
 or
-  group by (node) (kube_node_spec_unschedulable == 1)
+  group by (node) (kube_node_spec_unschedulable{job="kube-state-metrics"} == 1)
 ```
 
 How it works:
@@ -1590,7 +1590,7 @@ label_replace(
     label_replace(
         group by (UUID, gpu, hostname, namespace, pod, client) (gpu:assignment_info)
       unless on (namespace, pod)
-        kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+        kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
       "holder_namespace", "$1", "namespace", "(.+)"
     ),
     "holder_pod", "$1", "pod", "(.+)"
@@ -1615,7 +1615,7 @@ Alert (critical). Alert: a GPU driver upgrade on a node failed.
 ```promql
 group by (node, upgrade_state) (
   label_replace(
-    kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state="upgrade-failed"},
+    kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state="upgrade-failed"},
     "upgrade_state", "$1", "label_nvidia_com_gpu_driver_upgrade_state", "(.+)"
   )
 )
@@ -1638,7 +1638,7 @@ Alert (critical). Alert: a GPU driver upgrade on a node has not finished after a
 ```promql
 group by (node, upgrade_state) (
   label_replace(
-    kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed"},
+    kube_node_labels{job="kube-state-metrics", label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed"},
     "upgrade_state", "$1", "label_nvidia_com_gpu_driver_upgrade_state", "(.+)"
   )
 )
@@ -1705,9 +1705,9 @@ Alert (warning). Alert: a Ready model pod has had no successful metrics scrape f
 ```promql
     up{job="vllm"} == 0
   and on (namespace, pod)
-    kube_pod_status_ready{condition="true"} == 1
+    kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
   and on (namespace, pod)
-    time() - kube_pod_start_time > 900
+    time() - kube_pod_start_time{job="kube-state-metrics"} > 900
 unless on (node)
   node:gpu_maintenance:info
 ```
@@ -1727,7 +1727,7 @@ Pitfalls: The vllm job scrapes every KServe runtime pod.
 Alert (warning). Alert: Kueue is in use (LocalQueues exist) but its metrics do not arrive.
 
 ```promql
-  group(ocpai_localqueue_info)
+  group(ocpai_localqueue_info{job="kube-state-metrics"})
 unless on ()
   max(up{job="kueue"}) == 1
 ```
@@ -1750,14 +1750,14 @@ Alert (warning). Alert: Kueue admitted a GPU pod, but it stays Pending because a
   (
       group by (namespace, pod, cluster_queue) (
         label_replace(
-          kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+          kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""},
           "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
         )
       )
     and on (namespace, pod)
-      kube_pod_status_phase{phase="Pending"} == 1
+      kube_pod_status_phase{job="kube-state-metrics", phase="Pending"} == 1
     and on (namespace, pod)
-      kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0
+      kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
   )
 * on (cluster_queue) group_left (client)
   cluster_queue:client:info
@@ -1909,12 +1909,12 @@ Pitfalls: Only namespaces that hold GPUs, so unowned platform namespaces stay qu
 Recording rule. Which GPUs reported a new XID (driver error) code in the last 10 minutes, and which code?
 
 ```promql
-  DCGM_FI_DEV_XID_ERROR > 0
+  DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"} > 0
 unless
   (
-      DCGM_FI_DEV_XID_ERROR offset 10m == DCGM_FI_DEV_XID_ERROR
+      DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"} offset 10m == DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"}
     and
-      changes(DCGM_FI_DEV_XID_ERROR[10m]) == 0
+      changes(DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"}[10m]) == 0
   )
 ```
 
