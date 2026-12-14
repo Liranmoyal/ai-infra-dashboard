@@ -232,6 +232,13 @@ EXPLAIN = {
                "`and on () count(namespace:client:info)`: and only if namespace ownership data exists."],
         labels="none",
         pitfalls="No sample (not 0) in a minute where collection failed; the hourly rules count samples."),
+    "kueue:collection:up": dict(
+        steps=["`vector(1)`: a constant 1.",
+               "`and on () count(kueue_cluster_queue_nominal_quota)`: only if Kueue quota was scraped this minute.",
+               "`and on () count(ocpai_localqueue_info)`: and only if the LocalQueue mapping (kube-state-metrics) exists."],
+        labels="none",
+        pitfalls="No sample (not 0) in a minute where either is missing, and never any sample without Kueue, so "
+                 "nothing is written or fires on a cluster without Kueue."),
     "client:gpu_efficiency_weighted:sum": dict(
         steps=["Efficiency of each GPU times its allocated share, client copied over by `group_left`, summed per client."],
         labels="client, workload_type",
@@ -359,7 +366,8 @@ EXPLAIN = {
     "client:kueue_gpu_admitted:sum": dict(
         steps=["The same join over `kueue_cluster_queue_resource_usage`: GPUs used by admitted workloads."],
         labels="client, flavor",
-        pitfalls="Counts Kueue's view of usage, not pods: GPU pods outside Kueue are not here (see client:gpu_allocated:count)."),
+        pitfalls="Counts Kueue's view of usage, not pods: admitted does not mean running (the pods may still be "
+                 "Pending), and GPU pods outside Kueue are not here (see client:gpu_allocated:count)."),
     "client:kueue_pending_workloads:sum": dict(
         steps=["`max by (cluster_queue, status) (kueue_pending_workloads)`: waiting workloads per ClusterQueue, "
                "`active` (waiting their turn) or `inadmissible` (cannot be admitted now).",
@@ -368,18 +376,26 @@ EXPLAIN = {
         pitfalls="Counts workloads, not GPUs."),
     "client:kueue_gpu_reserved_not_busy:sum": dict(
         steps=["`sum by (client) (client:kueue_gpu_reserved:sum)`: reserved GPUs per client.",
-               "`- (sum by (client) (client:gpu_busy:sum) or ... * 0)`: minus busy GPU equivalents; a client with no "
-               "busy series counts as 0 busy.",
-               "`clamp_min(..., 0)`: never below 0 (busy GPUs outside Kueue would make it negative)."],
+               "`sum by (namespace, pod) (gpu:busy:ratio * ... gpu:allocated:share)`: busy GPU equivalents per pod.",
+               "`* on (namespace, pod) group_left (client) (... kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=\"\"} "
+               "... * on (cluster_queue) group_left (client) cluster_queue:client:info)`: keep only Kueue-managed pods "
+               "and give each the owner of its ClusterQueue (the same owner as the reservation, so a shared "
+               "ClusterQueue's busy pods count for `shared`).",
+               "`- (sum by (client) (...) or ... * 0)`: reserved minus busy; a client with no busy Kueue pod counts as 0 busy.",
+               "`clamp_min(..., 0)`: never below 0."],
         labels="client",
-        pitfalls="Busy includes GPUs outside Kueue, so a client with both may look better than its Kueue jobs are."),
+        pitfalls="GPUs outside Kueue are left out on purpose (they do not use the reservation). A Kueue pod whose "
+                 "cluster-queue label is missing from kube-state-metrics counts as not busy."),
     "client:gpu_quota_hours_v1:1h": dict(
         steps=["`sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60`: GPU-hours of quota in the past "
                "hour, same pattern as client:gpu_allocated_hours_v1:1h.",
+               "`and on () (count_over_time(kueue:collection:up[1h] offset 1m) >= 59)`: only when Kueue data "
+               "arrived in at least 59 of the hour's 60 minutes.",
                "`and on () (minute() == 0)`: one sample per hour."],
         labels="client, flavor",
         pitfalls="Finalized and remote-written to Prometheus B (name matches client:.*_v1:1h). No sample for a client "
-                 "without Kueue quota."),
+                 "without Kueue quota, and none at all for an hour with a Kueue scrape gap over one minute: read a missing "
+                 "hour as unknown, not zero."),
     "capacity:warning:ratio": dict(
         steps=["`vector(0.8)`: the warning level, one constant series every capacity alert compares with."],
         labels="none", pitfalls="Change it here only; the dashboards read the same number."),

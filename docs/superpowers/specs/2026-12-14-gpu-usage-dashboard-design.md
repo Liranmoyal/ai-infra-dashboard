@@ -89,6 +89,7 @@ How namespaces get an owner today is not known, and usernames may contain charac
 A series `attribution_source` (label, requester, none) is exported so a data-quality panel shows how much usage rests on each link. Requester is unreliable for projects created by admins or service accounts and for shared projects, so the package includes a helper that lists namespaces by attribution source and, only when asked, writes the `client` label from the annotation (dry-run by default). This is the day-one backfill step.
 
 kube-state-metrics (own instance, restricted to namespaces and pods) is run with an allowlist for the `client` label and the requester annotation; the platform instance is not relied on.
+It also reads PersistentVolumeClaims and, through CustomResourceState, Kueue LocalQueues (`ocpai_localqueue_info`, the namespace to ClusterQueue mapping); Kueue is optional, and without it the quota series are simply empty.
 
 Recording rules join GPU metrics (which carry `namespace` and `pod`) to this ownership data.
 

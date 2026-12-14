@@ -267,6 +267,66 @@ Labels out: client, workload_type.
 
 Pitfalls: The 0 fallback exists only where client:gpu_busy:sum exists, so missing data stays missing.
 
+### `cluster_queue:client:info`
+
+Recording rule. Which client owns each Kueue ClusterQueue?
+
+```promql
+    group by (cluster_queue, client) (
+        max by (namespace, cluster_queue) (ocpai_localqueue_info)
+      * on (namespace) group_left (client)
+        namespace:client:info
+    )
+  and on (cluster_queue)
+    (
+      count by (cluster_queue) (
+        group by (cluster_queue, client) (
+            max by (namespace, cluster_queue) (ocpai_localqueue_info)
+          * on (namespace) group_left (client)
+            namespace:client:info
+        )
+      ) == 1
+    )
+or on (cluster_queue)
+  label_replace(group by (cluster_queue) (ocpai_localqueue_info), "client", "shared", "", "")
+or on (cluster_queue)
+  label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota), "client", "unattributed", "", "")
+```
+
+How it works:
+
+- `max by (namespace, cluster_queue) (ocpai_localqueue_info)`: which ClusterQueue each namespace's LocalQueue feeds (kube-state-metrics CustomResourceState, config/ksm-crs.yaml).
+- `* on (namespace) group_left (client) namespace:client:info`: the owner of that namespace.
+- `group by (cluster_queue, client)`: ClusterQueue and client pairs.
+- `and on (cluster_queue) (count by (cluster_queue) (...) == 1)`: keep the pair only when the ClusterQueue has exactly one client.
+- `or ... "shared"`: a ClusterQueue fed by several clients; `or ... "unattributed"`: one with quota but no LocalQueue.
+
+Labels out: cluster_queue, client.
+
+Pitfalls: Kueue's own metrics carry no namespace for a ClusterQueue, so this mapping depends on the CRS series. Per-client quota needs one ClusterQueue per client.
+
+### `client:kueue_gpu_quota:sum`
+
+Recording rule. How many GPUs is each client promised by Kueue (nominal quota), per flavor?
+
+```promql
+sum by (client, flavor) (
+    max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})
+  * on (cluster_queue) group_left (client)
+    cluster_queue:client:info
+)
+```
+
+How it works:
+
+- `max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})`: GPU quota per ClusterQueue and flavor (`max` removes duplicate copies from Kueue replicas).
+- `* on (cluster_queue) group_left (client) cluster_queue:client:info`: copy the owner.
+- `sum by (client, flavor)`.
+
+Labels out: client, flavor.
+
+Pitfalls: Needs the Kueue setting enableClusterQueueResources (on in the Red Hat build). Borrowing from a cohort is not included.
+
 ## hourly.rules.yaml
 
 ### `gpu:collection:up`
@@ -290,6 +350,28 @@ How it works:
 Labels out: none.
 
 Pitfalls: No sample (not 0) in a minute where collection failed; the hourly rules count samples.
+
+### `kueue:collection:up`
+
+Recording rule. Did Kueue quota and the LocalQueue mapping both arrive this minute (1 = yes)?
+
+```promql
+    vector(1)
+  and on ()
+    count(kueue_cluster_queue_nominal_quota)
+and on ()
+  count(ocpai_localqueue_info)
+```
+
+How it works:
+
+- `vector(1)`: a constant 1.
+- `and on () count(kueue_cluster_queue_nominal_quota)`: only if Kueue quota was scraped this minute.
+- `and on () count(ocpai_localqueue_info)`: and only if the LocalQueue mapping (kube-state-metrics) exists.
+
+Labels out: none.
+
+Pitfalls: No sample (not 0) in a minute where either is missing, and never any sample without Kueue, so nothing is written or fires on a cluster without Kueue.
 
 ### `client:gpu_efficiency_weighted:sum`
 
@@ -516,7 +598,9 @@ Pitfalls: The owner is the one at the hour boundary. `increase` extrapolates sli
 Recording rule. How many GPU-hours of Kueue quota was each client promised in the past UTC hour, per flavor?
 
 ```promql
-  sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60
+    sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60
+  and on ()
+    (count_over_time(kueue:collection:up[1h] offset 1m) >= 59)
 and on ()
   (minute() == 0)
 ```
@@ -524,11 +608,12 @@ and on ()
 How it works:
 
 - `sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60`: GPU-hours of quota in the past hour, same pattern as client:gpu_allocated_hours_v1:1h.
+- `and on () (count_over_time(kueue:collection:up[1h] offset 1m) >= 59)`: only when Kueue data arrived in at least 59 of the hour's 60 minutes.
 - `and on () (minute() == 0)`: one sample per hour.
 
 Labels out: client, flavor.
 
-Pitfalls: Finalized and remote-written to Prometheus B (name matches client:.*_v1:1h). No sample for a client without Kueue quota.
+Pitfalls: Finalized and remote-written to Prometheus B (name matches client:.*_v1:1h). No sample for a client without Kueue quota, and none at all for an hour with a Kueue scrape gap over one minute: read a missing hour as unknown, not zero.
 
 ### `client:gpu_hour_complete_v1:1h`
 
@@ -688,66 +773,6 @@ Labels out: client, namespace, model_name, type.
 
 Pitfalls: For live views only. Hourly totals use client:vllm_tokens_v1:1h, which uses increase().
 
-### `cluster_queue:client:info`
-
-Recording rule. Which client owns each Kueue ClusterQueue?
-
-```promql
-    group by (cluster_queue, client) (
-        max by (namespace, cluster_queue) (ocpai_localqueue_info)
-      * on (namespace) group_left (client)
-        namespace:client:info
-    )
-  and on (cluster_queue)
-    (
-      count by (cluster_queue) (
-        group by (cluster_queue, client) (
-            max by (namespace, cluster_queue) (ocpai_localqueue_info)
-          * on (namespace) group_left (client)
-            namespace:client:info
-        )
-      ) == 1
-    )
-or on (cluster_queue)
-  label_replace(group by (cluster_queue) (ocpai_localqueue_info), "client", "shared", "", "")
-or on (cluster_queue)
-  label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota), "client", "unattributed", "", "")
-```
-
-How it works:
-
-- `max by (namespace, cluster_queue) (ocpai_localqueue_info)`: which ClusterQueue each namespace's LocalQueue feeds (kube-state-metrics CustomResourceState, config/ksm-crs.yaml).
-- `* on (namespace) group_left (client) namespace:client:info`: the owner of that namespace.
-- `group by (cluster_queue, client)`: ClusterQueue and client pairs.
-- `and on (cluster_queue) (count by (cluster_queue) (...) == 1)`: keep the pair only when the ClusterQueue has exactly one client.
-- `or ... "shared"`: a ClusterQueue fed by several clients; `or ... "unattributed"`: one with quota but no LocalQueue.
-
-Labels out: cluster_queue, client.
-
-Pitfalls: Kueue's own metrics carry no namespace for a ClusterQueue, so this mapping depends on the CRS series. Per-client quota needs one ClusterQueue per client.
-
-### `client:kueue_gpu_quota:sum`
-
-Recording rule. How many GPUs is each client promised by Kueue (nominal quota), per flavor?
-
-```promql
-sum by (client, flavor) (
-    max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})
-  * on (cluster_queue) group_left (client)
-    cluster_queue:client:info
-)
-```
-
-How it works:
-
-- `max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})`: GPU quota per ClusterQueue and flavor (`max` removes duplicate copies from Kueue replicas).
-- `* on (cluster_queue) group_left (client) cluster_queue:client:info`: copy the owner.
-- `sum by (client, flavor)`.
-
-Labels out: client, flavor.
-
-Pitfalls: Needs the Kueue setting enableClusterQueueResources (on in the Red Hat build). Borrowing from a cohort is not included.
-
 ### `client:kueue_gpu_reserved:sum`
 
 Recording rule. How many of those GPUs has Kueue reserved for admitted or admitting workloads?
@@ -770,7 +795,7 @@ Pitfalls: Reserved does not mean running: an admitted job's pod can still wait f
 
 ### `client:kueue_gpu_admitted:sum`
 
-Recording rule. How many GPUs do the client's admitted (running) Kueue workloads use?
+Recording rule. How many GPUs does Kueue count as used by the client's admitted workloads (admitted, not necessarily running)?
 
 ```promql
 sum by (client, flavor) (
@@ -786,7 +811,7 @@ How it works:
 
 Labels out: client, flavor.
 
-Pitfalls: Counts Kueue's view of usage, not pods: GPU pods outside Kueue are not here (see client:gpu_allocated:count).
+Pitfalls: Counts Kueue's view of usage, not pods: admitted does not mean running (the pods may still be Pending), and GPU pods outside Kueue are not here (see client:gpu_allocated:count).
 
 ### `client:kueue_pending_workloads:sum`
 
@@ -818,7 +843,24 @@ clamp_min(
     sum by (client) (client:kueue_gpu_reserved:sum)
   -
     (
-        sum by (client) (client:gpu_busy:sum)
+        sum by (client) (
+            sum by (namespace, pod) (
+                gpu:busy:ratio
+              * ignoring (degraded, client, workload_type) group_left ()
+                gpu:allocated:share
+            )
+          * on (namespace, pod) group_left (client)
+            (
+                group by (namespace, pod, cluster_queue) (
+                  label_replace(
+                    kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                    "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
+                  )
+                )
+              * on (cluster_queue) group_left (client)
+                cluster_queue:client:info
+            )
+        )
       or
         sum by (client) (client:kueue_gpu_reserved:sum) * 0
     ),
@@ -829,12 +871,14 @@ clamp_min(
 How it works:
 
 - `sum by (client) (client:kueue_gpu_reserved:sum)`: reserved GPUs per client.
-- `- (sum by (client) (client:gpu_busy:sum) or ... * 0)`: minus busy GPU equivalents; a client with no busy series counts as 0 busy.
-- `clamp_min(..., 0)`: never below 0 (busy GPUs outside Kueue would make it negative).
+- `sum by (namespace, pod) (gpu:busy:ratio * ... gpu:allocated:share)`: busy GPU equivalents per pod.
+- `* on (namespace, pod) group_left (client) (... kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""} ... * on (cluster_queue) group_left (client) cluster_queue:client:info)`: keep only Kueue-managed pods and give each the owner of its ClusterQueue (the same owner as the reservation, so a shared ClusterQueue's busy pods count for `shared`).
+- `- (sum by (client) (...) or ... * 0)`: reserved minus busy; a client with no busy Kueue pod counts as 0 busy.
+- `clamp_min(..., 0)`: never below 0.
 
 Labels out: client.
 
-Pitfalls: Busy includes GPUs outside Kueue, so a client with both may look better than its Kueue jobs are.
+Pitfalls: GPUs outside Kueue are left out on purpose (they do not use the reservation). A Kueue pod whose cluster-queue label is missing from kube-state-metrics counts as not busy.
 
 ## capacity.rules.yaml
 

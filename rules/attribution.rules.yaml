@@ -17,6 +17,11 @@
 #                                                        -> pod:workload_type:info
 #   kube_pod_container_resource_requests{resource="nvidia_com_gpu"},
 #   kube_pod_status_phase                                -> pod:gpu_requested:count
+#   ocpai_localqueue_info (KSM CustomResourceState), kueue_cluster_queue_nominal_quota
+#                                                        -> cluster_queue:client:info,
+#                                                           client:kueue_gpu_quota:sum
+#     (Kueue is optional: without it both are empty. They sit here, not in the
+#     display-only gpu-dashboard group, because client:gpu_quota_hours_v1:1h reads them.)
 # Every other DCGM label (hostname, modelName, pci_bus_id, gpu,
 # container) is passed through untouched and never used in rule logic.
 groups:
@@ -148,4 +153,40 @@ groups:
               )
             or
               client:gpu_busy:sum * 0
+          )
+
+      # Which client owns each Kueue ClusterQueue?
+      # Through the LocalQueues that feed it: LocalQueue namespace -> client
+      # (namespace:client:info). A ClusterQueue fed by namespaces of more than
+      # one client gets client="shared" (its quota is not per client); one
+      # with no LocalQueue gets client="unattributed".
+      - record: cluster_queue:client:info
+        expr: |2
+              group by (cluster_queue, client) (
+                  max by (namespace, cluster_queue) (ocpai_localqueue_info)
+                * on (namespace) group_left (client)
+                  namespace:client:info
+              )
+            and on (cluster_queue)
+              (
+                count by (cluster_queue) (
+                  group by (cluster_queue, client) (
+                      max by (namespace, cluster_queue) (ocpai_localqueue_info)
+                    * on (namespace) group_left (client)
+                      namespace:client:info
+                  )
+                ) == 1
+              )
+          or on (cluster_queue)
+            label_replace(group by (cluster_queue) (ocpai_localqueue_info), "client", "shared", "", "")
+          or on (cluster_queue)
+            label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota), "client", "unattributed", "", "")
+
+      # How many GPUs is each client promised by Kueue (nominal quota), per flavor?
+      - record: client:kueue_gpu_quota:sum
+        expr: |
+          sum by (client, flavor) (
+              max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})
+            * on (cluster_queue) group_left (client)
+              cluster_queue:client:info
           )

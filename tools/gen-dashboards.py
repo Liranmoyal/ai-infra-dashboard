@@ -146,18 +146,18 @@ PANEL_HELP = {
     "Fleet busy and idle GPU-hours per hour": "Used and wasted GPU-hours for each hour, all clients. Gaps are hours with incomplete data.",
     "Per client totals": "For each client in the range: GPU-hours held, used and idle, the used share, efficiency, data coverage and hours left out.",
     "Unattributed share of allocated GPU-hours": "Share of GPU-hours that belong to no known client. Near 0% is good; a high share means namespaces need an owner.",
-    "Unattributed GPU-hours": "GPU-hours used in namespaces without an owner. 0 is good.",
+    "Unattributed GPU-hours": "GPU-hours allocated (held) in namespaces without an owner. 0 is good.",
     "GPU assignments per user (live)": "One row per GPU held by the selected clients: namespace, pod, model, how busy and how much memory right now.",
     "Allocated GPUs now per client": "How many GPUs each client holds over time.",
     "Busy GPUs now per client": "How many GPUs' worth of work each client actually does over time. Far below 'Allocated GPUs now' means GPUs are held idle.",
     "Namespaces by attribution source (live)": "How namespaces get their owner: a 'client' label, the user who created the project, or none. 'none' should be small.",
     "Allocated GPUs by workload type (live)": "GPUs held right now by model servers (inference), notebooks (workbench) and everything else.",
     "Unattributed GPUs allocated now": "GPUs held right now by namespaces without an owner. 0 is good.",
-    "Quota, reserved, allocated, busy per client (now)": "The GPU funnel per client: promised by Kueue (quota), set aside for admitted jobs (reserved), used by admitted jobs, held by any pod (allocated), and actually working (busy). Each step should be close to the one before; a big drop shows where GPUs are lost.",
-    "Quota held but not busy": "GPUs a client has reserved in Kueue but does not keep busy right now. 0 is good; a high number means quota is held idle while others may wait.",
-    "Quota, reserved and busy GPUs over time": "Kueue quota, reserved GPUs and busy GPUs per client over time. Busy far below reserved means reserved GPUs sit idle.",
+    "Quota, reserved, allocated, busy per client (now)": "The GPU funnel per client: promised by Kueue (quota), set aside for admitted jobs (reserved), counted as used by admitted jobs (admitted; their pods may not be running yet), held by any pod (allocated), and actually working (busy). Steps need not shrink in order: reserved can exceed quota when Kueue borrows from a cohort, and allocated can exceed admitted when pods run outside Kueue. A big gap between reserved and busy shows GPUs held but idle.",
+    "Quota held but not busy": "GPUs a client has reserved in Kueue but its Kueue jobs do not keep busy right now (GPUs outside Kueue do not count). 0 is good; a high number means quota is held idle while others may wait.",
+    "Quota, reserved and busy GPUs over time": "Kueue quota and reserved GPUs per client and flavor, and busy GPUs per client, over time. Busy far below reserved means reserved GPUs sit idle.",
     "Pending Kueue workloads": "Jobs waiting for Kueue quota, per client. 0 is good; workloads pending for long mean the quota is too small or used up.",
-    "Quota GPU-hours vs allocated GPU-hours per hour (finalized)": "For each finished UTC hour: GPU-hours promised by Kueue and GPU-hours actually held. Quota well above allocated means unused promise.",
+    "Quota GPU-hours vs allocated GPU-hours per hour (finalized)": "For each finished UTC hour: GPU-hours promised by Kueue (per flavor) and GPU-hours actually held. Quota well above allocated means unused promise.",
     "Tokens per second now by client and model": "How many tokens each client's models read (prompt) and write (generation) per second right now.",
     "Tokens per hour (finalized)": "Tokens per client and model for each finished UTC hour. Gaps are hours with incomplete data or not yet finished.",
     "Tokens in the selected range per client and model (finalized)": "Total tokens per client and model over the selected range, from finished hours only.",
@@ -662,13 +662,14 @@ def clients():
         "Value #D": "Allocated (all pods)", "Value #E": "Busy", "Value #F": "Pending workloads"},
         desc="Kueue numbers come from the client's ClusterQueue (mapped through its LocalQueue namespaces; "
              "'shared' = a ClusterQueue used by several clients). Allocated and busy count every GPU pod, also "
-             "pods outside Kueue.", noValue="-", overrides=[cap_override("Reserved (% of quota)")]), 16, 6)
+             "pods outside Kueue. Quota, reserved and admitted are summed over flavors here, to compare with "
+             "allocated (which has no flavor); see the panel below for each flavor.", noValue="-", overrides=[cap_override("Reserved (% of quota)")]), 16, 6)
     L.add(stat("Quota held but not busy", f"sum(client:kueue_gpu_reserved_not_busy:sum{csel})",
-               "Reserved GPUs minus busy GPU equivalents, summed over the selected clients.", "none",
+               "Reserved GPUs minus busy GPU equivalents of Kueue-managed pods, summed over the selected clients.", "none",
                steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.5}], noValue="no Kueue quota"), 8, 6)
     L.add(ts("Quota, reserved and busy GPUs over time", [
-        t(f"sum by (client) (client:kueue_gpu_quota:sum{csel})", "{{client}} quota", "A"),
-        t(f"sum by (client) (client:kueue_gpu_reserved:sum{csel})", "{{client}} reserved", "B"),
+        t(f"sum by (client, flavor) (client:kueue_gpu_quota:sum{csel})", "{{client}} {{flavor}} quota", "A"),
+        t(f"sum by (client, flavor) (client:kueue_gpu_reserved:sum{csel})", "{{client}} {{flavor}} reserved", "B"),
         t(f"sum by (client) (client:gpu_busy:sum{csel})", "{{client}} busy", "C")], unit="none"), 8, 8)
     L.add(ts("Pending Kueue workloads", [
         t(f"sum by (client, status) (client:kueue_pending_workloads:sum{csel})", "{{client}} {{status}}")],
@@ -676,7 +677,7 @@ def clients():
         "used up or no matching flavor).", "none"), 8, 8)
     quota_h = f"({hour('client:gpu_quota_hours_v1:1h' + CLIENT_SEL)} and on () ({HEARTBEAT_H} >= 59 / 60))"
     L.add(ts("Quota GPU-hours vs allocated GPU-hours per hour (finalized)", [
-        t(f"sum by (client) {quota_h}", "{{client}} quota", "A", AGG, interval="1h"),
+        t(f"sum by (client, flavor) {quota_h}", "{{client}} {{flavor}} quota", "A", AGG, interval="1h"),
         t(f"sum by (client) {fin('allocated')}", "{{client}} allocated", "B", AGG, interval="1h")],
         HOURLY_DESC, GPUH, AGG, **HOURLY), 8, 8)
 
@@ -727,7 +728,7 @@ def clients():
     L.add(ts("Efficiency per hour (SM active)", [t(f"avg by (client) {fin('efficiency')}", "{{client}}", ds=AGG, interval="1h")],
              EFF_DESC + " " + HOURLY_DESC, "percentunit", AGG, minmax=(0, 1), **HOURLY), 12, 6)
 
-    variables = [qvar("client", "Client", "label_values(client:gpu_allocated_hours_v1:1h, client)", ds=AGG), tz_var()]
+    variables = [qvar("client", "Client", "label_values(client:gpu_allocated_hours_v1:1h, client)", ds=AGG, all_value=".*"), tz_var()]
     return dashboard("gpu-clients", "GPU clients",
                      "Per client busy vs allocated GPU-hours, idle hours, trend and attribution. History from finalized "
                      "_v1 series (prometheus-agg, 180 days); live from prometheus-raw.",
