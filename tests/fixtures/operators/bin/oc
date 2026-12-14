@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Stub oc for tests/test-operators.sh: serves fixtures, logs patches to $PATCH_LOG.
+d=$(dirname "$0")/..
+case "$*" in
+  "whoami --show-server") echo https://stub:6443 ;;
+  get\ packagemanifest*) cat "$d/pm.json" ;;
+  get\ subscriptions*) cat "$d/subs.json" ;;
+  get\ installplan*) cat "$d/ips.json" ;;
+  get\ csv*) echo Succeeded ;;
+  patch*) echo "PATCH $*" >>"$PATCH_LOG" ;;
+  *) echo "unexpected: $*" >&2; exit 9 ;;
+esac

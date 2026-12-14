@@ -1,0 +1,3 @@
+{"items":[
+ {"metadata":{"namespace":"ns1","name":"good"},"spec":{"name":"good","source":"redhat-operators","channel":"old"},"status":{"currentCSV":"good.v1"}},
+ {"metadata":{"namespace":"ns2","name":"orphan"},"spec":{"name":"orphan","source":"redhat-operators","channel":"x"}}]}

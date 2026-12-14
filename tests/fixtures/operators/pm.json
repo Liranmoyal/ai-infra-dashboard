@@ -1,0 +1,1 @@
+{"items":[{"metadata":{"name":"good"},"status":{"catalogSource":"redhat-operators","defaultChannel":"stable","channels":[{"name":"stable","currentCSV":"good.v2"}]}}]}
