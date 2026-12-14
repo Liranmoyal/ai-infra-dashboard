@@ -2926,6 +2926,36 @@
                           },
                           "120": {
                             "text": "120: GSP error"
+                          },
+                          "137": {
+                            "text": "137: NVLink privilege error (illegal peer access)"
+                          },
+                          "144": {
+                            "text": "144: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "145": {
+                            "text": "145: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "146": {
+                            "text": "146: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "147": {
+                            "text": "147: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "148": {
+                            "text": "148: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "149": {
+                            "text": "149: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "150": {
+                            "text": "150: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "154": {
+                            "text": "154: GPU recovery action changed"
+                          },
+                          "155": {
+                            "text": "155: Hardware or driver error (Blackwell)"
                           }
                         }
                       }
@@ -3145,6 +3175,36 @@
                           },
                           "120": {
                             "text": "120: GSP error"
+                          },
+                          "137": {
+                            "text": "137: NVLink privilege error (illegal peer access)"
+                          },
+                          "144": {
+                            "text": "144: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "145": {
+                            "text": "145: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "146": {
+                            "text": "146: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "147": {
+                            "text": "147: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "148": {
+                            "text": "148: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "149": {
+                            "text": "149: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "150": {
+                            "text": "150: NVLink5 error (Blackwell, replaces 74)"
+                          },
+                          "154": {
+                            "text": "154: GPU recovery action changed"
+                          },
+                          "155": {
+                            "text": "155: Hardware or driver error (Blackwell)"
                           }
                         }
                       }
@@ -3184,7 +3244,7 @@
           "description": "Short meaning of common XID codes.",
           "options": {
             "mode": "markdown",
-            "content": "Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not complete.**\n\n| Xid | Meaning |\n|---|---|\n| 13 | Graphics engine exception |\n| 31 | GPU memory page fault |\n| 32 | Invalid or corrupted push buffer stream |\n| 43 | GPU stopped processing (often an application fault) |\n| 45 | Preemptive cleanup after earlier errors |\n| 48 | Double-bit ECC error |\n| 61 | Internal micro-controller breakpoint or warning |\n| 62 | Internal micro-controller halt |\n| 63 | ECC page retirement or row remapping event |\n| 64 | ECC page retirement or row remapping failure |\n| 74 | NVLink error |\n| 79 | GPU has fallen off the bus |\n| 92 | High single-bit ECC error rate |\n| 94 | Contained ECC error |\n| 95 | Uncontained ECC error |\n| 119 | GSP RPC timeout |\n| 120 | GSP error |\n"
+            "content": "Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not complete.** Cause as in the XID alerts: any code not listed as application counts as hardware or driver.\n\n| Xid | Meaning | Cause |\n|---|---|---|\n| 13 | Graphics engine exception | application |\n| 31 | GPU memory page fault | application |\n| 32 | Invalid or corrupted push buffer stream | hardware or driver |\n| 43 | GPU stopped processing (often an application fault) | application |\n| 45 | Preemptive cleanup after earlier errors | application |\n| 48 | Double-bit ECC error | hardware or driver |\n| 61 | Internal micro-controller breakpoint or warning | hardware or driver |\n| 62 | Internal micro-controller halt | hardware or driver |\n| 63 | ECC page retirement or row remapping event | hardware or driver |\n| 64 | ECC page retirement or row remapping failure | hardware or driver |\n| 74 | NVLink error | hardware or driver |\n| 79 | GPU has fallen off the bus | hardware or driver |\n| 92 | High single-bit ECC error rate | hardware or driver |\n| 94 | Contained ECC error | hardware or driver |\n| 95 | Uncontained ECC error | hardware or driver |\n| 119 | GSP RPC timeout | hardware or driver |\n| 120 | GSP error | hardware or driver |\n| 137 | NVLink privilege error (illegal peer access) | application |\n| 144 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 145 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 146 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 147 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 148 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 149 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 150 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 154 | GPU recovery action changed | hardware or driver |\n| 155 | Hardware or driver error (Blackwell) | hardware or driver |\n"
           },
           "id": 42,
           "gridPos": {
