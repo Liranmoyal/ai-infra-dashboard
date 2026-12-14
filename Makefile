@@ -45,7 +45,7 @@ test-fixtures:
 
 package:
 	@bash scripts/build-package.sh
-	@bash tests/test-package.sh
+	@bash tests/check-package.sh
 
 test-package:
-	@bash tests/test-package.sh
+	@bash tests/check-package.sh

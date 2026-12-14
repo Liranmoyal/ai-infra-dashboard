@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Extract the newest tarball in an empty dir, render manifests/base offline, and check that every
-# rendered image is pinned by digest and listed in images.txt. Usage: test-package.sh [tarball]
+# rendered image is pinned by digest and listed in images.txt. Usage: check-package.sh [tarball]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tgz=$(realpath "${1:-$(find . -maxdepth 1 -name "ai-infra-dashboard-*.tar.gz" -print -quit)}")
