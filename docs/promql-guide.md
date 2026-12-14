@@ -86,7 +86,11 @@ Recording rule. Is each GPU pod an inference server, a workbench (notebook) or s
 ```promql
 (
       label_replace(
-        group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}),
+        group by (namespace, pod) (
+            kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}
+          or
+            kube_pod_labels{job="kube-state-metrics", label_app_kubernetes_io_part_of="llminferenceservice"}
+        ),
         "workload_type", "inference", "", ""
       )
     or on (namespace, pod)
@@ -784,6 +788,13 @@ Recording rule. For each GPU: which user, namespace, pod and model use it right 
                   label_replace(
                     kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""},
                     "model", "$1", "label_serving_kserve_io_inferenceservice", "(.+)"
+                  )
+                )
+              or on (namespace, pod)
+                group by (namespace, pod, model) (
+                  label_replace(
+                    kube_pod_labels{job="kube-state-metrics", label_app_kubernetes_io_part_of="llminferenceservice", label_app_kubernetes_io_name!=""},
+                    "model", "$1", "label_app_kubernetes_io_name", "(.+)"
                   )
                 )
               or on (namespace, pod)
@@ -1814,7 +1825,7 @@ Pitfalls: Fires for 10 minutes after a single failure. B's numbers come through 
 Alert (warning). Alert: a Ready model pod has had no successful metrics scrape for 10 minutes.
 
 ```promql
-    up{job="vllm"} == 0
+    up{job=~"vllm|llm-d|llm-d-epp"} == 0
   and on (namespace, pod)
     kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
   and on (namespace, pod)

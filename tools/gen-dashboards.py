@@ -742,7 +742,8 @@ def clients():
 # ---------- 3. Serving and platform ----------
 # vLLM names checked on a live vLLM v0.35.0 pod (aid-demo, 2026-12-14) and in fixtures/vllm.prom.
 VSEL = 'namespace=~"$serving_ns", model_name=~"$vllm_model", pod=~"$vllm_pod"'
-# llm-d: UNVERIFIED LIVE. llm-d is not deployed on the sandbox; names come from fixtures/vllm.prom only.
+# llm-d scheduler (EPP) names checked on OpenShift AI 3.5.6 (llm-d-router v0.10.0, aid-llmd, 2026-12-14) and in
+# fixtures/llm-d.prom. The llm-d vLLM engine is in the vLLM panels above (same vllm: names, llm-d scrape job).
 LSEL = 'namespace=~"$llmd_ns"'
 OPS_NS = "$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}"
 COMPONENTS = [("GPU Operator", "$gpu_operator_ns", "gpu-operator-.*"),
@@ -830,15 +831,16 @@ def serving_platform():
         "Share of prompt tokens served from the prefix cache. No line = no prompt traffic in the interval.",
         "percentunit", minmax=(0, 1)), 8, 8)
 
-    L.row("llm-d (names not verified on a live cluster)", collapsed=True)
-    unverified = "llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live. "
+    L.row("llm-d router (scheduler)", collapsed=True)
+    epp = "From the llm-d scheduler (EPP) pods, scrape job llm-d-epp. "
     L.add(ts("Router request rate and errors", [
         t(f"sum by (target_model_name) (rate(llm_d_epp_request_total{{{LSEL}}}[$__rate_interval]))", "{{target_model_name}}", "A"),
         t(f"sum by (error_code) (rate(llm_d_epp_request_error_total{{{LSEL}}}[$__rate_interval]))", "error {{error_code}}", "B")],
-        unverified, "reqps"), 10, 8)
+        epp + "Errors are requests the router itself rejects (for example BadRequest); a model server error passes "
+        "through and is counted by vLLM.", "reqps"), 10, 8)
     L.add(ts("Router request latency (end to end)",
-             quantiles("llm_d_epp_request_duration_seconds", "target_model_name", LSEL), unverified, "s"), 10, 8)
-    L.add(stat("Ready endpoints", f"sum(llm_d_epp_ready_endpoints{{{LSEL}}})", unverified, noValue="no llm-d found"), 4, 8)
+             quantiles("llm_d_epp_request_duration_seconds", "target_model_name", LSEL), epp, "s"), 10, 8)
+    L.add(stat("Ready endpoints", f"sum(llm_d_epp_ready_endpoints{{{LSEL}}})", epp, noValue="no llm-d found"), 4, 8)
 
     L.row("Platform health", collapsed=True)
     for title, ns, pod in COMPONENTS:
@@ -946,7 +948,8 @@ def serving_platform():
              'label_values(vllm:num_requests_running{namespace=~"$serving_ns", model_name=~"$vllm_model"}, pod)'),
         qvar("llmd_ns", "llm-d namespace", "label_values(llm_d_epp_ready_endpoints, namespace)"),
         textvar("llmd_pod_regex", "llm-d scheduler pod regex", ".*-(epp|router-scheduler).*",
-                "Pod name pattern of the llm-d endpoint picker. To be verified on a live cluster."),
+                "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it "
+                "<LLMInferenceService>-kserve-router-scheduler-<hash>."),
         textvar("gpu_operator_ns", "GPU Operator namespace", "nvidia-gpu-operator"),
         textvar("nfd_ns", "NFD namespace", "openshift-nfd"),
         textvar("rhoai_operator_ns", "OpenShift AI operator namespace", "redhat-ods-operator"),
