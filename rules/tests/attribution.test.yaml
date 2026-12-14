@@ -206,7 +206,7 @@ tests:
             value: 0.4
 
   # A project pod scraped by the vllm job publishes fake kube-state-metrics
-  # and DCGM series (the scrape keeps only vllm:/llm_d_ names; this is the
+  # and DCGM series (the model-pod scrapes keep only vllm: and llm_d_epp_ names; this is the
   # second line of defence): attribution and counts must not change.
   - name: test_fake_series_from_vllm_job_change_nothing
     interval: 1m

@@ -7,6 +7,7 @@
 # Raw inputs read here (names from the sandbox, 2026-12-14):
 #   DCGM_FI_DEV_FB_USED_BYTES                                  -> gpu:fb_used:bytes
 #   kube_pod_labels{label_serving_kserve_io_inferenceservice,
+#                   label_app_kubernetes_io_part_of, label_app_kubernetes_io_name,
 #                   label_notebook_name}, vllm:num_requests_running{model_name},
 #   kube_pod_annotations{annotation_serving_kserve_io_storage_initializer_sourceuri}
 #                                                              -> gpu:assignment_info
@@ -25,8 +26,10 @@ groups:
       # For each GPU: which user, namespace, pod and model use it right now?
       # Who holds each GPU, value 1. Client and workload_type come from
       # gpu:allocated:share (attribution chain), attribution_source from
-      # namespace:client:info. model = InferenceService name, else notebook
-      # name, else "-"; served_model = vLLM model_name of the pod, else "-".
+      # namespace:client:info. model = InferenceService name, else
+      # LLMInferenceService name (llm-d pods: app.kubernetes.io/name), else
+      # notebook name, else "-"; served_model = vLLM model_name of the pod
+      # (vllm and llm-d jobs), else "-".
       # A GPU with no allocated pod keeps only its GPU labels and model="-".
       # topk keeps one served name per pod, so a pod serving several names
       # cannot break the join. model_source = KServe storageUri of the
@@ -49,6 +52,13 @@ groups:
                             label_replace(
                               kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""},
                               "model", "$1", "label_serving_kserve_io_inferenceservice", "(.+)"
+                            )
+                          )
+                        or on (namespace, pod)
+                          group by (namespace, pod, model) (
+                            label_replace(
+                              kube_pod_labels{job="kube-state-metrics", label_app_kubernetes_io_part_of="llminferenceservice", label_app_kubernetes_io_name!=""},
+                              "model", "$1", "label_app_kubernetes_io_name", "(.+)"
                             )
                           )
                         or on (namespace, pod)

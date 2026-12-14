@@ -13,7 +13,8 @@
 #   kube_namespace_labels{label_client},
 #   kube_namespace_annotations{annotation_openshift_io_requester}
 #                                                        -> namespace:client:info
-#   kube_pod_labels{label_serving_kserve_io_inferenceservice, label_notebook_name}
+#   kube_pod_labels{label_serving_kserve_io_inferenceservice,
+#                   label_app_kubernetes_io_part_of, label_notebook_name}
 #                                                        -> pod:workload_type:info
 #   kube_pod_container_resource_requests{resource="nvidia_com_gpu"},
 #   kube_pod_status_phase                                -> pod:gpu_requested:count
@@ -59,11 +60,17 @@ groups:
 
       # Is each GPU pod an inference server, a workbench (notebook) or something else?
       # Only pods that request a GPU: gpu:allocated:share is its only reader.
+      # Inference = KServe InferenceService pod, or llm-d pod (LLMInferenceService, label
+      # app.kubernetes.io/part-of=llminferenceservice, checked on OpenShift AI 3.5.6).
       - record: pod:workload_type:info
         expr: |
           (
                 label_replace(
-                  group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}),
+                  group by (namespace, pod) (
+                      kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}
+                    or
+                      kube_pod_labels{job="kube-state-metrics", label_app_kubernetes_io_part_of="llminferenceservice"}
+                  ),
                   "workload_type", "inference", "", ""
                 )
               or on (namespace, pod)

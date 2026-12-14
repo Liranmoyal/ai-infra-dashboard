@@ -69,6 +69,42 @@ tests:
           - labels: 'gpu:assignment_info{UUID="GPU-0", gpu="0", modelName="M", hostname="n1", namespace="x", pod="p", client="unattributed", attribution_source="none", workload_type="other", model="-", served_model="-"}'
             value: 1
 
+  # llm-d (LLMInferenceService) label shapes from OpenShift AI 3.5.6: the vLLM
+  # engine pod has app.kubernetes.io/part-of=llminferenceservice and
+  # app.kubernetes.io/name=<LLMInferenceService>, no InferenceService label and
+  # no storage-initializer annotation; its vLLM series come from the llm-d job.
+  # The scheduler (EPP) pod requests no GPU and is not in the table.
+  - name: test_assignment_llm_d_pod
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-0", modelName="NVIDIA L4", hostname="n1", container="main", namespace="aid-llmd", pod="qwen25-05b-llmd-kserve-795d6c89c5-fffrn"}'
+        values: '0.5x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu", namespace="aid-llmd", pod="qwen25-05b-llmd-kserve-795d6c89c5-fffrn", node="n1"}'
+        values: '1x10'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Running", namespace="aid-llmd", pod="qwen25-05b-llmd-kserve-795d6c89c5-fffrn"}'
+        values: '1x10'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="aid-llmd", label_client="llmd-team"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-llmd", pod="qwen25-05b-llmd-kserve-795d6c89c5-fffrn", label_app_kubernetes_io_part_of="llminferenceservice", label_app_kubernetes_io_name="qwen25-05b-llmd"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-llmd", pod="qwen25-05b-llmd-kserve-router-scheduler-7ccb8f5df-nswbx", label_app_kubernetes_io_part_of="llminferenceservice", label_app_kubernetes_io_name="qwen25-05b-llmd"}'
+        values: '1x10'
+      - series: 'vllm:num_requests_running{job="llm-d", namespace="aid-llmd", pod="qwen25-05b-llmd-kserve-795d6c89c5-fffrn", node="n1", model_name="Qwen/Qwen2.5-0.5B-Instruct", engine="0"}'
+        values: '5x10'
+      - series: 'vllm:prompt_tokens_total{job="llm-d", namespace="aid-llmd", pod="qwen25-05b-llmd-kserve-795d6c89c5-fffrn", node="n1", model_name="Qwen/Qwen2.5-0.5B-Instruct", engine="0"}'
+        values: '0+120x10'
+    promql_expr_test:
+      - expr: gpu:assignment_info
+        eval_time: 5m
+        exp_samples:
+          - labels: 'gpu:assignment_info{UUID="GPU-0", gpu="0", modelName="NVIDIA L4", hostname="n1", namespace="aid-llmd", pod="qwen25-05b-llmd-kserve-795d6c89c5-fffrn", client="llmd-team", attribution_source="label", workload_type="inference", model="qwen25-05b-llmd", served_model="Qwen/Qwen2.5-0.5B-Instruct"}'
+            value: 1
+      - expr: client:vllm_tokens:rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'client:vllm_tokens:rate5m{client="llmd-team", namespace="aid-llmd", model_name="Qwen/Qwen2.5-0.5B-Instruct", type="prompt"}'
+            value: 2
+
   - name: test_fb_used_and_pod_ready
     interval: 1m
     input_series:
