@@ -11,13 +11,14 @@ Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 - `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
 - Loki queries (the log panels) against a real production Loki. The sandbox has no Loki, so the Loki data source and the log panels have never returned data. Run `tools/loki-preflight.sh` first (below).
 - llm-d metric names (OpenShift AI 3.4.2). The `llm-d` scrape job and its panels are a guess.
-- Alertmanager routing. Alerts are evaluated and sent to the address you set; nobody has seen them arrive.
+- Your own Alertmanager. Delivery was checked against a test Alertmanager (`examples/alertmanager/`) only; the OpenShift built-in Alertmanager option below was checked up to its 401 and not tried further.
 - Real usernames. Emails and other odd names are handled by rules and unit tests only.
 - Kueue layouts other than one ClusterQueue per client.
 - Quota set directly on a Kueue Cohort object is not counted: only ClusterQueue nominal quota is.
 - Mirroring: the `oc image mirror` and `oc-mirror` commands below follow the documentation but were not run.
 - The Prometheus B backup and re-sync commands below were not run.
-- Not seen live: `kube_pod_status_unschedulable` (KueueReservedNotAllocated) and MIG or `nvidia.com/gpu.shared` capacity in `kube_node_status_capacity` (GpuResourceNotCounted) follow the kube-state-metrics documentation; Prometheus B sending its alert to Alertmanager.
+- Not seen live: `kube_pod_status_unschedulable` (KueueReservedNotAllocated) and MIG or `nvidia.com/gpu.shared` capacity in `kube_node_status_capacity` (GpuResourceNotCounted) follow the kube-state-metrics documentation; an alert from Prometheus B arriving in Alertmanager (B's `FinalizedHourMissingInAgg` never fired; only B's Alertmanager target status was seen).
+- Signing in to Grafana with a browser. Only a human can do it: the OpenShift login and the redirect back to Grafana have not been walked through. The checks that were made are bearer-token requests and the unauthenticated redirect.
 - Pod churn and completeness: an hour is complete for a client only if all its requested GPUs were counted in 59 of 60 minutes. Whether pod starts and stops leave a minute in which kube-state-metrics and DCGM disagree has not been measured; a client with many short pods may see more incomplete hours.
 
 ## Prerequisites
@@ -108,7 +109,7 @@ Volume claims cannot be changed after the first install. To grow a volume later,
 
 Lines marked `PARAM` in `manifests/base/config/`:
 
-- `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere); the model-pod label selectors for the `vllm` and `llm-d` jobs; the Kueue namespace (`openshift-kueue-operator`).
+- `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere; see "Alertmanager"); the model-pod label selectors for the `vllm` and `llm-d` jobs; the Kueue namespace (`openshift-kueue-operator`).
 - `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends one alert, `FinalizedHourMissingInAgg`). `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 
@@ -195,7 +196,46 @@ B loads the new blocks by itself (overlapping blocks are merged at the next comp
 
 ## Grafana
 
-Open the route (`oc -n ai-infra-monitoring get route grafana`) and sign in with your OpenShift login. Access goes through an OAuth proxy; a user may enter if they can `get` the `grafana` service in `ai-infra-monitoring` (for example, with the `view` role in that namespace). Dashboards are in the folder "GPU usage": GPU fleet, GPU clients, Serving and platform.
+Open the route (`oc -n ai-infra-monitoring get route grafana`) and sign in with your OpenShift login. Access goes through an OAuth proxy; a user may enter if they can `get` the `grafana` service in `ai-infra-monitoring` (for example, with the `view` role in that namespace).
+
+For scripts, the same rule applies to a bearer token (`--openshift-delegate-urls`): `curl -H "Authorization: Bearer $(oc whoami -t)" https://<route>/api/search`. A user or service account without that access gets 403; a request with no token is sent to the OpenShift login. The proxy needs `tokenreviews` and `subjectaccessreviews` for this; `manifests/base/rbac.yaml` grants both to the `grafana` service account. Dashboards are in the folder "GPU usage": GPU fleet, GPU clients, Serving and platform.
+
+## Alertmanager
+
+Prometheus A and B send alerts to the same Alertmanager. Set the address in both `manifests/base/config/prometheus-raw.yml` and `prometheus-agg.yml`: the `alerting` blocks must be identical (`make check` compares them), then apply as usual. For an Alertmanager in this namespace:
+
+```yaml
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+```
+
+For one elsewhere, use `host:port` and add `scheme`, `path_prefix`, `tls_config` or `authorization` to the same block. Check both instances: `oc -n ai-infra-monitoring exec prometheus-raw-0 -- wget -qO- localhost:9090/api/v1/alertmanagers` (and `prometheus-agg-0`) must list the URL under `activeAlertmanagers`.
+
+To try the delivery without a real Alertmanager, `examples/alertmanager/alertmanager.yaml` is a test Alertmanager (upstream image pinned by digest, the inhibit rules below, receivers that deliver nowhere): `oc -n ai-infra-monitoring apply -f examples/alertmanager/alertmanager.yaml`, then read `/api/v2/alerts` on port 9093. It is not part of `manifests/base`.
+
+### Option: the OpenShift built-in Alertmanager
+
+`alertmanager-main` in `openshift-monitoring` can be the target, but it is not open to the namespace. It answers only on HTTPS (`alertmanager-main.openshift-monitoring.svc:9094`, a kube-rbac-proxy; plain HTTP gets 400, no token gets 401) and authorizes the caller's bearer token against `alertmanagers/api` named `main` in `openshift-monitoring`. The `prometheus` service account here has no such right. Needed:
+
+1. A cluster-admin binds the role `monitoring-alertmanager-edit` to it, in `openshift-monitoring` (this adds a RoleBinding to a namespace that is not yours): `oc -n openshift-monitoring create rolebinding ai-infra-alertmanager --role=monitoring-alertmanager-edit --serviceaccount=ai-infra-monitoring:prometheus`
+2. The same block in both Prometheus configs (the service account token and the service CA are already mounted in the pod):
+
+```yaml
+alerting:
+  alertmanagers:
+    - scheme: https
+      authorization:
+        credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tls_config:
+        ca_file: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+        server_name: alertmanager-main.openshift-monitoring.svc
+      static_configs:
+        - targets: [alertmanager-main.openshift-monitoring.svc:9094]
+```
+
+Not tried: step 1 changes `openshift-monitoring`. Our alerts would also share that Alertmanager's routes, and cluster-monitoring users would see them; its configuration is managed by the cluster, so the inhibit rules below cannot be added there without editing the `alertmanager-main` secret.
 
 ## Alertmanager inhibit rules
 
