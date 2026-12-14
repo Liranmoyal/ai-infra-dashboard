@@ -24,6 +24,9 @@
 #     display-only gpu-dashboard group, because client:gpu_quota_hours_v1:1h reads them.)
 # Every other DCGM label (hostname, modelName, pci_bus_id, gpu,
 # container) is passed through untouched and never used in rule logic.
+# Every rule file reads raw DCGM, kube-state-metrics and Kueue series only with
+# their scrape job (job="dcgm-exporter" | "kube-state-metrics" | "kueue"), so a
+# pod in another job cannot publish series that change attribution.
 groups:
   - name: gpu-attribution
     # The hourly rules count samples of these series: keep this at 1m.
@@ -36,48 +39,51 @@ groups:
         expr: |
           group by (namespace, client, attribution_source) (
                 label_replace(
-                  label_replace(kube_namespace_labels{label_client!=""}, "client", "$1", "label_client", "(.+)"),
+                  label_replace(kube_namespace_labels{job="kube-state-metrics", label_client!=""}, "client", "$1", "label_client", "(.+)"),
                   "attribution_source", "label", "", ""
                 )
               or on (namespace)
                 label_replace(
                   label_replace(
-                    kube_namespace_annotations{annotation_openshift_io_requester!=""},
+                    kube_namespace_annotations{job="kube-state-metrics", annotation_openshift_io_requester!=""},
                     "client", "$1", "annotation_openshift_io_requester", "(.+)"
                   ),
                   "attribution_source", "requester", "", ""
                 )
             or on (namespace)
               label_replace(
-                label_replace(kube_namespace_labels, "client", "unattributed", "", ""),
+                label_replace(kube_namespace_labels{job="kube-state-metrics"}, "client", "unattributed", "", ""),
                 "attribution_source", "none", "", ""
               )
           )
 
-      # Is each pod an inference server, a workbench (notebook) or something else?
+      # Is each GPU pod an inference server, a workbench (notebook) or something else?
+      # Only pods that request a GPU: gpu:allocated:share is its only reader.
       - record: pod:workload_type:info
         expr: |
           (
                 label_replace(
-                  group by (namespace, pod) (kube_pod_labels{label_serving_kserve_io_inferenceservice!=""}),
+                  group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}),
                   "workload_type", "inference", "", ""
                 )
               or on (namespace, pod)
                 label_replace(
-                  group by (namespace, pod) (kube_pod_labels{label_notebook_name!=""}),
+                  group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_notebook_name!=""}),
                   "workload_type", "workbench", "", ""
                 )
             or on (namespace, pod)
-              label_replace(group by (namespace, pod) (kube_pod_labels), "workload_type", "other", "", "")
+              label_replace(group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics"}), "workload_type", "other", "", "")
           )
+          and on (namespace, pod)
+            (kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0)
 
       # How many GPUs does each running pod request?
       # GPUs requested by running pods, per pod.
       - record: pod:gpu_requested:count
         expr: |2
-            sum by (namespace, pod, node) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)
+            sum by (namespace, pod, node) (kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0)
           and on (namespace, pod)
-            (kube_pod_status_phase{phase="Running"} == 1)
+            (kube_pod_status_phase{job="kube-state-metrics", phase="Running"} == 1)
 
       # How busy is each GPU right now (0..1)?
       # Busy = graphics engine active (GR_ENGINE_UTIL_RATIO is the former
@@ -86,10 +92,10 @@ groups:
       - record: gpu:busy:ratio
         expr: |
           (
-              label_replace(DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, "degraded", "false", "", "")
+              label_replace(DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter"}, "degraded", "false", "", "")
             or
               label_replace(
-                DCGM_FI_DEV_GPU_UTIL_RATIO unless on (UUID) DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO,
+                DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter"} unless on (UUID) DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter"},
                 "degraded", "true", "", ""
               )
           )
@@ -97,7 +103,7 @@ groups:
       # How much of each GPU's compute (streaming multiprocessors) is active right now (0..1)?
       - record: gpu:efficiency:ratio
         expr: |
-          DCGM_FI_PROF_SM_UTIL_RATIO
+          DCGM_FI_PROF_SM_UTIL_RATIO{job="dcgm-exporter"}
 
       # Which pod holds each GPU, for which client and workload type?
       # Share of a GPU held by each running GPU-requesting pod: 1, or 1/n when
@@ -129,6 +135,41 @@ groups:
       - record: client:gpu_allocated:count
         expr: |
           sum by (client, workload_type) (gpu:allocated:share)
+
+      # How many GPUs does each running pod request that the GPU metrics do not show?
+      # Requested GPUs minus the pod's UUIDs in gpu:allocated:share, at least 0:
+      # a node whose exporter is gone, or one of a pod's 8 GPUs missing.
+      - record: pod:gpu_uncounted:count
+        expr: |
+          clamp_min(
+              pod:gpu_requested:count
+            - on (namespace, pod) group_left ()
+              (
+                  count by (namespace, pod) (group by (namespace, pod, UUID) (gpu:allocated:share))
+                or on (namespace, pod)
+                  pod:gpu_requested:count * 0
+              ),
+            0
+          )
+
+      # How many requested GPUs of each client are not counted right now (0 = all counted)?
+      - record: client:gpu_uncounted:count
+        expr: |
+          sum by (client) (
+              pod:gpu_uncounted:count
+            * on (namespace) group_left (client)
+              (
+                  namespace:client:info
+                or on (namespace)
+                  label_replace(group by (namespace) (pod:gpu_uncounted:count), "client", "unattributed", "", "")
+              )
+          )
+
+      # Are all of each client's requested GPUs counted this minute (1 = yes, 0 = no)?
+      # client:gpu_hour_complete_v1:1h sums this over the hour.
+      - record: client:gpu_fully_counted:bool
+        expr: |
+          client:gpu_uncounted:count == bool 0
 
       # How many GPUs' worth of busy time does each client use right now?
       # Busy GPUs per client: busy ratio weighted by the allocated share.
@@ -163,7 +204,7 @@ groups:
       - record: cluster_queue:client:info
         expr: |2
               group by (cluster_queue, client) (
-                  max by (namespace, cluster_queue) (ocpai_localqueue_info)
+                  max by (namespace, cluster_queue) (ocpai_localqueue_info{job="kube-state-metrics"})
                 * on (namespace) group_left (client)
                   namespace:client:info
               )
@@ -171,22 +212,22 @@ groups:
               (
                 count by (cluster_queue) (
                   group by (cluster_queue, client) (
-                      max by (namespace, cluster_queue) (ocpai_localqueue_info)
+                      max by (namespace, cluster_queue) (ocpai_localqueue_info{job="kube-state-metrics"})
                     * on (namespace) group_left (client)
                       namespace:client:info
                   )
                 ) == 1
               )
           or on (cluster_queue)
-            label_replace(group by (cluster_queue) (ocpai_localqueue_info), "client", "shared", "", "")
+            label_replace(group by (cluster_queue) (ocpai_localqueue_info{job="kube-state-metrics"}), "client", "shared", "", "")
           or on (cluster_queue)
-            label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota), "client", "unattributed", "", "")
+            label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota{job="kueue"}), "client", "unattributed", "", "")
 
       # How many GPUs is each client promised by Kueue (nominal quota), per flavor?
       - record: client:kueue_gpu_quota:sum
         expr: |
           sum by (client, flavor) (
-              max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})
+              max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu"})
             * on (cluster_queue) group_left (client)
               cluster_queue:client:info
           )

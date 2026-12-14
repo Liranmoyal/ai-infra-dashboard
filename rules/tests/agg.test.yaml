@@ -1,0 +1,40 @@
+# Prometheus B's own rule: a finalized hour that never arrived on B.
+rule_files:
+  - ../agg/finalized.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # Heartbeats arrive at 1h, 2h, 4h, 5h: the 3h sample was lost on the way
+  # (B down at 3h, then A restarted). Alert from 3h5m + 15m until 4h.
+  - name: test_finalized_hour_missing_in_agg
+    interval: 1h
+    input_series:
+      - series: 'client:gpu_hour_heartbeat_v1:1h'
+        values: '_ 1 1 _ 1 1'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg", alertstate="firing"})
+        eval_time: 2h30m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg", alertstate="firing"})
+        eval_time: 3h15m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg", alertstate="firing"})
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg", alertstate="firing"})
+        eval_time: 4h10m
+        exp_samples: []
+
+  # Fresh install: no heartbeat yet, nothing fires.
+  - name: test_no_heartbeat_yet_quiet
+    interval: 1h
+    input_series:
+      - series: 'up{job="prometheus-agg"}'
+        values: '1x5'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg"})
+        eval_time: 4h
+        exp_samples: []

@@ -422,7 +422,7 @@
     {
       "type": "stat",
       "title": "Collection coverage (avg)",
-      "description": "How much of each hour the data collection worked, on average. 100% is good; below about 98% some hours are left out. Share of each hour in which Prometheus A collected GPU data; an hour is complete at 59/60 or more. Hours with no sample are not in this average; see 'Hours without complete data'. Unit: percent. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+      "description": "How much of each hour the data collection worked, on average. 100% is good; below about 98% some hours are left out. Share of each hour in which Prometheus A collected GPU data. A client's hour is complete at 59/60 or more and only if all its requested GPUs were counted in at least 59 minutes (one node's exporter down makes the hour incomplete for the clients on that node). Hours with no sample are not in this average; see 'Hours without complete data'. Unit: percent. Data source: Prometheus B (finalized hourly numbers, 180 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -760,7 +760,7 @@
             "type": "prometheus",
             "uid": "prometheus-agg"
           },
-          "expr": "avg by (client) (\n  avg_over_time(\n    (\n        last_over_time(client:gpu_efficiency_v1:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client)\n        (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+          "expr": "  sum by (client) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_efficiency_weighted_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client)\n          (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )\n/\n  sum by (client) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_efficiency_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client)\n          (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -2643,7 +2643,7 @@
         {
           "type": "timeseries",
           "title": "Collection coverage per hour",
-          "description": "How much of each hour the data collection worked. 100% is good. Share of each hour in which Prometheus A collected GPU data; an hour is complete at 59/60 or more. Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours. Unit: percent. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+          "description": "How much of each hour the data collection worked. 100% is good. Share of each hour in which Prometheus A collected GPU data. A client's hour is complete at 59/60 or more and only if all its requested GPUs were counted in at least 59 minutes (one node's exporter down makes the hour incomplete for the clients on that node). Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours. Unit: percent. Data source: Prometheus B (finalized hourly numbers, 180 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-agg"
@@ -2715,7 +2715,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-agg"
               },
-              "expr": "avg by (client) (\n    last_over_time(client:gpu_efficiency_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on (client)\n    (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n)",
+              "expr": "  sum by (client) (\n      last_over_time(client:gpu_efficiency_weighted_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n    and on (client)\n      (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n  )\n/\n  sum by (client) (\n      last_over_time(client:gpu_efficiency_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n    and on (client)\n      (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n  )",
               "legendFormat": "{{client}}",
               "range": true,
               "instant": false,

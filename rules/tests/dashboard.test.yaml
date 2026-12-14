@@ -11,35 +11,35 @@ tests:
     interval: 1m
     input_series:
       # GPU 0: inference pod, namespace labelled client=demo-team
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="aid-demo", pod="qwen-predictor-1"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="aid-demo", pod="qwen-predictor-1"}'
         values: '0.5x10'
-      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="aid-demo", pod="qwen-predictor-1", node="n1"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu", namespace="aid-demo", pod="qwen-predictor-1", node="n1"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{phase="Running", namespace="aid-demo", pod="qwen-predictor-1"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Running", namespace="aid-demo", pod="qwen-predictor-1"}'
         values: '1x10'
-      - series: 'kube_namespace_labels{namespace="aid-demo", label_client="demo-team"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="aid-demo", label_client="demo-team"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="aid-demo", pod="qwen-predictor-1", label_serving_kserve_io_inferenceservice="qwen"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="qwen-predictor-1", label_serving_kserve_io_inferenceservice="qwen"}'
         values: '1x10'
       - series: 'vllm:num_requests_running{namespace="aid-demo", pod="qwen-predictor-1", model_name="Qwen/Qwen2.5-0.5B-Instruct", engine="0"}'
         values: '2x10'
-      - series: 'kube_pod_annotations{namespace="aid-demo", pod="qwen-predictor-1", annotation_serving_kserve_io_storage_initializer_sourceuri="oci://registry/qwen:1"}'
+      - series: 'kube_pod_annotations{job="kube-state-metrics", namespace="aid-demo", pod="qwen-predictor-1", annotation_serving_kserve_io_storage_initializer_sourceuri="oci://registry/qwen:1"}'
         values: '1x10'
       # GPU 1: workbench pod, namespace with only a requester annotation, no vLLM
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="1", UUID="GPU-1", modelName="M", hostname="n1", namespace="ds", pod="nb-0"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="1", UUID="GPU-1", modelName="M", hostname="n1", namespace="ds", pod="nb-0"}'
         values: '0.1x10'
-      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="ds", pod="nb-0", node="n1"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu", namespace="ds", pod="nb-0", node="n1"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{phase="Running", namespace="ds", pod="nb-0"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Running", namespace="ds", pod="nb-0"}'
         values: '1x10'
-      - series: 'kube_namespace_labels{namespace="ds"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ds"}'
         values: '1x10'
-      - series: 'kube_namespace_annotations{namespace="ds", annotation_openshift_io_requester="a@b.com"}'
+      - series: 'kube_namespace_annotations{job="kube-state-metrics", namespace="ds", annotation_openshift_io_requester="a@b.com"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ds", pod="nb-0", label_notebook_name="my-notebook"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ds", pod="nb-0", label_notebook_name="my-notebook"}'
         values: '1x10'
       # GPU 2: idle, no pod labels on the DCGM series
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="2", UUID="GPU-2", modelName="M", hostname="n2"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="2", UUID="GPU-2", modelName="M", hostname="n2"}'
         values: '0x10'
     promql_expr_test:
       - expr: gpu:assignment_info
@@ -56,11 +56,11 @@ tests:
     interval: 1m
     input_series:
       # namespace and pod missing from kube-state-metrics: unattributed / none / other / "-"
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="x", pod="p"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="x", pod="p"}'
         values: '0.5x10'
-      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="x", pod="p", node="n1"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu", namespace="x", pod="p", node="n1"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{phase="Running", namespace="x", pod="p"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Running", namespace="x", pod="p"}'
         values: '1x10'
     promql_expr_test:
       - expr: gpu:assignment_info
@@ -72,28 +72,28 @@ tests:
   - name: test_fb_used_and_pod_ready
     interval: 1m
     input_series:
-      - series: 'DCGM_FI_DEV_FB_USED_BYTES{UUID="GPU-0", hostname="n1"}'
+      - series: 'DCGM_FI_DEV_FB_USED_BYTES{job="dcgm-exporter", UUID="GPU-0", hostname="n1"}'
         values: '1024x10'
-      - series: 'kube_pod_status_ready{condition="true", namespace="op", pod="ready"}'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", condition="true", namespace="op", pod="ready"}'
         values: '1x10'
-      - series: 'kube_pod_status_ready{condition="true", namespace="op", pod="starting"}'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", condition="true", namespace="op", pod="starting"}'
         values: '0x10'
-      - series: 'kube_pod_status_ready{condition="true", namespace="op", pod="done"}'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", condition="true", namespace="op", pod="done"}'
         values: '0x10'
-      - series: 'kube_pod_status_phase{phase="Succeeded", namespace="op", pod="done"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Succeeded", namespace="op", pod="done"}'
         values: '1x10'
     promql_expr_test:
       - expr: gpu:fb_used:bytes
         eval_time: 5m
         exp_samples:
-          - labels: 'gpu:fb_used:bytes{UUID="GPU-0", hostname="n1"}'
+          - labels: 'gpu:fb_used:bytes{job="dcgm-exporter", UUID="GPU-0", hostname="n1"}'
             value: 1024
       - expr: pod:status_ready:bool
         eval_time: 5m
         exp_samples:
-          - labels: 'pod:status_ready:bool{condition="true", namespace="op", pod="ready"}'
+          - labels: 'pod:status_ready:bool{job="kube-state-metrics", condition="true", namespace="op", pod="ready"}'
             value: 1
-          - labels: 'pod:status_ready:bool{condition="true", namespace="op", pod="starting"}'
+          - labels: 'pod:status_ready:bool{job="kube-state-metrics", condition="true", namespace="op", pod="starting"}'
             value: 0
 
   # 60 tokens per minute = 1 token/s; the ns-u namespace has no client label
@@ -104,9 +104,9 @@ tests:
   - name: test_vllm_tokens_rate_per_client
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="aid-demo", label_client="demo-team"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="aid-demo", label_client="demo-team"}'
         values: '1x15'
-      - series: 'kube_namespace_labels{namespace="ns-u"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-u"}'
         values: '1x15'
       - series: 'vllm:prompt_tokens_total{namespace="aid-demo", pod="q-1", model_name="q", engine="0"}'
         values: '0+60x15'

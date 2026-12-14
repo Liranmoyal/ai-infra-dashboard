@@ -2,6 +2,7 @@
 # parameter). Raw input names, each used in exactly one rule:
 #   DCGM_FI_DEV_XID_ERROR (dcgm-exporter 4.9.0 name)          -> gpu:xid_new:code
 #   job label of the DCGM scrape target, matched as .*dcgm.*  -> DcgmExporterDown
+#   kube_node_status_capacity{resource=~"nvidia_com_mig.*|..."} -> GpuResourceNotCounted
 # All other inputs are recorded series of rules/attribution.rules.yaml,
 # capacity.rules.yaml (gpu:owner:info, client:gpu_busy_source:info) and
 # health.rules.yaml (node:gpu_maintenance:info).
@@ -51,7 +52,9 @@ groups:
 
       # Alert: GPU metrics stopped arriving.
       # A node in GPU maintenance (driver upgrade, cordoned) is expected to
-      # lose its exporter; GpuDriverUpgradeStuck covers a maintenance that hangs.
+      # lose its exporter, for the first 2h of the maintenance (see
+      # node:gpu_maintenance:info); GpuDriverUpgradeStuck and
+      # GpuNodeMaintenanceLong cover a maintenance that hangs.
       - alert: DcgmExporterDown
         expr: |2
               (up{job=~".*dcgm.*"} == 0 unless on (node) node:gpu_maintenance:info)
@@ -66,19 +69,14 @@ groups:
           summary: DCGM exporter target is down or no GPU metrics arrive
           description: GPU metrics are missing, so GPU usage is not being counted.
 
-      # Alert: GPU pods run on a node that sends no GPU metrics.
-      # Running GPU pods with no DCGM series, per node. A GPU node with no GPU
-      # pods is not detected here (nothing goes uncounted); DcgmExporterDown
-      # covers a down exporter target.
+      # Alert: GPUs requested by running pods on a node are missing from the GPU metrics.
+      # Requested GPUs minus the UUIDs DCGM reports for those pods, per node,
+      # so one missing GPU of an 8-GPU pod counts too. Not silenced during
+      # maintenance: a running pod's GPUs must be counted. A GPU node with no
+      # GPU pods is not detected here; DcgmExporterDown covers a down target.
       - alert: GpuNodeWithoutMetrics
-        expr: |2
-              count by (node) (
-                  pod:gpu_requested:count
-                unless on (namespace, pod)
-                  gpu:allocated:share
-              )
-            unless on (node)
-              node:gpu_maintenance:info
+        expr: |
+          sum by (node) (pod:gpu_uncounted:count) > 0
         for: 10m
         labels:
           severity: warning
@@ -86,7 +84,25 @@ groups:
         annotations:
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
           summary: GPU node {{ $labels.node }} runs GPU pods without GPU metrics
-          description: '{{ $value }} running GPU pod(s) on node {{ $labels.node }} have no DCGM metrics, so their GPU usage is not counted.'
+          description: '{{ $value }} GPU(s) requested by running pods on node {{ $labels.node }} have no DCGM metrics, so their usage is not counted and the owners'' hours are marked incomplete.'
+
+      # Alert: a node offers GPUs as MIG slices or as a renamed shared resource, which the accounting does not count.
+      # Attribution reads only requests of nvidia.com/gpu (whole GPUs, one pod
+      # per GPU); pods that request nvidia.com/mig-* or nvidia.com/gpu.shared
+      # (time-slicing with renameByDefault) are silently left out otherwise.
+      - alert: GpuResourceNotCounted
+        expr: |
+          group by (node, resource) (
+            kube_node_status_capacity{job="kube-state-metrics", resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0
+          )
+        for: 15m
+        labels:
+          severity: warning
+          layer: accounting
+        annotations:
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
+          summary: Node {{ $labels.node }} offers {{ $labels.resource }}, which GPU accounting does not count
+          description: Node {{ $labels.node }} advertises the resource {{ $labels.resource }} (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using {{ $labels.resource }} are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
 
       # Alert: a namespace uses GPUs but has no owner.
       # Only namespaces holding GPUs: most platform namespaces have no owner.
@@ -109,12 +125,12 @@ groups:
       # code repeating cannot be told apart (no counter exists).
       - record: gpu:xid_new:code
         expr: |2
-            DCGM_FI_DEV_XID_ERROR > 0
+            DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"} > 0
           unless
             (
-                DCGM_FI_DEV_XID_ERROR offset 10m == DCGM_FI_DEV_XID_ERROR
+                DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"} offset 10m == DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"}
               and
-                changes(DCGM_FI_DEV_XID_ERROR[10m]) == 0
+                changes(DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"}[10m]) == 0
             )
 
       # Alert: a GPU reported an XID caused by the application (13, 31, 43, 45).

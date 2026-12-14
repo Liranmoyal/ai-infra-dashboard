@@ -12,7 +12,7 @@ else
   # Every rule file and dashboard must be listed in the content component, or it is silently not deployed.
   content=manifests/base/content/kustomization.yaml
   grep -qxE ' *- content' manifests/base/kustomization.yaml || { echo "check-manifests: content component not enabled" >&2; exit 1; }
-  for f in rules/*.rules.yaml dashboards/*.json; do
+  for f in rules/*.rules.yaml rules/agg/*.rules.yaml dashboards/*.json; do
     [ -e "$f" ] || continue
     grep -qxF "      - ../../../$f" "$content" || { echo "check-manifests: $f not listed in $content" >&2; exit 1; }
   done
@@ -55,4 +55,9 @@ for name in prometheus-raw prometheus-agg; do
   # --syntax-only: the service account token file exists only inside the pod.
   promtool check config --syntax-only "$tmp/$name.yml"
 done
+# Both Prometheus send alerts to the same Alertmanager: their alerting blocks (comments aside) must match.
+alerting() { sed -n '/^alerting:/,/^[a-z]/p' "$1" | grep -v -e '^[a-z_]*:$' -e '^ *#' -e '^$'; }
+if ! diff <(alerting "$tmp/prometheus-raw.yml") <(alerting "$tmp/prometheus-agg.yml") >/dev/null; then
+  echo "check-manifests: alerting blocks of prometheus-raw.yml and prometheus-agg.yml differ" >&2; exit 1
+fi
 echo "manifests/base renders, Prometheus configs valid, images pinned"

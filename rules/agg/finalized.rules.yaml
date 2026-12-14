@@ -1,0 +1,27 @@
+# Evaluated on Prometheus B (prometheus-agg) only, against B's own data. Not
+# loaded by Prometheus A (it reads rules/*.rules.yaml, not this directory).
+# A's FinalizedHourMissing proves the hour was evaluated on A; this proves it
+# arrived on B. A gap here means the hour was lost on the way (B down at hh:00
+# and A restarted before it could resend): re-sync it from A (README, "Re-sync
+# Prometheus B from A") while A still has it (RETENTION_RAW).
+groups:
+  - name: finalized-agg
+    interval: 1m
+    rules:
+      # Alert: a finalized hour did not arrive on Prometheus B.
+      # Same check as FinalizedHourMissing on A, but on B's copy. Quiet until a
+      # first heartbeat exists, and after 3 h of silence (A down: other alerts).
+      # for: 15m lets A resend its queue after B restarts.
+      - alert: FinalizedHourMissingInAgg
+        expr: |2
+            absent_over_time(client:gpu_hour_heartbeat_v1:1h[1h5m])
+          and on ()
+            count_over_time(client:gpu_hour_heartbeat_v1:1h[3h])
+        for: 15m
+        labels:
+          severity: warning
+          layer: accounting
+        annotations:
+          summary: A finalized hourly GPU usage sample is missing on prometheus-agg
+          description: Prometheus B has no client:gpu_hour_heartbeat_v1:1h sample in the last 65 minutes, so the finalized numbers of that hour did not reach the long-term store. If FinalizedHourMissing does not fire too, Prometheus A has the hour; re-sync it to B (README, "Re-sync Prometheus B from A") before A's retention drops it.
+          dashboard: /d/gpu-clients/gpu-clients
