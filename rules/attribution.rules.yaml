@@ -1,9 +1,13 @@
 # Attribution and per-GPU series (evaluated on Prometheus A).
 #
-# Input names not yet confirmed on a live cluster. Each one is read in exactly
-# one rule below, so a rename is a one-line edit there:
-#   DCGM_FI_PROF_GR_ENGINE_ACTIVE, DCGM_FI_DEV_GPU_UTIL  -> gpu:busy:ratio
-#   DCGM_FI_PROF_SM_ACTIVE                               -> gpu:efficiency:ratio
+# Input names. DCGM metric names and the lowercase `hostname` label are from the
+# dcgm-exporter 4.9.0 capture on the sandbox (fields renamed in 4.x: GR_ENGINE_
+# ACTIVE -> GR_ENGINE_UTIL_RATIO, SM_ACTIVE -> SM_UTIL_RATIO, GPU_UTIL (0..100)
+# -> GPU_UTIL_RATIO (0..1)); kube-state-metrics names are not yet confirmed
+# live. Each name is read in exactly one rule below, so a rename is a one-line
+# edit there:
+#   DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, DCGM_FI_DEV_GPU_UTIL_RATIO -> gpu:busy:ratio
+#   DCGM_FI_PROF_SM_UTIL_RATIO                           -> gpu:efficiency:ratio
 #   DCGM labels UUID, namespace, pod                     -> gpu:allocated:share
 #   kube_namespace_labels{label_client},
 #   kube_namespace_annotations{annotation_openshift_io_requester}
@@ -12,7 +16,7 @@
 #                                                        -> pod:workload_type:info
 #   kube_pod_container_resource_requests{resource="nvidia_com_gpu"},
 #   kube_pod_status_phase                                -> pod:gpu_requested:count
-# Every other DCGM label (hostname in either case, modelName, pci_bus_id, gpu,
+# Every other DCGM label (hostname, modelName, pci_bus_id, gpu,
 # container) is passed through untouched and never used in rule logic.
 groups:
   - name: gpu-attribution
@@ -53,20 +57,21 @@ groups:
           sum by (namespace, pod, node) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)
             and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)
 
-      # Busy = graphics engine active; without profiling fields fall back to
-      # GPU_UTIL and mark the series degraded. `unless` matches on the full
+      # Busy = graphics engine active (GR_ENGINE_UTIL_RATIO is the former
+      # GR_ENGINE_ACTIVE field); without profiling fields fall back to
+      # GPU_UTIL_RATIO (already 0..1) and mark the series degraded. `unless` matches on the full
       # label set, as both fields come from the same exporter series.
       - record: gpu:busy:ratio
         expr: |
           (
-              label_replace(DCGM_FI_PROF_GR_ENGINE_ACTIVE, "degraded", "false", "", "")
+              label_replace(DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, "degraded", "false", "", "")
             or
-              label_replace(DCGM_FI_DEV_GPU_UTIL / 100 unless DCGM_FI_PROF_GR_ENGINE_ACTIVE,
+              label_replace(DCGM_FI_DEV_GPU_UTIL_RATIO unless DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO,
                 "degraded", "true", "", "")
           )
 
       - record: gpu:efficiency:ratio
-        expr: DCGM_FI_PROF_SM_ACTIVE
+        expr: DCGM_FI_PROF_SM_UTIL_RATIO
 
       # Share of a GPU held by each running GPU-requesting pod: 1, or 1/n when
       # n pods are reported on one UUID (sharing, alerted separately), so a GPU

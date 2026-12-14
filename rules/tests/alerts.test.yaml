@@ -20,7 +20,7 @@ tests:
         values: '1x180'
       - series: 'kube_pod_labels{namespace="ns-a", pod="p1", label_notebook_name="nb"}'
         values: '1x180'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_ACTIVE{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", Hostname="node-a", namespace="ns-a", pod="p1"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
         values: '0.01x180'
     alert_rule_test:
       - eval_time: 1h50m
@@ -48,7 +48,7 @@ tests:
         values: '1x180'
       - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
         values: '1x180'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_ACTIVE{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", Hostname="node-a", namespace="ns-a", pod="p1"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
         values: '0.8x180'
     alert_rule_test:
       - eval_time: 2h30m
@@ -66,15 +66,19 @@ tests:
       - eval_time: 2h30m
         alertname: DcgmExporterDown
         exp_alerts: []
+      # No XID series exists until a first XID: absence must not alert.
+      - eval_time: 2h30m
+        alertname: GpuXidError
+        exp_alerts: []
 
   - name: test_two_pods_one_uuid_alerts
     interval: 1m
     input_series:
       - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
         values: '1x30'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_ACTIVE{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", Hostname="node-a", namespace="ns-a", pod="p1"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
         values: '0.6x30'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_ACTIVE{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", Hostname="node-a", namespace="ns-a", pod="p2"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p2"}'
         values: '0.6x30'
       - series: 'kube_pod_container_resource_requests{namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
         values: '1x30'
@@ -97,7 +101,7 @@ tests:
               UUID: GPU-1
               gpu: "0"
               modelName: NVIDIA L4
-              Hostname: node-a
+              hostname: node-a
               namespace: ns-a
               pod: p1
               client: team-x
@@ -110,7 +114,7 @@ tests:
               UUID: GPU-1
               gpu: "0"
               modelName: NVIDIA L4
-              Hostname: node-a
+              hostname: node-a
               namespace: ns-a
               pod: p2
               client: team-x
@@ -122,7 +126,7 @@ tests:
   - name: test_xid_alerts
     interval: 1m
     input_series:
-      - series: 'DCGM_FI_DEV_XID_ERRORS{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", Hostname="node-a"}'
+      - series: 'DCGM_FI_DEV_XID_ERROR{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a"}'
         values: '0x5 79x10'
     alert_rule_test:
       - eval_time: 4m
@@ -136,7 +140,7 @@ tests:
               UUID: GPU-1
               gpu: "0"
               modelName: NVIDIA L4
-              Hostname: node-a
+              hostname: node-a
             exp_annotations:
               summary: GPU GPU-1 reported XID error 79
               description: GPU GPU-1 reported XID error 79. Check the node kernel log and the NVIDIA XID catalogue.
@@ -146,7 +150,7 @@ tests:
     input_series:
       - series: 'up{job="nvidia-dcgm-exporter", instance="10.0.0.1:9400"}'
         values: '0x20'
-      - series: 'DCGM_FI_DEV_GPU_UTIL{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", Hostname="node-a"}'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a"}'
         values: '0x20'
     alert_rule_test:
       - eval_time: 15m
@@ -187,7 +191,7 @@ tests:
         values: '1x20'
       - series: 'kube_pod_labels{namespace="ns-a", pod="p1"}'
         values: '1x20'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_ACTIVE{UUID="GPU-9", gpu="0", modelName="NVIDIA L4", Hostname="node-a"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-9", gpu="0", modelName="NVIDIA L4", hostname="node-a"}'
         values: '0x20'
     alert_rule_test:
       - eval_time: 15m
@@ -211,7 +215,7 @@ tests:
         values: '1x60'
       - series: 'kube_pod_labels{namespace="ns-c", pod="p1"}'
         values: '1x60'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_ACTIVE{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", Hostname="node-a", namespace="ns-c", pod="p1"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-c", pod="p1"}'
         values: '0.5x60'
     alert_rule_test:
       - eval_time: 45m

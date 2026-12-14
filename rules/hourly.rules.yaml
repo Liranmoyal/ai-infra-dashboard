@@ -21,7 +21,7 @@ groups:
       - record: gpu:collection:up
         expr: vector(1) and on () count(gpu:busy:ratio) and on () count(namespace:client:info)
 
-      # Efficiency averaged over allocated GPU time that has SM_ACTIVE data
+      # Efficiency averaged over allocated GPU time that has SM_UTIL_RATIO data
       # (degraded GPUs have none and are left out, not counted as zero).
       - record: client:gpu_efficiency_weighted:sum
         expr: |
