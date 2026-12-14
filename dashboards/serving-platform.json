@@ -161,7 +161,7 @@
         "name": "llmd_pod_regex",
         "label": "llm-d scheduler pod regex",
         "query": ".*-(epp|router-scheduler).*",
-        "description": "Pod name pattern of the llm-d endpoint picker. To be verified on a live cluster.",
+        "description": "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it <LLMInferenceService>-kserve-router-scheduler-<hash>.",
         "hide": 0,
         "current": {
           "text": ".*-(epp|router-scheduler).*",
@@ -1267,13 +1267,13 @@
     },
     {
       "type": "row",
-      "title": "llm-d (names not verified on a live cluster)",
+      "title": "llm-d router (scheduler)",
       "collapsed": true,
       "panels": [
         {
           "type": "timeseries",
           "title": "Router request rate and errors",
-          "description": "Requests per second through the llm-d router, and router errors. Errors should be 0. llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live.  Unit: requests per second. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Requests per second through the llm-d router, and router errors. Errors should be 0. From the llm-d scheduler (EPP) pods, scrape job llm-d-epp. Errors are requests the router itself rejects (for example BadRequest); a model server error passes through and is counted by vLLM. Unit: requests per second. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1339,7 +1339,7 @@
         {
           "type": "timeseries",
           "title": "Router request latency (end to end)",
-          "description": "Time per request through the llm-d router (median, p95, p99). llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live.  Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Time per request through the llm-d router (median, p95, p99). From the llm-d scheduler (EPP) pods, scrape job llm-d-epp.  Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1416,7 +1416,7 @@
         {
           "type": "stat",
           "title": "Ready endpoints",
-          "description": "Model server endpoints the llm-d router can send traffic to. 0 means no traffic can be served. llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live.  Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Model server endpoints the llm-d router can send traffic to. 0 means no traffic can be served. From the llm-d scheduler (EPP) pods, scrape job llm-d-epp.  Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"

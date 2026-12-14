@@ -151,10 +151,11 @@ groups:
           dashboard: /d/serving-platform/serving-platform
 
       # Alert: a Ready model pod has had no successful metrics scrape for 10 minutes.
+      # Model pods: KServe vLLM (vllm job), llm-d vLLM engine (llm-d) and llm-d scheduler (llm-d-epp).
       # Pods younger than 15 minutes (loading the model) and nodes in GPU maintenance are left out.
       - alert: VllmMetricsMissing
         expr: |2
-              up{job="vllm"} == 0
+              up{job=~"vllm|llm-d|llm-d-epp"} == 0
             and on (namespace, pod)
               kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
             and on (namespace, pod)
@@ -167,7 +168,7 @@ groups:
           layer: serving
         annotations:
           summary: No serving metrics from {{ $labels.namespace }}/{{ $labels.pod }}
-          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is Ready but its metrics endpoint fails. Its tokens, KV cache and latency are not counted and its serving alerts cannot fire. Check the prometheus.io annotations and the metrics port.
+          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is Ready but its metrics endpoint fails. Its tokens, KV cache and latency (or, for the llm-d scheduler, its router panels) are not counted and its serving alerts cannot fire. Check the prometheus.io annotations and the metrics port; for llm-d, the HTTPS port 8000 of the engine and the metrics-reader token for the scheduler.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
 
       # Alert: Kueue is in use (LocalQueues exist) but its metrics do not arrive.
@@ -203,7 +204,7 @@ groups:
                     kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
                 )
               * on (cluster_queue) group_left (client)
-                cluster_queue:client:info
+                topk by (cluster_queue) (1, cluster_queue:client:info)
             and on ()
               count(gpu:non_kueue_holder:info)
         for: 15m

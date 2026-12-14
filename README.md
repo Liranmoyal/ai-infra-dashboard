@@ -12,7 +12,7 @@ Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 - `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
 - Loki against the production LokiStack. The log panels were verified only on a sandbox LokiStack: Red Hat OpenShift Logging 6.6.3 and Loki Operator 6.6.3, size `1x.demo`, ViaQ data model, MinIO storage (`examples/loki/`). Every Loki panel query returned data through Grafana there, except the node-error panels, which are empty because the node logged no matching errors in the window. Run `tools/loki-preflight.sh` first (below).
 - XID lines in Loki. No XID happened on the sandbox, so none was seen in Loki. Kernel messages do reach the infrastructure tenant (node journal, `"TRANSPORT":"kernel"`), including the NVIDIA driver's `NVRM:` lines, so an XID line should arrive the same way. The Xid and PCI address parsers were checked only on a sample line in the NVIDIA format.
-- llm-d metric names (OpenShift AI 3.4.2). The `llm-d` scrape job and its panels are a guess.
+- llm-d on OpenShift AI 3.4.2. The `llm-d` and `llm-d-epp` scrape jobs, metric names (`fixtures/llm-d.prom`), labels and panels were checked on OpenShift AI 3.5.6 only (`examples/llm-d/`: one vLLM replica, no prefill/decode split, so no routing sidecar was seen). On 3.5.6 the vLLM engine serves HTTPS on port 8000 and the scheduler (EPP) checks a bearer token on port 9090; 3.4.2 may differ.
 - Your own Alertmanager. Delivery was checked against a test Alertmanager (`examples/alertmanager/`) only; the OpenShift built-in Alertmanager option below was checked up to its 401 and not tried further.
 - Real usernames. Emails and other odd names are handled by rules and unit tests only.
 - Kueue layouts other than one ClusterQueue per client.
@@ -120,7 +120,7 @@ Volume claims cannot be changed after the first install. To grow a volume later,
 
 Lines marked `PARAM` in `manifests/base/config/`:
 
-- `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere; see "Alertmanager"); the model-pod label selectors for the `vllm` and `llm-d` jobs; the Kueue namespace (`openshift-kueue-operator`).
+- `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere; see "Alertmanager"); the model-pod label selectors for the `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`).
 - `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends one alert, `FinalizedHourMissingInAgg`). `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 

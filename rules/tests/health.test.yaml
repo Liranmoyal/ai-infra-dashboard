@@ -136,6 +136,38 @@ tests:
           - labels: '{pod="p-young"}'
             value: 1
 
+  # llm-d (OpenShift AI 3.5.6 pod names): the vLLM engine (llm-d job) and the
+  # scheduler (llm-d-epp job) are covered; a healthy engine target is quiet.
+  - name: test_vllm_metrics_missing_covers_llm_d
+    interval: 1m
+    input_series:
+      - series: 'up{job="llm-d", namespace="aid-llmd", pod="qwen-llmd-kserve-795d6c89c5-fffrn", node="n1"}'
+        values: '0x20'
+      - series: 'up{job="llm-d-epp", namespace="aid-llmd", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx", node="n1"}'
+        values: '0x20'
+      - series: 'up{job="llm-d", namespace="ok", pod="qwen-llmd-kserve-1", node="n1"}'
+        values: '1x20'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-795d6c89c5-fffrn", condition="true"}'
+        values: '1x20'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx", condition="true"}'
+        values: '1x20'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ok", pod="qwen-llmd-kserve-1", condition="true"}'
+        values: '1x20'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-795d6c89c5-fffrn"}'
+        values: '-3600x20'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx"}'
+        values: '-3600x20'
+      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ok", pod="qwen-llmd-kserve-1"}'
+        values: '-3600x20'
+    promql_expr_test:
+      - expr: count by (job, pod) (ALERTS{alertstate="firing", alertname="VllmMetricsMissing"})
+        eval_time: 11m
+        exp_samples:
+          - labels: '{job="llm-d", pod="qwen-llmd-kserve-795d6c89c5-fffrn"}'
+            value: 1
+          - labels: '{job="llm-d-epp", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx"}'
+            value: 1
+
   - name: test_kueue_metrics_missing
     interval: 1m
     input_series:
