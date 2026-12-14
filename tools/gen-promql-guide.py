@@ -177,7 +177,9 @@ EXPLAIN = {
     "pod:workload_type:info": dict(
         steps=["Pods with the KServe label `serving.kserve.io/inferenceservice` are `inference`.",
                "`or on (namespace, pod)`: else pods with the `notebook-name` label are `workbench`.",
-               "`or on (namespace, pod)`: every other pod is `other`."],
+               "`or on (namespace, pod)`: every other pod is `other`.",
+               "`and on (namespace, pod) (kube_pod_container_resource_requests{resource=\"nvidia_com_gpu\"} > 0)`: "
+               "only pods that request a GPU, to keep the series small."],
         labels="namespace, pod, workload_type",
         pitfalls="Needs both pod labels in the kube-state-metrics allowlist, or everything is `other`."),
     "pod:gpu_requested:count": dict(

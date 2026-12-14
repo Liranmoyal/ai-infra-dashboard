@@ -57,7 +57,8 @@ groups:
               )
           )
 
-      # Is each pod an inference server, a workbench (notebook) or something else?
+      # Is each GPU pod an inference server, a workbench (notebook) or something else?
+      # Only pods that request a GPU: gpu:allocated:share is its only reader.
       - record: pod:workload_type:info
         expr: |
           (
@@ -73,6 +74,8 @@ groups:
             or on (namespace, pod)
               label_replace(group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics"}), "workload_type", "other", "", "")
           )
+          and on (namespace, pod)
+            (kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0)
 
       # How many GPUs does each running pod request?
       # GPUs requested by running pods, per pod.

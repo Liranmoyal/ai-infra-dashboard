@@ -80,7 +80,7 @@ Pitfalls: A label wins over the annotation. The requester is often an admin or a
 
 ### `pod:workload_type:info`
 
-Recording rule. Is each pod an inference server, a workbench (notebook) or something else?
+Recording rule. Is each GPU pod an inference server, a workbench (notebook) or something else?
 
 ```promql
 (
@@ -96,6 +96,8 @@ Recording rule. Is each pod an inference server, a workbench (notebook) or somet
   or on (namespace, pod)
     label_replace(group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics"}), "workload_type", "other", "", "")
 )
+and on (namespace, pod)
+  (kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0)
 ```
 
 How it works:
@@ -103,6 +105,7 @@ How it works:
 - Pods with the KServe label `serving.kserve.io/inferenceservice` are `inference`.
 - `or on (namespace, pod)`: else pods with the `notebook-name` label are `workbench`.
 - `or on (namespace, pod)`: every other pod is `other`.
+- `and on (namespace, pod) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)`: only pods that request a GPU, to keep the series small.
 
 Labels out: namespace, pod, workload_type.
 
