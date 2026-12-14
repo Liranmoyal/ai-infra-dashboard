@@ -1,0 +1,14 @@
+# Optional: adds DCGM_FI_PROF_SM_UTIL_RATIO to the DCGM exporter of the NVIDIA GPU Operator.
+# Apply (ClusterPolicy name from `oc get clusterpolicy`; GPU Operator namespace may differ):
+#   oc apply -k manifests/overlays/dcgm-profiling
+#   oc patch clusterpolicy gpu-cluster-policy --type merge -p "$(cat manifests/overlays/dcgm-profiling/clusterpolicy-patch.yaml)"
+# Revert: oc patch clusterpolicy gpu-cluster-policy --type merge -p '{"spec":{"dcgmExporter":{"config":{"name":""}}}}'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nvidia-gpu-operator
+generatorOptions:
+  disableNameSuffixHash: true # the ClusterPolicy references the name verbatim
+configMapGenerator:
+  - name: dcgm-profiling-metrics
+    files:
+      - dcgm-metrics.csv # the GPU Operator mounts this key at /etc/dcgm-exporter/dcgm-metrics.csv
