@@ -13,71 +13,100 @@ groups:
   - name: gpu-dashboard
     interval: 1m
     rules:
+      # How much GPU memory (framebuffer) is in use on each GPU, in bytes?
       - record: gpu:fb_used:bytes
-        expr: DCGM_FI_DEV_FB_USED_BYTES
+        expr: |
+          DCGM_FI_DEV_FB_USED_BYTES
 
+      # For each GPU: which user, namespace, pod and model use it right now?
       # Who holds each GPU, value 1. Client and workload_type come from
       # gpu:allocated:share (attribution chain), attribution_source from
       # namespace:client:info. model = InferenceService name, else notebook
       # name, else "-"; served_model = vLLM model_name of the pod, else "-".
       # A GPU with no allocated pod keeps only its GPU labels and model="-".
+      # topk keeps one served name per pod, so a pod serving several names
+      # cannot break the join. model_source = KServe storageUri of the
+      # predictor (pod annotation); absent when the model has none.
       - record: gpu:assignment_info
-        expr: |
-          (
-              group by (UUID, gpu, modelName, hostname, namespace, pod, client, workload_type) (gpu:allocated:share)
-            * on (namespace) group_left (attribution_source) (
-                  group by (namespace, attribution_source) (namespace:client:info)
-                or on (namespace)
-                  label_replace(group by (namespace) (gpu:allocated:share), "attribution_source", "none", "", "")
-              )
-            * on (namespace, pod) group_left (model) (
-                  group by (namespace, pod, model) (label_replace(kube_pod_labels{label_serving_kserve_io_inferenceservice!=""},
-                    "model", "$1", "label_serving_kserve_io_inferenceservice", "(.+)"))
-                or on (namespace, pod)
-                  group by (namespace, pod, model) (label_replace(kube_pod_labels{label_notebook_name!=""},
-                    "model", "$1", "label_notebook_name", "(.+)"))
-                or on (namespace, pod)
-                  label_replace(group by (namespace, pod) (gpu:allocated:share), "model", "-", "", "")
-              )
-            # topk: a pod serving several model names must not break the join.
-            * on (namespace, pod) group_left (served_model) (
-                  topk by (namespace, pod) (1, group by (namespace, pod, served_model) (
-                    label_replace(vllm:num_requests_running, "served_model", "$1", "model_name", "(.+)")))
-                or on (namespace, pod)
-                  label_replace(group by (namespace, pod) (gpu:allocated:share), "served_model", "-", "", "")
-              )
-            # model_source: KServe storageUri of the predictor; absent when the model has none.
-            * on (namespace, pod) group_left (model_source) (
-                  group by (namespace, pod, model_source) (label_replace(
-                    kube_pod_annotations{annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
-                    "model_source", "$1", "annotation_serving_kserve_io_storage_initializer_sourceuri", "(.+)"))
-                or on (namespace, pod)
-                  group by (namespace, pod) (gpu:allocated:share)
-              )
-          )
+        expr: |2
+            (
+                      group by (UUID, gpu, modelName, hostname, namespace, pod, client, workload_type) (
+                        gpu:allocated:share
+                      )
+                    * on (namespace) group_left (attribution_source)
+                      (
+                          group by (namespace, attribution_source) (namespace:client:info)
+                        or on (namespace)
+                          label_replace(group by (namespace) (gpu:allocated:share), "attribution_source", "none", "", "")
+                      )
+                  * on (namespace, pod) group_left (model)
+                    (
+                          group by (namespace, pod, model) (
+                            label_replace(
+                              kube_pod_labels{label_serving_kserve_io_inferenceservice!=""},
+                              "model", "$1", "label_serving_kserve_io_inferenceservice", "(.+)"
+                            )
+                          )
+                        or on (namespace, pod)
+                          group by (namespace, pod, model) (
+                            label_replace(
+                              kube_pod_labels{label_notebook_name!=""},
+                              "model", "$1", "label_notebook_name", "(.+)"
+                            )
+                          )
+                      or on (namespace, pod)
+                        label_replace(group by (namespace, pod) (gpu:allocated:share), "model", "-", "", "")
+                    )
+                * on (namespace, pod) group_left (served_model)
+                  (
+                      topk by (namespace, pod) (
+                        1,
+                        group by (namespace, pod, served_model) (
+                          label_replace(vllm:num_requests_running, "served_model", "$1", "model_name", "(.+)")
+                        )
+                      )
+                    or on (namespace, pod)
+                      label_replace(group by (namespace, pod) (gpu:allocated:share), "served_model", "-", "", "")
+                  )
+              * on (namespace, pod) group_left (model_source)
+                (
+                    group by (namespace, pod, model_source) (
+                      label_replace(
+                        kube_pod_annotations{annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
+                        "model_source", "$1", "annotation_serving_kserve_io_storage_initializer_sourceuri", "(.+)"
+                      )
+                    )
+                  or on (namespace, pod)
+                    group by (namespace, pod) (gpu:allocated:share)
+                )
+            )
           or on (UUID)
             label_replace(group by (UUID, gpu, modelName, hostname) (gpu:busy:ratio), "model", "-", "", "")
 
+      # Is each pod ready (1) or not (0), leaving out completed pods?
       # 1 = ready, 0 = not ready; completed (Succeeded) pods are left out.
       - record: pod:status_ready:bool
-        expr: |
-          kube_pod_status_ready{condition="true"}
-            unless on (namespace, pod) (kube_pod_status_phase{phase="Succeeded"} == 1)
+        expr: |2
+            kube_pod_status_ready{condition="true"}
+          unless on (namespace, pod)
+            (kube_pod_status_phase{phase="Succeeded"} == 1)
 
+      # How many vLLM tokens per second does each client use right now, per model?
       # vLLM tokens per second per client, namespace and model (type = prompt |
       # generation), joined on the vLLM pod's namespace like gpu:assignment_info.
       # A namespace unknown to kube-state-metrics falls back to unattributed.
       - record: client:vllm_tokens:rate5m
         expr: |
           sum by (client, namespace, model_name, type) (
-            (
-                label_replace(rate(vllm:prompt_tokens_total[5m]), "type", "prompt", "", "")
-              or
-                label_replace(rate(vllm:generation_tokens_total[5m]), "type", "generation", "", "")
-            )
-            * on (namespace) group_left (client) (
-                namespace:client:info
-              or on (namespace)
-                label_replace(group by (namespace) (vllm:prompt_tokens_total), "client", "unattributed", "", "")
-            )
+              (
+                  label_replace(rate(vllm:prompt_tokens_total[5m]), "type", "prompt", "", "")
+                or
+                  label_replace(rate(vllm:generation_tokens_total[5m]), "type", "generation", "", "")
+              )
+            * on (namespace) group_left (client)
+              (
+                  namespace:client:info
+                or on (namespace)
+                  label_replace(group by (namespace) (vllm:prompt_tokens_total), "client", "unattributed", "", "")
+              )
           )

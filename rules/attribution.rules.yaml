@@ -24,40 +24,57 @@ groups:
     # The hourly rules count samples of these series: keep this at 1m.
     interval: 1m
     rules:
+      # Who owns each namespace (the client), and which link of the attribution chain said so?
       # Attribution chain: namespace label `client`, else the requester
       # annotation (may hold any username, e.g. a@b.com), else unattributed.
       - record: namespace:client:info
         expr: |
           group by (namespace, client, attribution_source) (
-              label_replace(label_replace(kube_namespace_labels{label_client!=""},
-                "client", "$1", "label_client", "(.+)"), "attribution_source", "label", "", "")
+                label_replace(
+                  label_replace(kube_namespace_labels{label_client!=""}, "client", "$1", "label_client", "(.+)"),
+                  "attribution_source", "label", "", ""
+                )
+              or on (namespace)
+                label_replace(
+                  label_replace(
+                    kube_namespace_annotations{annotation_openshift_io_requester!=""},
+                    "client", "$1", "annotation_openshift_io_requester", "(.+)"
+                  ),
+                  "attribution_source", "requester", "", ""
+                )
             or on (namespace)
-              label_replace(label_replace(kube_namespace_annotations{annotation_openshift_io_requester!=""},
-                "client", "$1", "annotation_openshift_io_requester", "(.+)"), "attribution_source", "requester", "", "")
-            or on (namespace)
-              label_replace(label_replace(kube_namespace_labels,
-                "client", "unattributed", "", ""), "attribution_source", "none", "", "")
+              label_replace(
+                label_replace(kube_namespace_labels, "client", "unattributed", "", ""),
+                "attribution_source", "none", "", ""
+              )
           )
 
+      # Is each pod an inference server, a workbench (notebook) or something else?
       - record: pod:workload_type:info
         expr: |
           (
-              label_replace(group by (namespace, pod) (kube_pod_labels{label_serving_kserve_io_inferenceservice!=""}),
-                "workload_type", "inference", "", "")
+                label_replace(
+                  group by (namespace, pod) (kube_pod_labels{label_serving_kserve_io_inferenceservice!=""}),
+                  "workload_type", "inference", "", ""
+                )
+              or on (namespace, pod)
+                label_replace(
+                  group by (namespace, pod) (kube_pod_labels{label_notebook_name!=""}),
+                  "workload_type", "workbench", "", ""
+                )
             or on (namespace, pod)
-              label_replace(group by (namespace, pod) (kube_pod_labels{label_notebook_name!=""}),
-                "workload_type", "workbench", "", "")
-            or on (namespace, pod)
-              label_replace(group by (namespace, pod) (kube_pod_labels),
-                "workload_type", "other", "", "")
+              label_replace(group by (namespace, pod) (kube_pod_labels), "workload_type", "other", "", "")
           )
 
+      # How many GPUs does each running pod request?
       # GPUs requested by running pods, per pod.
       - record: pod:gpu_requested:count
-        expr: |
-          sum by (namespace, pod, node) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)
-            and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)
+        expr: |2
+            sum by (namespace, pod, node) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)
+          and on (namespace, pod)
+            (kube_pod_status_phase{phase="Running"} == 1)
 
+      # How busy is each GPU right now (0..1)?
       # Busy = graphics engine active (GR_ENGINE_UTIL_RATIO is the former
       # GR_ENGINE_ACTIVE field); without profiling fields fall back to
       # GPU_UTIL_RATIO (already 0..1) and mark the series degraded.
@@ -66,62 +83,69 @@ groups:
           (
               label_replace(DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, "degraded", "false", "", "")
             or
-              label_replace(DCGM_FI_DEV_GPU_UTIL_RATIO unless on (UUID) DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO,
-                "degraded", "true", "", "")
+              label_replace(
+                DCGM_FI_DEV_GPU_UTIL_RATIO unless on (UUID) DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO,
+                "degraded", "true", "", ""
+              )
           )
 
+      # How much of each GPU's compute (streaming multiprocessors) is active right now (0..1)?
       - record: gpu:efficiency:ratio
-        expr: DCGM_FI_PROF_SM_UTIL_RATIO
+        expr: |
+          DCGM_FI_PROF_SM_UTIL_RATIO
 
+      # Which pod holds each GPU, for which client and workload type?
       # Share of a GPU held by each running GPU-requesting pod: 1, or 1/n when
       # n pods are reported on one UUID (sharing, alerted separately), so a GPU
       # is never counted twice. Carries client and workload_type; a namespace or
       # pod missing from kube-state-metrics falls back to unattributed / other,
       # built from the GPU side, so usage is never dropped.
       - record: gpu:allocated:share
-        expr: |
-          (
-              group without (degraded) (gpu:busy:ratio{pod!=""})
-            and on (namespace, pod) pod:gpu_requested:count
-          )
-          / on (UUID) group_left ()
-          count by (UUID) (
-              group without (degraded) (gpu:busy:ratio{pod!=""})
-            and on (namespace, pod) pod:gpu_requested:count
-          )
-          * on (namespace) group_left (client) (
-              namespace:client:info
-            or on (namespace)
-              label_replace(group by (namespace) (gpu:busy:ratio{pod!=""}), "client", "unattributed", "", "")
-          )
-          * on (namespace, pod) group_left (workload_type) (
-              pod:workload_type:info
-            or on (namespace, pod)
-              label_replace(group by (namespace, pod) (gpu:busy:ratio{pod!=""}), "workload_type", "other", "", "")
-          )
+        expr: |2
+                (group without (degraded) (gpu:busy:ratio{pod!=""}) and on (namespace, pod) pod:gpu_requested:count)
+              / on (UUID) group_left ()
+                count by (UUID) (
+                  group without (degraded) (gpu:busy:ratio{pod!=""}) and on (namespace, pod) pod:gpu_requested:count
+                )
+            * on (namespace) group_left (client)
+              (
+                  namespace:client:info
+                or on (namespace)
+                  label_replace(group by (namespace) (gpu:busy:ratio{pod!=""}), "client", "unattributed", "", "")
+              )
+          * on (namespace, pod) group_left (workload_type)
+            (
+                pod:workload_type:info
+              or on (namespace, pod)
+                label_replace(group by (namespace, pod) (gpu:busy:ratio{pod!=""}), "workload_type", "other", "", "")
+            )
 
+      # How many GPUs does each client hold right now, by workload type?
       - record: client:gpu_allocated:count
-        expr: sum by (client, workload_type) (gpu:allocated:share)
+        expr: |
+          sum by (client, workload_type) (gpu:allocated:share)
 
+      # How many GPUs' worth of busy time does each client use right now?
       # Busy GPUs per client: busy ratio weighted by the allocated share.
       - record: client:gpu_busy:sum
         expr: |
           sum by (client, workload_type) (
-            gpu:busy:ratio
+              gpu:busy:ratio
             * ignoring (degraded, client, workload_type) group_left (client, workload_type)
-            gpu:allocated:share
+              gpu:allocated:share
           )
 
+      # How much of that busy number comes from the coarse GPU_UTIL fallback?
       # The part of client:gpu_busy:sum measured with the GPU_UTIL fallback
       # (degraded="true"); 0 for clients with no degraded GPU.
       - record: client:gpu_busy_degraded:sum
         expr: |
           (
-            sum by (client, workload_type) (
-              gpu:busy:ratio{degraded="true"}
-              * ignoring (degraded, client, workload_type) group_left (client, workload_type)
-              gpu:allocated:share
-            )
-          or
-            client:gpu_busy:sum * 0
+              sum by (client, workload_type) (
+                  gpu:busy:ratio{degraded="true"}
+                * ignoring (degraded, client, workload_type) group_left (client, workload_type)
+                  gpu:allocated:share
+              )
+            or
+              client:gpu_busy:sum * 0
           )
