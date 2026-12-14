@@ -1,9 +1,10 @@
 # Alerts (evaluated on Prometheus A, sent to the Alertmanager given as a
 # parameter). Raw input names, each used in exactly one rule:
-#   DCGM_FI_DEV_XID_ERROR (dcgm-exporter 4.9.0 name)          -> GpuXidError
+#   DCGM_FI_DEV_XID_ERROR (dcgm-exporter 4.9.0 name)          -> gpu:xid_new:code
 #   job label of the DCGM scrape target, matched as .*dcgm.*  -> DcgmExporterDown
-#     (not yet confirmed live)
-# All other inputs are the recorded series of rules/attribution.rules.yaml.
+# All other inputs are recorded series of rules/attribution.rules.yaml,
+# capacity.rules.yaml (gpu:owner:info, client:gpu_busy_source:info) and
+# health.rules.yaml (node:gpu_maintenance:info).
 groups:
   - name: gpu-alerts
     interval: 1m
@@ -12,18 +13,26 @@ groups:
       # PLACEHOLDER, team to decide (see README): idle_threshold = 0.05 (busy
       # below 5% of allocated GPUs) and idle_for = 2h. Change
       # rules/tests/alerts.test.yaml with them.
+      # The 2h duration also covers a vLLM pod loading its model (allocated,
+      # busy 0) for its first minutes. degraded="true" = approximate busy.
       - alert: ClientGpuIdle
         expr: |2
-              client:gpu_busy:sum
-            /
-              client:gpu_allocated:count
-          < 0.05
+              (
+                  client:gpu_busy:sum
+                /
+                  client:gpu_allocated:count
+                < 0.05
+              )
+            * on (client, workload_type) group_left (degraded)
+              client:gpu_busy_source:info
         for: 2h
         labels:
           severity: warning
+          layer: accounting
         annotations:
           summary: Client {{ $labels.client }} holds GPUs that are almost idle
-          description: Client {{ $labels.client }} ({{ $labels.workload_type }}) kept its allocated GPUs {{ $value | humanizePercentage }} busy, below the idle threshold, for the idle duration.
+          description: Client {{ $labels.client }} ({{ $labels.workload_type }}) kept its allocated GPUs {{ $value | humanizePercentage }} busy, below the idle threshold, for the idle duration.{{ if eq $labels.degraded "true" }} Approximate, some of its GPUs have no profiling metrics and busy uses GPU_UTIL, which overstates use.{{ end }}
+          dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
       # Alert: two or more pods are reported on the same GPU.
       # One GPU, one pod is a design assumption; a share below 1 means several
@@ -34,20 +43,26 @@ groups:
         for: 5m
         labels:
           severity: warning
+          layer: accounting
         annotations:
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
           summary: More than one pod is reported on GPU {{ $labels.UUID }}
           description: Pod {{ $labels.namespace }}/{{ $labels.pod }} shares GPU {{ $labels.UUID }} with other pods. The design assumes one GPU per pod; usage of this GPU is split evenly between the pods and its attribution is not valid.
 
       # Alert: GPU metrics stopped arriving.
+      # A node in GPU maintenance (driver upgrade, cordoned) is expected to
+      # lose its exporter; GpuDriverUpgradeStuck covers a maintenance that hangs.
       - alert: DcgmExporterDown
         expr: |2
-              up{job=~".*dcgm.*"} == 0
+              (up{job=~".*dcgm.*"} == 0 unless on (node) node:gpu_maintenance:info)
             or
               absent(gpu:busy:ratio)
         for: 10m
         labels:
           severity: warning
+          layer: monitoring
         annotations:
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
           summary: DCGM exporter target is down or no GPU metrics arrive
           description: GPU metrics are missing, so GPU usage is not being counted.
 
@@ -56,16 +71,20 @@ groups:
       # pods is not detected here (nothing goes uncounted); DcgmExporterDown
       # covers a down exporter target.
       - alert: GpuNodeWithoutMetrics
-        expr: |
-          count by (node) (
-              pod:gpu_requested:count
-            unless on (namespace, pod)
-              gpu:allocated:share
-          )
+        expr: |2
+              count by (node) (
+                  pod:gpu_requested:count
+                unless on (namespace, pod)
+                  gpu:allocated:share
+              )
+            unless on (node)
+              node:gpu_maintenance:info
         for: 10m
         labels:
           severity: warning
+          layer: monitoring
         annotations:
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
           summary: GPU node {{ $labels.node }} runs GPU pods without GPU metrics
           description: '{{ $value }} running GPU pod(s) on node {{ $labels.node }} have no DCGM metrics, so their GPU usage is not counted.'
 
@@ -77,16 +96,18 @@ groups:
         for: 30m
         labels:
           severity: info
+          layer: accounting
         annotations:
+          dashboard: /d/gpu-clients/gpu-clients?var-client=unattributed
           summary: Namespace {{ $labels.namespace }} uses GPUs but has no owner
           description: Namespace {{ $labels.namespace }} has neither a client label nor an openshift.io/requester annotation, so its GPU usage is reported as unattributed. Run the attribution helper or label the namespace.
 
-      # Alert: a GPU reported a new XID (driver error) code.
+      # Which GPUs reported a new XID (driver error) code in the last 10 minutes, and which code?
       # The gauge holds the last XID code seen on the GPU and has no series
-      # until a first XID (absence must not alert). Fire on a new code: the
-      # value is non-zero and was not the same, unchanged, 10 minutes ago.
-      # The same code repeating cannot be told apart (no counter exists).
-      - alert: GpuXidError
+      # until a first XID (absence must not alert). New code: the value is
+      # non-zero and was not the same, unchanged, 10 minutes ago. The same
+      # code repeating cannot be told apart (no counter exists).
+      - record: gpu:xid_new:code
         expr: |2
             DCGM_FI_DEV_XID_ERROR > 0
           unless
@@ -95,11 +116,55 @@ groups:
               and
                 changes(DCGM_FI_DEV_XID_ERROR[10m]) == 0
             )
+
+      # Alert: a GPU reported an XID caused by the application (13, 31, 43, 45).
+      # Graphics engine exception, memory page fault, stopped processing and
+      # preemptive cleanup: the workload's bug, not the hardware's.
+      - alert: GpuXidApplication
+        expr: |2
+              (
+                  gpu:xid_new:code == 13
+                or
+                  gpu:xid_new:code == 31
+                or
+                  gpu:xid_new:code == 43
+                or
+                  gpu:xid_new:code == 45
+              )
+            * on (UUID) group_left (client, workload_type, model)
+              gpu:owner:info
+        labels:
+          severity: warning
+          layer: workload
+        annotations:
+          summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} caused XID {{ $value }} on GPU {{ $labels.UUID }}
+          description: GPU {{ $labels.UUID }} on {{ $labels.hostname }} reported XID {{ $value }} while used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}). This XID comes from the application (bad memory access or a killed CUDA context), not the hardware. Tell the owner; the GPU is fine.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+
+      # Alert: a GPU reported a hardware or driver XID (every code except 13, 31, 43, 45).
+      # Includes 48 (double-bit ECC), 63/64 (row remapping), 74 (NVLink),
+      # 79 (fallen off the bus), 92 (high single-bit ECC), 94/95 (contained /
+      # uncontained ECC), 119/120 (GSP). An unknown code counts as hardware.
+      - alert: GpuXidHardware
+        expr: |2
+            gpu:xid_new:code
+          unless
+            (
+                gpu:xid_new:code == 13
+              or
+                gpu:xid_new:code == 31
+              or
+                gpu:xid_new:code == 43
+              or
+                gpu:xid_new:code == 45
+            )
         labels:
           severity: critical
+          layer: hardware
         annotations:
           summary: GPU {{ $labels.UUID }} reported XID error {{ $value }}
-          description: GPU {{ $labels.UUID }} reported XID error {{ $value }}. Check the node kernel log and the NVIDIA XID catalogue.
+          description: GPU {{ $labels.UUID }} on {{ $labels.hostname }} reported hardware or driver XID {{ $value }}. Check the node kernel log and the NVIDIA XID catalogue; drain the node if the code needs a GPU reset.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
       # Alert: the finalized number for the last hour was not written.
       # The hourly heartbeat is written every hour, so a gap means a lost
@@ -112,6 +177,8 @@ groups:
             count_over_time(client:gpu_hour_heartbeat_v1:1h[3h])
         labels:
           severity: warning
+          layer: accounting
         annotations:
+          dashboard: /d/gpu-clients/gpu-clients
           summary: The finalized hourly GPU usage sample was not written
           description: No client:gpu_hour_heartbeat_v1:1h sample in the last 65 minutes, so the last hour has no finalized numbers. Treat that hour as incomplete; check that Prometheus A evaluates the gpu-hourly-v1 group.

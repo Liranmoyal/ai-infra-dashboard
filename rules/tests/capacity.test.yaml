@@ -1,0 +1,310 @@
+# Capacity, saturation and fault alerts. Only rules/capacity.rules.yaml is
+# loaded; the recorded series it reads from the other rule files are given as
+# input. Each alert is tested at 75% (quiet), 85% (warning) and 95% (critical).
+# Firing alerts are read from the ALERTS series, counted by the labels that
+# matter, so the tests do not repeat every label and annotation.
+rule_files:
+  - ../capacity.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: test_fleet_capacity_and_full_but_idle
+    interval: 1m
+    input_series:
+      # One GPU per model; the allocated share sets the model's allocated ratio.
+      - series: 'gpu:busy:ratio{UUID="g75", modelName="M75", degraded="false"}'
+        values: '0.1x130'
+      - series: 'gpu:busy:ratio{UUID="g85", modelName="M85", degraded="false"}'
+        values: '0.1x130'
+      - series: 'gpu:busy:ratio{UUID="g95", modelName="M95", degraded="true"}'
+        values: '0.1x130'
+      - series: 'gpu:allocated:share{UUID="g75", modelName="M75", namespace="ns", pod="p75", client="c1", workload_type="training"}'
+        values: '0.75x130'
+      - series: 'gpu:allocated:share{UUID="g85", modelName="M85", namespace="ns", pod="p85", client="c1", workload_type="training"}'
+        values: '0.85x130'
+      - series: 'gpu:allocated:share{UUID="g95", modelName="M95", namespace="ns", pod="p95", client="c1", workload_type="training"}'
+        values: '0.95x130'
+    promql_expr_test:
+      - expr: count by (alertname, severity, modelName) (ALERTS{alertstate="firing", alertname="GpuModelCapacity"})
+        eval_time: 31m
+        exp_samples:
+          - labels: '{alertname="GpuModelCapacity", severity="warning", modelName="M85"}'
+            value: 1
+          - labels: '{alertname="GpuModelCapacity", severity="critical", modelName="M95"}'
+            value: 1
+      - expr: count by (alertname, modelName, degraded) (ALERTS{alertstate="firing", alertname="GpuFleetFullButIdle"})
+        eval_time: 1h59m
+        exp_samples: []
+      - expr: count by (alertname, modelName, degraded) (ALERTS{alertstate="firing", alertname="GpuFleetFullButIdle"})
+        eval_time: 2h1m
+        exp_samples:
+          - labels: '{alertname="GpuFleetFullButIdle", modelName="M95", degraded="true"}'
+            value: 1
+      # No Kueue metrics at all: no Kueue alert.
+      - expr: count(ALERTS{alertname=~"Kueue.*"})
+        eval_time: 2h1m
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: GpuModelCapacity
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: platform
+              modelName: M85
+            exp_annotations:
+              summary: GPU model M85 is 85% allocated
+              description: 85% of the M85 GPUs are allocated, at or above the warning level. Plan capacity or reclaim idle GPUs.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-model=M85
+          - exp_labels:
+              severity: critical
+              layer: platform
+              modelName: M95
+            exp_annotations:
+              summary: GPU model M95 is 95% allocated
+              description: 95% of the M95 GPUs are allocated, at or above the critical level. The allocated GPUs are 10% busy. New GPU pods of this model will stay Pending. If busy is low, reclaim idle GPUs before adding nodes.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-model=M95
+
+  - name: test_kueue_quota_blocked_and_idle
+    interval: 1m
+    input_series:
+      - series: 'cluster_queue:client:info{cluster_queue="q75", client="c75"}'
+        values: '1x130'
+      - series: 'cluster_queue:client:info{cluster_queue="q85", client="c85"}'
+        values: '1x130'
+      - series: 'cluster_queue:client:info{cluster_queue="q95", client="c95"}'
+        values: '1x130'
+      - series: 'cluster_queue:client:info{cluster_queue="qblk", client="cblk"}'
+        values: '1x130'
+      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="q75", flavor="f", resource="nvidia.com/gpu"}'
+        values: '20x130'
+      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="q75", flavor="f", resource="nvidia.com/gpu"}'
+        values: '15x130'
+      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="q85", flavor="f", resource="nvidia.com/gpu"}'
+        values: '20x130'
+      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="q85", flavor="f", resource="nvidia.com/gpu"}'
+        values: '17x130'
+      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="q95", flavor="f", resource="nvidia.com/gpu"}'
+        values: '20x130'
+      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="q95", flavor="f", resource="nvidia.com/gpu"}'
+        values: '19x130'
+      - series: 'kueue_pending_workloads{cluster_queue="q95", status="inadmissible"}'
+        values: '0x130'
+      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="qblk", flavor="f", resource="nvidia.com/gpu"}'
+        values: '1x130'
+      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="qblk", flavor="f", resource="nvidia.com/gpu"}'
+        values: '1x130'
+      - series: 'kueue_pending_workloads{cluster_queue="qblk", status="inadmissible"}'
+        values: '1x130'
+      # Client c95 holds one GPU that is 10% busy.
+      - series: 'client:gpu_busy:sum{client="c95", workload_type="training"}'
+        values: '0.1x130'
+      - series: 'client:gpu_allocated:count{client="c95", workload_type="training"}'
+        values: '1x130'
+      - series: 'gpu:allocated:share{UUID="k1", client="c95", workload_type="training"}'
+        values: '1x130'
+      - series: 'gpu:busy:ratio{UUID="k1", degraded="false"}'
+        values: '0.1x130'
+    promql_expr_test:
+      - expr: count by (alertname, severity, client) (ALERTS{alertstate="firing", alertname=~"KueueClientBlocked|KueueQuotaUsage"})
+        eval_time: 31m
+        exp_samples:
+          - labels: '{alertname="KueueClientBlocked", severity="critical", client="cblk"}'
+            value: 1
+      - expr: count by (alertname, severity, client) (ALERTS{alertstate="firing", alertname=~"KueueClientBlocked|KueueQuotaUsage"})
+        eval_time: 61m
+        exp_samples:
+          - labels: '{alertname="KueueClientBlocked", severity="critical", client="cblk"}'
+            value: 1
+          - labels: '{alertname="KueueQuotaUsage", severity="warning", client="c85"}'
+            value: 1
+          - labels: '{alertname="KueueQuotaUsage", severity="critical", client="c95"}'
+            value: 1
+      - expr: count by (alertname, client, degraded) (ALERTS{alertstate="firing", alertname="KueueQuotaIdle"})
+        eval_time: 2h1m
+        exp_samples:
+          - labels: '{alertname="KueueQuotaIdle", client="c95", degraded="false"}'
+            value: 1
+
+  - name: test_gpu_memory_skips_only_vllm_pods
+    interval: 1m
+    input_series:
+      - series: 'gpu:fb_used:bytes{UUID="f75", gpu="0", hostname="n1"}'
+        values: '75x20'
+      - series: 'gpu:fb_used:bytes{UUID="f85", gpu="1", hostname="n1"}'
+        values: '85x20'
+      - series: 'gpu:fb_used:bytes{UUID="f95", gpu="2", hostname="n1"}'
+        values: '95x20'
+      - series: 'gpu:fb_used:bytes{UUID="fvllm", gpu="3", hostname="n1"}'
+        values: '95x20'
+      - series: 'gpu:fb_used:bytes{UUID="ftriton", gpu="4", hostname="n1"}'
+        values: '95x20'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID="f75"}'
+        values: '100x20'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID="f85"}'
+        values: '100x20'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID="f95"}'
+        values: '100x20'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID="fvllm"}'
+        values: '100x20'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID="ftriton"}'
+        values: '100x20'
+      - series: 'gpu:busy:ratio{UUID="f75", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="f85", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="f95", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="fvllm", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="ftriton", degraded="false"}'
+        values: '0.5x20'
+      # f95 is held by a training pod, fvllm by a vLLM pod (it exports KV
+      # cache metrics), ftriton by an inference pod that exports none.
+      - series: 'gpu:assignment_info{UUID="f95", namespace="ns", pod="train", client="c1", workload_type="training", model="-"}'
+        values: '1x20'
+      - series: 'gpu:assignment_info{UUID="fvllm", namespace="ns", pod="vllm", client="c1", workload_type="inference", model="m"}'
+        values: '1x20'
+      - series: 'gpu:assignment_info{UUID="ftriton", namespace="ns", pod="triton", client="c1", workload_type="inference", model="t"}'
+        values: '1x20'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="vllm", model_name="m"}'
+        values: '0.5x20'
+    promql_expr_test:
+      - expr: count by (severity, UUID, pod, client) (ALERTS{alertstate="firing", alertname="GpuMemoryUsage"})
+        eval_time: 16m
+        exp_samples:
+          - labels: '{severity="warning", UUID="f85", client="none"}'
+            value: 1
+          - labels: '{severity="critical", UUID="f95", pod="train", client="c1"}'
+            value: 1
+          - labels: '{severity="critical", UUID="ftriton", pod="triton", client="c1"}'
+            value: 1
+
+  - name: test_vllm_kv_cache_needs_waiting_or_preemption_for_critical
+    interval: 1m
+    input_series:
+      - series: 'namespace:client:info{namespace="ns", client="team", attribution_source="label"}'
+        values: '1x20'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k75", model_name="m"}'
+        values: '0.75x20'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k85", model_name="m"}'
+        values: '0.85x20'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k95", model_name="m"}'
+        values: '0.95x20'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="kwait", model_name="m"}'
+        values: '0.95x20'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="kpreempt", model_name="m"}'
+        values: '0.95x20'
+      - series: 'vllm:num_requests_waiting{namespace="ns", pod="k95", model_name="m"}'
+        values: '0x20'
+      - series: 'vllm:num_requests_waiting{namespace="ns", pod="kwait", model_name="m"}'
+        values: '2x20'
+      - series: 'vllm:num_preemptions_total{namespace="ns", pod="kpreempt", model_name="m"}'
+        values: '0+1x20'
+    promql_expr_test:
+      - expr: count by (alertname, severity, pod, client) (ALERTS{alertstate="firing", alertname=~"Vllm.*"})
+        eval_time: 11m
+        exp_samples:
+          - labels: '{alertname="VllmKvCacheUsage", severity="warning", pod="k85", client="team"}'
+            value: 1
+          - labels: '{alertname="VllmKvCacheUsage", severity="warning", pod="k95", client="team"}'
+            value: 1
+          - labels: '{alertname="VllmSaturated", severity="critical", pod="kwait", client="team"}'
+            value: 1
+          - labels: '{alertname="VllmSaturated", severity="critical", pod="kpreempt", client="team"}'
+            value: 1
+
+  - name: test_temperature_and_clock_throttle
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{UUID="t75", hostname="n1"}'
+        values: '75x20'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{UUID="t85", hostname="n1"}'
+        values: '85x20'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{UUID="t95", hostname="n1"}'
+        values: '95x20'
+      # 85% hot and already throttled for heat: only the throttle alert shows.
+      - series: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS{UUID="thot", hostname="n1"}'
+        values: '85x20'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{UUID="t75"}'
+        values: '100x20'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{UUID="t85"}'
+        values: '100x20'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{UUID="t95"}'
+        values: '100x20'
+      - series: 'DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{UUID="thot"}'
+        values: '100x20'
+      # Clock event reasons: 64 HW thermal, 12 = 8 HW slowdown + 4 SW power
+      # cap, 4 SW power cap only (normal), 1 idle (normal).
+      - series: 'DCGM_FI_DEV_CLOCKS_EVENT_REASONS{UUID="thot", hostname="n1"}'
+        values: '64x20'
+      - series: 'DCGM_FI_DEV_CLOCKS_EVENT_REASONS{UUID="tslow", hostname="n1"}'
+        values: '12x20'
+      - series: 'DCGM_FI_DEV_CLOCKS_EVENT_REASONS{UUID="tcap", hostname="n1"}'
+        values: '4x20'
+      - series: 'DCGM_FI_DEV_CLOCKS_EVENT_REASONS{UUID="tidle", hostname="n1"}'
+        values: '1x20'
+      - series: 'gpu:busy:ratio{UUID="t75", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="t85", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="t95", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="thot", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="tslow", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="tcap", degraded="false"}'
+        values: '0.5x20'
+      - series: 'gpu:busy:ratio{UUID="tidle", degraded="false"}'
+        values: '0.5x20'
+    promql_expr_test:
+      - expr: count by (alertname, severity, UUID, reason) (ALERTS{alertstate="firing", alertname=~"GpuTemperature|GpuClockThrottle"})
+        eval_time: 11m
+        exp_samples:
+          - labels: '{alertname="GpuTemperature", severity="warning", UUID="t85"}'
+            value: 1
+          - labels: '{alertname="GpuTemperature", severity="critical", UUID="t95"}'
+            value: 1
+          - labels: '{alertname="GpuClockThrottle", severity="warning", UUID="thot", reason="hw_thermal_slowdown"}'
+            value: 1
+          - labels: '{alertname="GpuClockThrottle", severity="critical", UUID="tslow", reason="hw_slowdown"}'
+            value: 1
+
+  - name: test_prometheus_storage
+    interval: 1m
+    input_series:
+      # prometheus-raw uses 85 of 100 bytes, prometheus-agg 95 of 100.
+      - series: 'prometheus_tsdb_storage_blocks_bytes{job="prometheus-raw"}'
+        values: '70x40'
+      - series: 'prometheus_tsdb_wal_storage_size_bytes{job="prometheus-raw"}'
+        values: '10x40'
+      - series: 'prometheus_tsdb_head_chunks_storage_size_bytes{job="prometheus-raw"}'
+        values: '5x40'
+      - series: 'prometheus_tsdb_storage_blocks_bytes{job="prometheus-agg"}'
+        values: '95x40'
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="m", persistentvolumeclaim="data-prometheus-raw-0"}'
+        values: '100x40'
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="m", persistentvolumeclaim="data-prometheus-agg-0"}'
+        values: '100x40'
+    promql_expr_test:
+      - expr: count by (severity, job) (ALERTS{alertstate="firing", alertname="PrometheusStorage"})
+        eval_time: 31m
+        exp_samples:
+          - labels: '{severity="warning", job="prometheus-raw"}'
+            value: 1
+          - labels: '{severity="critical", job="prometheus-agg"}'
+            value: 1
+
+  - name: test_prometheus_storage_quiet_below_warning
+    interval: 1m
+    input_series:
+      - series: 'prometheus_tsdb_storage_blocks_bytes{job="prometheus-raw"}'
+        values: '75x40'
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="m", persistentvolumeclaim="data-prometheus-raw-0"}'
+        values: '100x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="PrometheusStorage"})
+        eval_time: 39m
+        exp_samples: []

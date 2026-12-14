@@ -6,6 +6,7 @@
 # Clocks
 DCGM_FI_DEV_SM_CLOCK_HERTZ, gauge, SM clock frequency in hertz.
 DCGM_FI_DEV_MEMORY_CLOCK_HERTZ, gauge, Memory clock frequency in hertz.
+DCGM_FI_DEV_CLOCKS_EVENT_REASONS, gauge, Bit mask of why clocks are reduced (read by the GpuClockThrottle alert).
 # DCGM_FI_DEV_VIDEO_CLOCK_HERTZ,      gauge, Video clock frequency in hertz.
 # DCGM_FI_DEV_SM_APP_CLOCK_HERTZ,     gauge, SM application clock target in hertz.
 # DCGM_FI_DEV_MEMORY_APP_CLOCK_HERTZ, gauge, Memory application clock target in hertz.

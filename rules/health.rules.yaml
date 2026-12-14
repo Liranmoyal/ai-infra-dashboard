@@ -1,0 +1,189 @@
+# Health of the collectors and of the platform around the GPUs (evaluated on
+# Prometheus A). A broken collector hides problems silently; these alerts make
+# it loud. Raw inputs read here:
+#   kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state} (KSM node label
+#     allowlist), kube_node_spec_unschedulable                -> node:gpu_maintenance:info
+#   kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name} (KSM pod label
+#     allowlist), kube_pod_status_phase, kube_pod_container_resource_requests
+#                                                             -> KueueReservedNotAllocated
+#   up{job=...}, prometheus_remote_storage_samples_failed_total,
+#   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_start_time
+groups:
+  - name: gpu-health
+    interval: 1m
+    rules:
+      # Which nodes are in GPU maintenance right now: a GPU Operator driver upgrade in progress, or cordoned?
+      # Alerts that are expected during maintenance (exporter down, pods
+      # restarting) use `unless on (node)` with this series.
+      - record: node:gpu_maintenance:info
+        expr: |2
+              group by (node) (
+                kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!="",label_nvidia_com_gpu_driver_upgrade_state!="upgrade-done"}
+              )
+            or
+              group by (node) (kube_node_spec_unschedulable == 1)
+
+      # Which GPUs are held by pods that Kueue does not manage, and by whom?
+      # Holder labels are renamed so they can sit next to the blocked pod's labels.
+      - record: gpu:non_kueue_holder:info
+        expr: |
+          label_replace(
+            label_replace(
+              label_replace(
+                  group by (UUID, gpu, hostname, namespace, pod, client) (gpu:assignment_info)
+                unless on (namespace, pod)
+                  kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                "holder_namespace", "$1", "namespace", "(.+)"
+              ),
+              "holder_pod", "$1", "pod", "(.+)"
+            ),
+            "holder_client", "$1", "client", "(.+)"
+          )
+
+      # Alert: a GPU driver upgrade on a node failed.
+      - alert: GpuDriverUpgradeStuck
+        expr: |
+          group by (node, upgrade_state) (
+            label_replace(
+              kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state="upgrade-failed"},
+              "upgrade_state", "$1", "label_nvidia_com_gpu_driver_upgrade_state", "(.+)"
+            )
+          )
+        for: 5m
+        labels:
+          severity: critical
+          layer: platform
+          reason: failed
+        annotations:
+          summary: GPU driver upgrade failed on node {{ $labels.node }}
+          description: The GPU Operator reports upgrade-failed on node {{ $labels.node }}. Its GPUs stay unusable and the maintenance alerts for this node are silenced. Check the nvidia-driver-daemonset pod logs on the node.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
+
+      # Alert: a GPU driver upgrade on a node has not finished after an hour.
+      - alert: GpuDriverUpgradeStuck
+        expr: |
+          group by (node, upgrade_state) (
+            label_replace(
+              kube_node_labels{label_nvidia_com_gpu_driver_upgrade_state!~"|upgrade-done|upgrade-failed"},
+              "upgrade_state", "$1", "label_nvidia_com_gpu_driver_upgrade_state", "(.+)"
+            )
+          )
+        for: 1h
+        labels:
+          severity: critical
+          layer: platform
+          reason: timeout
+        annotations:
+          summary: GPU driver upgrade on node {{ $labels.node }} is stuck in {{ $labels.upgrade_state }}
+          description: Node {{ $labels.node }} has been in GPU driver upgrade state {{ $labels.upgrade_state }} for more than an hour. The maintenance alerts for this node are silenced meanwhile. Check for pods that block the drain and the GPU Operator logs.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
+
+      # Alert: kube-state-metrics is down.
+      - alert: KubeStateMetricsDown
+        expr: |2
+              up{job="kube-state-metrics"} == 0
+            or
+              absent(up{job="kube-state-metrics"})
+        for: 5m
+        labels:
+          severity: critical
+          layer: monitoring
+        annotations:
+          summary: kube-state-metrics is down
+          description: Without kube-state-metrics, pods lose their client and GPU usage drifts to unattributed, so billing is wrong while it lasts. Restart the kube-state-metrics pod and check its logs.
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: finalized billing data does not reach Prometheus B.
+      # Remote write only sends the hourly _v1 series, so a lag of the sent
+      # timestamp is normal; failed samples, samples stuck pending, or B down are not.
+      - alert: RemoteWriteToAggFailing
+        expr: |2
+                increase(prometheus_remote_storage_samples_failed_total{job="prometheus-raw"}[1h]) > 0
+              or
+                prometheus_remote_storage_samples_pending{job="prometheus-raw"} > 0
+            or
+              up{job="prometheus-agg"} == 0
+        for: 15m
+        labels:
+          severity: critical
+          layer: monitoring
+        annotations:
+          summary: Finalized billing data is not reaching prometheus-agg
+          description: Remote write from prometheus-raw to prometheus-agg is failing, stuck, or prometheus-agg is down. Finalized hourly billing samples are lost once prometheus-raw drops them. Check the prometheus-agg pod and the remote write errors in the prometheus-raw log.
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: a Ready model pod has had no successful metrics scrape for 10 minutes.
+      # Pods younger than 15 minutes (loading the model) and nodes in GPU maintenance are left out.
+      - alert: VllmMetricsMissing
+        expr: |2
+              up{job="vllm"} == 0
+            and on (namespace, pod)
+              kube_pod_status_ready{condition="true"} == 1
+            and on (namespace, pod)
+              time() - kube_pod_start_time > 900
+          unless on (node)
+            node:gpu_maintenance:info
+        for: 10m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: No serving metrics from {{ $labels.namespace }}/{{ $labels.pod }}
+          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is Ready but its metrics endpoint fails. Its tokens, KV cache and latency are not counted and its serving alerts cannot fire. Check the prometheus.io annotations and the metrics port.
+          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
+
+      # Alert: Kueue is in use (LocalQueues exist) but its metrics do not arrive.
+      - alert: KueueMetricsMissing
+        expr: |2
+            group(ocpai_localqueue_info)
+          unless on ()
+            max(up{job="kueue"}) == 1
+        for: 15m
+        labels:
+          severity: warning
+          layer: monitoring
+        annotations:
+          summary: Kueue is used but its metrics do not arrive
+          description: LocalQueues exist but the kueue scrape job has no healthy target, so quota alerts and the Quota vs use panels are blind. Check the Kueue namespace PARAM in prometheus-raw.yml and the metrics service.
+          dashboard: /d/gpu-clients/gpu-clients
+
+      # Alert: Kueue admitted a GPU pod, but it stays Pending because a pod outside Kueue holds the GPU.
+      - alert: KueueReservedNotAllocated
+        expr: |2
+              (
+                  group by (namespace, pod, cluster_queue) (
+                    label_replace(
+                      kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name!=""},
+                      "cluster_queue", "$1", "label_kueue_x_k8s_io_cluster_queue_name", "(.+)"
+                    )
+                  )
+                and on (namespace, pod)
+                  kube_pod_status_phase{phase="Pending"} == 1
+                and on (namespace, pod)
+                  kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0
+              )
+            * on (cluster_queue) group_left (client)
+              cluster_queue:client:info
+            * on () group_left (holder_namespace, holder_pod, holder_client, UUID, gpu, hostname)
+              topk(1, gpu:non_kueue_holder:info)
+        for: 15m
+        labels:
+          severity: warning
+          layer: scheduling
+        annotations:
+          summary: Kueue reserved a GPU for {{ $labels.namespace }}/{{ $labels.pod }}, but {{ $labels.holder_namespace }}/{{ $labels.holder_pod }} holds it
+          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}, ClusterQueue {{ $labels.cluster_queue }}) was admitted by Kueue but has been Pending for 15 minutes. GPU {{ $labels.UUID }} on {{ $labels.hostname }} is held by {{ $labels.holder_namespace }}/{{ $labels.holder_pod }} (client {{ $labels.holder_client }}), which Kueue does not manage. Move that workload under Kueue or lower the quota to the GPUs Kueue really controls.
+          dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+
+      # Alert: always firing, so a missing Watchdog means Prometheus A or its alert path is down.
+      # Route it to a dead man's switch receiver in Alertmanager.
+      - alert: Watchdog
+        expr: |
+          vector(1)
+        labels:
+          severity: none
+          layer: monitoring
+        annotations:
+          summary: Alerting pipeline heartbeat
+          description: This alert always fires. If the receiver stops getting it, Prometheus A or the path to Alertmanager is down and no other alert can arrive.
+          dashboard: /d/serving-platform/serving-platform
