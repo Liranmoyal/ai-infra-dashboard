@@ -33,3 +33,19 @@ datasources:
       tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
       httpHeaderValue1: ${LOKI_TENANT}
       httpHeaderValue2: Bearer ${LOKI_TOKEN}
+  # LokiStack serves each tenant on its own path, so the application tenant (vLLM, operators outside
+  # openshift-*) needs its own data source. Same token.
+  - name: loki-application
+    uid: loki-application
+    type: loki
+    access: proxy
+    url: ${LOKI_APP_URL}
+    editable: false
+    jsonData:
+      tlsAuthWithCACert: true
+      httpHeaderName1: X-Scope-OrgID
+      httpHeaderName2: Authorization
+    secureJsonData:
+      tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
+      httpHeaderValue1: ${LOKI_APP_TENANT}
+      httpHeaderValue2: Bearer ${LOKI_TOKEN}
