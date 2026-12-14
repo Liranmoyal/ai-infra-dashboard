@@ -124,7 +124,7 @@ tools/attribute-namespaces.sh --apply    # labels namespaces that have only the 
 
 ## DCGM profiling overlay (recommended)
 
-By default the DCGM exporter does not publish profiling fields. Without them, efficiency (`DCGM_FI_PROF_SM_ACTIVE`-based) and the per-GPU limits panels are empty, and the dashboards fall back to `DCGM_FI_DEV_GPU_UTIL`, marked `degraded="true"`. The overlay adds a metrics file to the GPU Operator's exporter. It does touch the GPU Operator ClusterPolicy, so read `manifests/overlays/dcgm-profiling/kustomization.yaml` first. Steps are in that file's header; in short:
+By default the DCGM exporter does not publish profiling fields. Without them, efficiency (`DCGM_FI_PROF_SM_UTIL_RATIO`-based) and the per-GPU limits panels are empty, and busy falls back to `DCGM_FI_DEV_GPU_UTIL_RATIO`, marked `degraded="true"`. The overlay adds a metrics file to the GPU Operator's exporter. It does touch the GPU Operator ClusterPolicy, so read `manifests/overlays/dcgm-profiling/kustomization.yaml` first. Steps are in that file's header; in short:
 
 ```bash
 oc get clusterpolicy                                   # note the name
@@ -187,6 +187,17 @@ B loads the new blocks by itself (overlapping blocks are merged at the next comp
 ## Grafana
 
 Open the route (`oc -n ai-infra-monitoring get route grafana`) and sign in with your OpenShift login. Access goes through an OAuth proxy; a user may enter if they can `get` the `grafana` service in `ai-infra-monitoring` (for example, with the `view` role in that namespace). Dashboards are in the folder "GPU usage": GPU fleet, GPU clients, Serving and platform.
+
+## Alertmanager inhibit rules
+
+Some alerts describe the same incident from two sides. Alertmanager is yours, so nothing is shipped, but add these inhibit rules to its configuration (the full list with the YAML is in [docs/promql-guide.md, "Alertmanager inhibit rules (recommended)"](docs/promql-guide.md#alertmanager-inhibit-rules-recommended)):
+
+- `DcgmExporterDown` inhibits `GpuNodeWithoutMetrics` on the same `node`.
+- `KueueQuotaIdle` inhibits `ClientGpuIdle` (and `KueueQuotaUsage`) for the same `client`. `GpuFleetFullButIdle` has no client label and inhibits only `GpuModelCapacity`; keep it next to `ClientGpuIdle`, which names whom to ask.
+- `VllmMetricsMissing` inhibits `GpuMemoryUsage` on the same `namespace` and `pod` (a guard: the memory alert already skips vLLM scrape targets).
+- `RemoteWriteToAggFailing` inhibits `FinalizedHourMissing` and `FinalizedHourMissingInAgg`.
+
+Never inhibit `Watchdog`; route it to a dead man's switch receiver.
 
 ## PromQL guide
 

@@ -112,7 +112,7 @@ groups:
           layer: monitoring
         annotations:
           summary: kube-state-metrics is down
-          description: Without kube-state-metrics, pods lose their client and GPU usage drifts to unattributed, so billing is wrong while it lasts. Restart the kube-state-metrics pod and check its logs.
+          description: Without kube-state-metrics no GPU usage is counted at all (attribution needs each pod's GPU request and its namespace owner), and the hours it lasts are finalized as incomplete. Restart the kube-state-metrics pod and check its logs.
           dashboard: /d/serving-platform/serving-platform
 
       # Alert: finalized billing data does not reach Prometheus B.
