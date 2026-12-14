@@ -9,15 +9,10 @@ configMapGenerator:
     files:
       - ../../../rules/alerts.rules.yaml
       - ../../../rules/attribution.rules.yaml
+      - ../../../rules/dashboard.rules.yaml
       - ../../../rules/hourly.rules.yaml
   - name: grafana-dashboards
     files:
-      - ../../../dashboards/clients.json
-      - ../../../dashboards/errors-and-logs.json
-      - ../../../dashboards/gpu-by-model.json
-      - ../../../dashboards/hardware.json
-      - ../../../dashboards/inventory.json
-      - ../../../dashboards/llm-d.json
-      - ../../../dashboards/overview.json
-      - ../../../dashboards/platform.json
-      - ../../../dashboards/vllm.json
+      - ../../../dashboards/gpu-clients.json
+      - ../../../dashboards/gpu-fleet.json
+      - ../../../dashboards/serving-platform.json

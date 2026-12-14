@@ -15,7 +15,7 @@ done | grep -E '"[^"`]*\$\{[A-Za-z0-9_]+:regex\}[^"`]*"' || true)
 if [ -n "$bad" ]; then echo "FAIL :regex variable inside a double-quoted LogQL string:" >&2; echo "$bad" >&2; exit 1; fi
 
 dashboards=()
-for f in dashboards/vllm.json dashboards/llm-d.json; do [ -f "$f" ] && dashboards+=("$f"); done
+[ -f dashboards/serving-platform.json ] && dashboards+=(dashboards/serving-platform.json)
 if [ ${#dashboards[@]} -eq 0 ]; then echo "no serving dashboards yet"; exit 0; fi
 for f in "${fixtures[@]}"; do [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }; done
 

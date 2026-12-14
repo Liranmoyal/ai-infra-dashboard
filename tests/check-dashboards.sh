@@ -43,11 +43,11 @@ check_dir() {
       | select(($e | test("DCGM_")) and (any($vars[]; . as $v | $e | test("\\$\\{?" + $v + "\\b")) | not))
       | "\($t): \($e)"' "$f")
     if [ -n "$out" ]; then echo "FAIL $f: GPU panel without a variable:"; echo "$out"; fail=1; fi
-    if [ "$(basename "$f")" = clients.json ]; then
+    if [ "$(basename "$f")" = gpu-clients.json ]; then
       out=$(jq -r "$METRIC_NAMES"'
         .. | objects | select(has("targets")) | .title as $t | .targets[]? | (.expr // "")
         | metric_names[] | select(test("^(client|gpu|namespace):|_v1(:|$)") | not) | "\($t): \(.)"' "$f")
-      if [ -n "$out" ]; then echo "FAIL $f: clients.json may only query client:, gpu:, namespace: or _v1 names:"; echo "$out"; fail=1; fi
+      if [ -n "$out" ]; then echo "FAIL $f: gpu-clients.json may only query client:, gpu:, namespace: or _v1 names:"; echo "$out"; fail=1; fi
     fi
   done
   return "$fail"
