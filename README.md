@@ -205,4 +205,4 @@ Never inhibit `Watchdog`; route it to a dead man's switch receiver.
 
 ## Package contents
 
-`manifests/`, `dashboards/`, `rules/`, `tools/`, `docs/promql-guide.md`, `images.txt`, this file. `tools/` also holds developer scripts (`gen-*.py`, `sandbox.sh`, `operators.sh`, `capture-dcgm.sh`) that you do not need.
+`manifests/`, `dashboards/`, `rules/`, `tools/`, `docs/promql-guide.md`, `images.txt`, this file, all from the committed state of the repository. `tools/` also holds the generators and checks (`gen-*.py`, `check-alerts.py`) that you only need to change rules or dashboards. Check the tarball with the `.sha256` file next to it before you carry it in: `shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256` (or `sha256sum -c`).
