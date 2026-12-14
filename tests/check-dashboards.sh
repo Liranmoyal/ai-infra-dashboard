@@ -22,6 +22,11 @@ check_dir() {
     fi
     out=$(jq -r '.. | strings' "$f" | grep -owE "$MODELS" | sort -u | tr '\n' ' ')
     if [ -n "$out" ]; then echo "FAIL $f: literal GPU model name: $out"; fail=1; fi
+    # GPU panel = a query on raw DCGM; it must filter by a dashboard variable
+    # ($model, ${node}...), not only Grafana built-ins ($__...) or regex groups ($1).
+    out=$(jq -r '.. | objects | select(has("targets")) | .title as $t | .targets[]?
+      | (.expr // "") | select(test("DCGM_") and (test("\\$\\{?[A-Za-z]") | not)) | "\($t): \(.)"' "$f")
+    if [ -n "$out" ]; then echo "FAIL $f: GPU panel without a variable:"; echo "$out"; fail=1; fi
   done
   return "$fail"
 }

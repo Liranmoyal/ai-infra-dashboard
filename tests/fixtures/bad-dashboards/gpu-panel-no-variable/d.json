@@ -1,0 +1,3 @@
+{"uid": "gpu-no-var", "title": "GPU panel without variable", "panels": [
+  {"type": "timeseries", "title": "Power", "targets": [{"refId": "A", "expr": "DCGM_FI_DEV_POWER_USAGE"}]}
+]}
