@@ -1,0 +1,64 @@
+# Sandbox only: test jobs that show each Kueue state (the GPU is held by the demo model, outside Kueue).
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: cpu-batch
+  namespace: aid-demo
+  labels:
+    kueue.x-k8s.io/queue-name: default
+spec:
+  suspend: true
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: work
+          image: docker.io/vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+          command: [sleep, "3600"]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: 500m, memory: 1Gi}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gpu-train-a
+  namespace: aid-demo
+  labels:
+    kueue.x-k8s.io/queue-name: default
+spec:
+  suspend: true
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: work
+          image: docker.io/vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+          command: [sleep, "3600"]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi, nvidia.com/gpu: 1}
+            limits: {cpu: 500m, memory: 1Gi, nvidia.com/gpu: 1}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gpu-train-b
+  namespace: aid-demo
+  labels:
+    kueue.x-k8s.io/queue-name: default
+spec:
+  suspend: true
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: work
+          image: docker.io/vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+          command: [sleep, "3600"]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi, nvidia.com/gpu: 1}
+            limits: {cpu: 500m, memory: 1Gi, nvidia.com/gpu: 1}
