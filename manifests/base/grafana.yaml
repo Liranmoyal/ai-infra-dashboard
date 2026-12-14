@@ -22,6 +22,8 @@ spec:
             - {name: GF_SERVER_HTTP_PORT, value: "3000"}
             - {name: GF_AUTH_PROXY_ENABLED, value: "true"}
             - {name: GF_AUTH_PROXY_HEADER_NAME, value: X-Forwarded-User}
+            # Only the oauth-proxy sidecar (same pod, loopback) may set the user header.
+            - {name: GF_AUTH_PROXY_WHITELIST, value: 127.0.0.1}
             - {name: GF_AUTH_PROXY_HEADER_PROPERTY, value: username}
             - {name: GF_AUTH_PROXY_AUTO_SIGN_UP, value: "true"}
             - {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}
