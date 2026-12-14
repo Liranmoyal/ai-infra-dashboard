@@ -4,6 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fixture=fixtures/vllm.prom
+
+# A ${var:regex} value escapes '.' as '\.', which LogQL rejects inside a double-quoted string; use backticks.
+# shellcheck disable=SC2016  # the $ in the pattern is literal on purpose
+bad=$(for f in dashboards/*.json; do [ -f "$f" ] || continue
+  jq -r --arg f "$f" '.. | objects | select(.datasource.type? == "loki" and has("expr")) | "\($f): \(.expr)"' "$f"
+done | grep -E '"[^"`]*\$\{[A-Za-z0-9_]+:regex\}[^"`]*"' || true)
+if [ -n "$bad" ]; then echo "FAIL :regex variable inside a double-quoted LogQL string:" >&2; echo "$bad" >&2; exit 1; fi
+
 dashboards=()
 for f in dashboards/vllm.json dashboards/llm-d.json; do [ -f "$f" ] && dashboards+=("$f"); done
 if [ ${#dashboards[@]} -eq 0 ]; then echo "no serving dashboards yet"; exit 0; fi
