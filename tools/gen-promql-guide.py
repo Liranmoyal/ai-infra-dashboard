@@ -137,7 +137,7 @@ inhibit_rules:
 | Layer | Capacity | Saturation | Errors / faults | Health / down | Waste / idle |
 |---|---|---|---|---|---|
 | Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle | DcgmExporterDown | GpuFleetFullButIdle |
-| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
+| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked | KueueReservedNotAllocated | KueueMetricsMissing | KueueQuotaIdle |
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
 | Serving | dashboard only: KV cache usage per pod | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
@@ -157,7 +157,7 @@ problem. Tests are in `rules/tests/`.
 | Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
 | KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated (KV high alone: dashboard only); test `test_vllm_kv_cache_needs_waiting_or_preemption` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
-| XID error | XIDs 13, 31, 43, 45 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
+| XID error | XIDs 13, 31, 43, 45, 137 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
 | Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod unschedulable 15m while pods outside Kueue hold GPUs (an image pull does not count) | KueueReservedNotAllocated; tests `test_kueue_reserved_not_allocated_only_unschedulable`, `test_kueue_reserved_not_allocated_needs_a_non_kueue_holder` (health) |
 | Kueue quota full | A full quota is what a quota is for (KueueQuotaUsage only warns) | Full and reserved GPUs not busy (also with no pod running), or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; tests `test_kueue_quota_blocked_and_idle` (capacity), `test_kueue_quota_idle_with_no_running_pod` (kueue) |
 | Fleet fully allocated | Allocation is not use | Allocated at critical and busy below 30% | GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle` |
@@ -489,8 +489,13 @@ EXPLAIN = {
                "`group by (...)`: value 1."],
         labels="namespace, pod, model_name", pitfalls="The real saturation signal; KV usage alone is not."),
     "gpu:temperature_to_slowdown:ratio": dict(
-        steps=["`DCGM_FI_DEV_GPU_TEMP_CELSIUS / on (UUID) group_left () max by (UUID) (..._SLOWDOWN_CELSIUS > 0)`."],
-        labels="all DCGM labels", pitfalls="A GPU that reports slowdown 0 gives no series rather than infinity."),
+        steps=["`DCGM_FI_DEV_GPU_TEMP_CELSIUS / on (UUID) group_left () max by (UUID) (..._SLOWDOWN_CELSIUS > 0)`.",
+               "`or ... / (max by (UUID) (..._TEMP_CELSIUS) + max by (UUID) (..._TEMP_MARGIN_CELSIUS) > 0)`: a GPU "
+               "with no slowdown series uses current temperature plus its thermal margin (distance to the nearest "
+               "slowdown threshold) as the slowdown temperature."],
+        labels="all DCGM labels",
+        pitfalls="A GPU that reports slowdown 0 and no margin gives no series rather than infinity. The margin may "
+                 "count to a different slowdown threshold (software or hardware) than the slowdown field."),
     "gpu:clocks_event_fault:info": dict(
         steps=["`floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 8) % 2 == 1`: bit 0x8 set; same for 0x20, 0x40, 0x80.",
                "`label_replace(..., \"reason\", ...)` names each bit; `or` joins them."],
@@ -637,7 +642,9 @@ EXPLAIN = {
         pitfalls="A GPU node with no GPU pods is not detected here (nothing goes uncounted)."),
     "GpuResourceNotCounted": dict(
         steps=["`kube_node_status_capacity{resource=~\"nvidia_com_mig.*|nvidia_com_gpu_shared\"} > 0`: a node offers "
-               "MIG slices or renamed time-sliced GPUs, `group by (node, resource)`. `for: 15m`."],
+               "MIG slices or renamed time-sliced GPUs, `group by (node, resource)`.",
+               "`or label_replace(group by (node) ({job=\"dcgm-exporter\", GPU_I_ID!=\"\"}), \"resource\", ...)`: DCGM "
+               "series of a GPU instance, so MIG with the single strategy (still nvidia.com/gpu) is caught. `for: 15m`."],
         labels="node, resource",
         pitfalls="Every rule counts only nvidia.com/gpu requests, one pod per whole GPU; pods on these resources "
                  "are missing from usage and attribution, and nothing else says so."),
@@ -653,15 +660,23 @@ EXPLAIN = {
         labels="all DCGM labels",
         pitfalls="The same code repeating is not seen again (no counter exists by default). No series until a first XID."),
     "GpuXidApplication": dict(
-        steps=["`gpu:xid_new:code == 13 or ... == 45`: a new application XID (13, 31, 43, 45).",
+        steps=["`gpu:xid_new:code == 13 or ... == 137`: a new application XID (13, 31, 43, 45, 137).",
                "`* on (UUID) group_left (client, workload_type, model) gpu:owner:info`: who uses the GPU."],
         labels="DCGM labels plus client, workload_type, model",
         pitfalls="Warning, not critical: the workload caused it and the GPU is fine."),
     "GpuXidHardware": dict(
-        steps=["`gpu:xid_new:code unless (... == 13 or ... == 45)`: every other new code, so an unknown code counts "
+        steps=["`gpu:xid_new:code unless (... == 13 or ... == 137)`: every other new code, so an unknown code counts "
                "as hardware."],
         labels="all DCGM labels",
-        pitfalls="Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120."),
+        pitfalls="Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120, and on "
+                 "Blackwell 144-150 (NVLink5, replacing 74), 154, 155."),
+    "GpuFabricManagerDown": dict(
+        steps=["`min by (node, hostname) (DCGM_FI_DEV_FABRIC_MANAGER_STATUS > 0 != 3)`: GPUs whose Fabric Manager "
+               "status is neither 0 (not supported, PCIe GPUs) nor 3 (success).",
+               "`unless on (node) node:gpu_maintenance:info`: quiet while a driver upgrade restarts it. `for: 15m`."],
+        labels="node, hostname",
+        pitfalls="Needs DCGM_FI_DEV_FABRIC_MANAGER_STATUS from the dcgm-profiling overlay; without it, no series and "
+                 "no alert. Status 1 (not started) is expected for a few minutes after boot."),
     "FinalizedHourMissing": dict(
         steps=["`absent_over_time(client:gpu_hour_heartbeat_v1:1h[65m])`: no heartbeat in the last 65 minutes.",
                "`and on () count_over_time(...[3h])`: but there was one in the last 3 hours, so a fresh install "
