@@ -1,0 +1,32 @@
+.PHONY: check check-tools test-rules test-manifests test-dashboards package
+.DEFAULT_GOAL := check
+
+TOOLS := promtool kubectl jq shellcheck
+KUSTOMIZE := kubectl kustomize --load-restrictor=LoadRestrictionsNone
+
+check: check-tools test-rules test-manifests test-dashboards
+
+check-tools:
+	@missing=""; for t in $(TOOLS); do command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; done; \
+	if [ -n "$$missing" ]; then echo "missing tools:$$missing" >&2; exit 1; fi; \
+	echo "all tools present: $(TOOLS)"
+
+test-rules:
+	@set -e; files=$$(ls rules/*.rules.yaml 2>/dev/null || true); \
+	if [ -z "$$files" ]; then echo "no rules yet"; exit 0; fi; \
+	promtool check rules $$files; \
+	tests=$$(ls rules/tests/*.test.yaml 2>/dev/null || true); \
+	if [ -n "$$tests" ]; then promtool test rules $$tests; else echo "no rule tests yet"; fi
+
+test-manifests:
+	@set -e; if [ ! -f manifests/base/kustomization.yaml ]; then echo "no manifests yet"; exit 0; fi; \
+	$(KUSTOMIZE) manifests/base >/dev/null && echo "manifests/base renders"
+
+test-dashboards:
+	@set -e; files=$$(ls dashboards/*.json 2>/dev/null || true); \
+	if [ -z "$$files" ]; then echo "no dashboards yet"; exit 0; fi; \
+	for f in $$files; do jq empty "$$f"; done; echo "dashboards parse"; \
+	if [ -x tests/check-dashboards.sh ]; then tests/check-dashboards.sh; fi
+
+package:
+	@echo "package: not implemented" >&2; exit 1
