@@ -210,6 +210,18 @@
           "format": "table"
         },
         {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client) (sum_over_time((last_over_time(client:gpu_busy_hours_degraded_v1:1h{client=~\"$client\"}[1h] offset -59m) and on(client) (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1))[$__range:1h]))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
           "refId": "C",
           "datasource": {
             "type": "prometheus",
@@ -252,6 +264,18 @@
             "uid": "prometheus-agg"
           },
           "expr": "sum by (client) (count_over_time((last_over_time(client:gpu_hour_complete_v1:1h{client=~\"$client\"}[1h] offset -59m) == 0)[$__range:1h]))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "H",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "avg by (client) (avg_over_time(last_over_time(client:gpu_hour_coverage_v1:1h{client=~\"$client\"}[1h] offset -59m)[$__range:1h]))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -302,6 +326,18 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "Busy, DEGRADED part (GPU_UTIL)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: GPU-h"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "Busy share"
             },
             "properties": [
@@ -320,6 +356,39 @@
               {
                 "id": "unit",
                 "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Coverage (avg)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Busy, DEGRADED part (GPU_UTIL)"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
               }
             ]
           }
@@ -347,7 +416,9 @@
               "Value #C": "Idle",
               "Value #D": "Busy share",
               "Value #E": "Efficiency (SM active)",
-              "Value #F": "Hours marked incomplete (excluded)"
+              "Value #F": "Hours marked incomplete (excluded)",
+              "Value #G": "Busy, DEGRADED part (GPU_UTIL)",
+              "Value #H": "Coverage (avg)"
             }
           }
         }
@@ -419,7 +490,7 @@
       "id": 3,
       "gridPos": {
         "h": 4,
-        "w": 8,
+        "w": 6,
         "x": 0,
         "y": 9
       }
@@ -483,8 +554,8 @@
       "id": 4,
       "gridPos": {
         "h": 4,
-        "w": 8,
-        "x": 8,
+        "w": 6,
+        "x": 6,
         "y": 9
       }
     },
@@ -545,8 +616,76 @@
       "id": 5,
       "gridPos": {
         "h": 4,
-        "w": 8,
-        "x": 16,
+        "w": 6,
+        "x": 12,
+        "y": 9
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Collection coverage (avg)",
+      "description": "Share of each hour in which Prometheus A collected GPU data; an hour is complete at 59/60 or more. Hours with no sample are not in this average; see the stat on the left.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-agg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "avg_over_time(min(last_over_time(client:gpu_hour_coverage_v1:1h[1h] offset -59m))[$__range:1h])",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.95
+              },
+              {
+                "color": "green",
+                "value": 0.9833333333333333
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "no finalized data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
         "y": 9
       }
     },
@@ -555,7 +694,7 @@
       "title": "Daily (day boundary = $tz)",
       "collapsed": false,
       "panels": [],
-      "id": 6,
+      "id": 7,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -566,7 +705,7 @@
     {
       "type": "timeseries",
       "title": "Allocated vs busy GPU-hours per day",
-      "description": "One bar per day, summed from complete UTC hours. The day boundary follows the 'Day boundary' variable; the bar's date (dashboard shown in UTC) is the local date in that zone. Fixed offsets, no DST.",
+      "description": "One bar per day, summed from complete UTC hours. The day boundary follows the 'Day boundary' variable; the bar's date (dashboard shown in UTC) is the local date in that zone. Fixed offsets, no DST. DEGRADED = the part of busy hours that rests on the GPU_UTIL fallback.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -595,6 +734,18 @@
           "range": true,
           "instant": false,
           "interval": "1d"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client) (sum_over_time((last_over_time(client:gpu_busy_hours_degraded_v1:1h{client=~\"$client\"}[1h] offset -59m) and on(client) (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1))[1d:1h] offset $tz))",
+          "legendFormat": "{{client}} busy DEGRADED (GPU_UTIL)",
+          "range": true,
+          "instant": false,
+          "interval": "1d"
         }
       ],
       "fieldConfig": {
@@ -611,7 +762,33 @@
             }
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*DEGRADED.*"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -629,7 +806,7 @@
       },
       "interval": "1d",
       "maxDataPoints": 400,
-      "id": 7,
+      "id": 8,
       "gridPos": {
         "h": 9,
         "w": 24,
@@ -691,7 +868,7 @@
       },
       "interval": "1d",
       "maxDataPoints": 400,
-      "id": 8,
+      "id": 9,
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -751,7 +928,7 @@
       },
       "interval": "1d",
       "maxDataPoints": 400,
-      "id": 9,
+      "id": 10,
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -764,7 +941,7 @@
       "title": "Hourly trend (UTC hours; gaps = missing or incomplete hours)",
       "collapsed": false,
       "panels": [],
-      "id": 10,
+      "id": 11,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -804,6 +981,18 @@
           "range": true,
           "instant": false,
           "interval": "1h"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client) (last_over_time(client:gpu_busy_hours_degraded_v1:1h{client=~\"$client\"}[1h] offset -59m) and on(client) (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1))",
+          "legendFormat": "{{client}} busy DEGRADED (GPU_UTIL)",
+          "range": true,
+          "instant": false,
+          "interval": "1h"
         }
       ],
       "fieldConfig": {
@@ -816,7 +1005,33 @@
             "fillOpacity": 10
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*DEGRADED.*"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -834,7 +1049,7 @@
       },
       "interval": "1h",
       "maxDataPoints": 5000,
-      "id": 11,
+      "id": 12,
       "gridPos": {
         "h": 8,
         "w": 24,
@@ -909,12 +1124,72 @@
       },
       "interval": "1h",
       "maxDataPoints": 5000,
-      "id": 12,
+      "id": 13,
       "gridPos": {
         "h": 4,
         "w": 24,
         "x": 0,
         "y": 40
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Collection coverage per hour",
+      "description": "Share of each hour in which Prometheus A collected GPU data; an hour is complete at 59/60 or more. Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-agg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "min(last_over_time(client:gpu_hour_coverage_v1:1h[1h] offset -59m))",
+          "legendFormat": "coverage",
+          "range": true,
+          "instant": false,
+          "interval": "1h"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1h",
+      "maxDataPoints": 5000,
+      "id": 14,
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 44
       }
     },
     {
@@ -969,12 +1244,12 @@
       },
       "interval": "1h",
       "maxDataPoints": 5000,
-      "id": 13,
+      "id": 15,
       "gridPos": {
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 44
+        "y": 50
       }
     },
     {
@@ -982,12 +1257,12 @@
       "title": "Live (prometheus-raw)",
       "collapsed": false,
       "panels": [],
-      "id": 14,
+      "id": 16,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 52
+        "y": 58
       }
     },
     {
@@ -1037,12 +1312,12 @@
           "sort": "desc"
         }
       },
-      "id": 15,
+      "id": 17,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 53
+        "y": 59
       }
     },
     {
@@ -1129,12 +1404,12 @@
           "sort": "desc"
         }
       },
-      "id": 16,
+      "id": 18,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 53
+        "y": 59
       }
     },
     {
@@ -1180,12 +1455,12 @@
           "values": false
         }
       },
-      "id": 17,
+      "id": 19,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 61
+        "y": 67
       }
     },
     {
@@ -1231,12 +1506,12 @@
           "values": false
         }
       },
-      "id": 18,
+      "id": 20,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 61
+        "y": 67
       }
     },
     {
@@ -1293,12 +1568,12 @@
         "graphMode": "none",
         "textMode": "auto"
       },
-      "id": 19,
+      "id": 21,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 61
+        "y": 67
       }
     }
   ]

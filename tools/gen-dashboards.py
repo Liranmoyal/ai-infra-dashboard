@@ -19,6 +19,7 @@ M_TEMP = "DCGM_FI_DEV_GPU_TEMP_CELSIUS"
 M_SLOWDOWN = "DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS"  # not in the default counters
 HOST = "hostname"  # DCGM node label (lowercase in 4.x)
 COMPLETE = "client:gpu_hour_complete_v1:1h"
+COVERAGE = "client:gpu_hour_coverage_v1:1h"  # 0..1 share of the hour Prometheus A was up
 
 RAW = {"type": "prometheus", "uid": "prometheus-raw"}
 AGG = {"type": "prometheus", "uid": "prometheus-agg"}
@@ -274,11 +275,14 @@ def hour(sel):
 
 COMPLETE_H = f"min({hour(COMPLETE)})"
 COMPLETE_CLIENT = COMPLETE + '{client=~"$client"}'
+COVERAGE_H = f"min({hour(COVERAGE)})"
+COVERAGE_CLIENT = COVERAGE + '{client=~"$client"}'
+COVERAGE_DESC = "Share of each hour in which Prometheus A collected GPU data; an hour is complete at 59/60 or more."
 
 
 def fin(m, sel='client=~"$client"'):
     """value of the hour ending at T, complete hours only (incomplete hours become gaps)."""
-    name = m if m == "efficiency" else m + "_hours"
+    name = m if m in ("efficiency", "busy_hours_degraded") else m + "_hours"
     return f"({hour(f'client:gpu_{name}_v1:1h{{{sel}}}')} and on(client) ({hour(COMPLETE)} == 1))"
 
 
@@ -334,31 +338,44 @@ def clients():
     L.add(table("Per client totals", [
         t(total("allocated"), ref="A", ds=AGG, instant=True, fmt="table"),
         t(total("busy"), ref="B", ds=AGG, instant=True, fmt="table"),
+        t(total("busy_hours_degraded"), ref="G", ds=AGG, instant=True, fmt="table"),
         t(total("idle"), ref="C", ds=AGG, instant=True, fmt="table"),
         t(f'{total("busy")} / {total("allocated")}', ref="D", ds=AGG, instant=True, fmt="table"),
         t(f"avg by (client) (avg_over_time({fin('efficiency')}[$__range:1h]))", ref="E", ds=AGG, instant=True, fmt="table"),
         t(f"sum by (client) (count_over_time(({hour(COMPLETE_CLIENT)} == 0)[$__range:1h]))",
           ref="F", ds=AGG, instant=True, fmt="table"),
+        t(f"avg by (client) (avg_over_time({hour(COVERAGE_CLIENT)}[$__range:1h]))", ref="H", ds=AGG, instant=True, fmt="table"),
     ], {"client": "Client", "Value #A": "Allocated", "Value #B": "Busy", "Value #C": "Idle", "Value #D": "Busy share",
-        "Value #E": "Efficiency (SM active)", "Value #F": "Hours marked incomplete (excluded)"},
+        "Value #E": "Efficiency (SM active)", "Value #F": "Hours marked incomplete (excluded)",
+        "Value #G": "Busy, DEGRADED part (GPU_UTIL)", "Value #H": "Coverage (avg)"},
         desc="Busy = GR_ENGINE_UTIL_RATIO; idle = allocated minus busy. " + EFF_DESC +
              " Client 'unattributed' = no label and no requester.",
         ds=AGG, noValue="0",
-        overrides=[unit_override(n, GPUH) for n in ("Allocated", "Busy", "Idle")] +
-                  [unit_override("Busy share", "percentunit"), unit_override("Efficiency (SM active)", "percentunit")]), 24, 8)
+        overrides=[unit_override(n, GPUH) for n in ("Allocated", "Busy", "Idle", "Busy, DEGRADED part (GPU_UTIL)")] +
+                  [unit_override(n, "percentunit") for n in ("Busy share", "Efficiency (SM active)", "Coverage (avg)")] +
+                  [{"matcher": {"id": "byName", "options": "Busy, DEGRADED part (GPU_UTIL)"},
+                    "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}},
+                                   {"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}]}]), 24, 8)
     L.add(stat("Unattributed share of allocated GPU-hours", f"{unatt_or_zero} / {all_alloc}",
                "Share of all allocated GPU-hours in the range (all clients) that has no client.", "percentunit", AGG,
-               steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.05}], noValue=NO_FIN), 8, 4)
+               steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.05}], noValue=NO_FIN), 6, 4)
     L.add(stat("Unattributed GPU-hours", unatt_or_zero,
                "Allocated GPU-hours of namespaces with no client label and no requester.", GPUH, AGG,
-               steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.01}], noValue=NO_FIN), 8, 4)
+               steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.01}], noValue=NO_FIN), 6, 4)
     L.add(stat("Hours without complete data", missing_hours("$__range"), MISSING_DESC, None, AGG,
-               steps=GREEN_RED, color_mode="background"), 8, 4)
+               steps=GREEN_RED, color_mode="background"), 6, 4)
+    L.add(stat("Collection coverage (avg)", f"avg_over_time({COVERAGE_H}[$__range:1h])",
+               COVERAGE_DESC + " Hours with no sample are not in this average; see the stat on the left.", "percentunit", AGG,
+               steps=[{"color": "red", "value": None}, {"color": "orange", "value": 0.95}, {"color": "green", "value": 59 / 60}],
+               noValue=NO_FIN), 6, 4)
     L.row("Daily (day boundary = $tz)")
     daily_kw = {"interval": "1d", "maxDataPoints": 400}
     L.add(ts("Allocated vs busy GPU-hours per day", [
         t(daily("allocated"), "{{client}} allocated", "A", AGG, interval="1d"),
-        t(daily("busy"), "{{client}} busy", "B", AGG, interval="1d")], DAILY_DESC, GPUH, AGG, bars=True, **daily_kw), 24, 9)
+        t(daily("busy"), "{{client}} busy", "B", AGG, interval="1d"),
+        t(daily("busy_hours_degraded"), "{{client}} busy DEGRADED (GPU_UTIL)", "C", AGG, interval="1d")],
+        DAILY_DESC + " DEGRADED = the part of busy hours that rests on the GPU_UTIL fallback.", GPUH, AGG, bars=True,
+        overrides=[DEGRADED_LIVE_OVR], **daily_kw), 24, 9)
     L.add(ts("Idle GPU-hours per day", [t(daily("idle"), "{{client}}", ds=AGG, interval="1d")],
              "Idle = allocated minus busy. " + DAILY_DESC, GPUH, AGG, bars=True, **daily_kw), 12, 8)
     L.add(ts("Busy share of allocated per day", [t(f'{daily("busy")} / {daily("allocated")}', "{{client}}", ds=AGG, interval="1d")],
@@ -366,8 +383,9 @@ def clients():
     L.row("Hourly trend (UTC hours; gaps = missing or incomplete hours)")
     L.add(ts("Allocated and busy GPU-hours per hour", [
         t(f"sum by (client) {fin('allocated')}", "{{client}} allocated", "A", AGG, interval="1h"),
-        t(f"sum by (client) {fin('busy')}", "{{client}} busy", "B", AGG, interval="1h")],
-        HOURLY_DESC, GPUH, AGG, **HOURLY), 24, 8)
+        t(f"sum by (client) {fin('busy')}", "{{client}} busy", "B", AGG, interval="1h"),
+        t(f"sum by (client) {fin('busy_hours_degraded')}", "{{client}} busy DEGRADED (GPU_UTIL)", "C", AGG, interval="1h")],
+        HOURLY_DESC, GPUH, AGG, overrides=[DEGRADED_LIVE_OVR], **HOURLY), 24, 8)
     L.add(panel("state-timeline", "Hour completeness", [t(COMPLETE_H, "finalized hour", ds=AGG, interval="1h")],
                 MISSING_DESC + " Empty = no finalized value written for that hour.", None, AGG,
                 {"mappings": [{"type": "value", "options": {"0": {"text": "INCOMPLETE", "color": "red"},
@@ -375,6 +393,8 @@ def clients():
                  "color": {"mode": "thresholds"},
                  "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": None}, {"color": "green", "value": 1}]}},
                 options={"showValue": "never", "mergeValues": True, "legend": {"showLegend": False}}, **HOURLY), 24, 4)
+    L.add(ts("Collection coverage per hour", [t(COVERAGE_H, "coverage", ds=AGG, interval="1h")],
+             COVERAGE_DESC + " " + HOURLY_DESC, "percentunit", AGG, minmax=(0, 1), **HOURLY), 24, 6)
     L.add(ts("Efficiency per hour (SM active)", [t(f"avg by (client) {fin('efficiency')}", "{{client}}", ds=AGG, interval="1h")],
              EFF_DESC + " " + HOURLY_DESC, "percentunit", AGG, minmax=(0, 1), **HOURLY), 24, 8)
     L.row("Live (prometheus-raw)")
