@@ -1,4 +1,5 @@
 {"items":[
- {"metadata":{"namespace":"ns1","name":"mine","ownerReferences":[{"kind":"Subscription","name":"good"}]},"spec":{"approved":false,"clusterServiceVersionNames":["good.v2"]}},
+ {"metadata":{"namespace":"ns1","name":"mine","ownerReferences":[{"kind":"Subscription","name":"good-extra"}]},"spec":{"approved":false,"clusterServiceVersionNames":["good.v2"]}},
  {"metadata":{"namespace":"ns1","name":"foreign","ownerReferences":[{"kind":"Subscription","name":"other"}]},"spec":{"approved":false,"clusterServiceVersionNames":["other.v9"]}},
- {"metadata":{"namespace":"ns3","name":"noowner"},"spec":{"approved":false,"clusterServiceVersionNames":["x.v1"]}}]}
+ {"metadata":{"namespace":"ns3","name":"noowner"},"spec":{"approved":false,"clusterServiceVersionNames":["x.v1"]}},
+ {"metadata":{"namespace":"ns1","name":"substr","ownerReferences":[{"kind":"Subscription","name":"good"}]},"spec":{"approved":false,"clusterServiceVersionNames":["nopkg.v1"]}}]}

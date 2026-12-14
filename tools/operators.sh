@@ -55,7 +55,7 @@ update)
     | .items[] | select(.spec.approved == false)
     | . as $ip
     | select(any($ip.metadata.ownerReferences[]?;
-        .kind == "Subscription" and ([$ip.metadata.namespace + "/" + .name] | inside($h))))
+        .kind == "Subscription" and (($ip.metadata.namespace + "/" + .name) as $k | any($h[]; . == $k))))
     | [.metadata.namespace, .metadata.name, (.spec.clusterServiceVersionNames | join(","))] | @tsv')  || exit 1
   while IFS=$'\t' read -r ns ip csvs; do
     [ -n "$ns" ] || continue

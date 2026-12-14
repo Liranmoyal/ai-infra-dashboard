@@ -18,8 +18,8 @@ check grep -q "UNRESOLVED" <<<"$out"
 out=$(run update --yes 2>&1); rc=$?
 check test "$rc" -ne 0
 check grep -q "approve ns1/mine (CSVs: good.v2)" <<<"$out"
-check grep -q "patch ns1/good: channel old -> stable" <<<"$out"
+check grep -q "patch ns1/good-extra: channel old -> stable" <<<"$out"
 check test "$(grep -c 'patch installplan mine' "$PATCH_LOG")" -eq 1
-check test "$(grep -c 'installplan' "$PATCH_LOG")" -eq 1 # foreign and unowned plans untouched
+check test "$(grep -c 'installplan' "$PATCH_LOG")" -eq 1 # foreign, unowned and substring-named (ns1/good vs ns1/good-extra) plans untouched
 
 exit "$fail"
