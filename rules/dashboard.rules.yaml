@@ -8,6 +8,7 @@
 #   kube_pod_annotations{annotation_serving_kserve_io_storage_initializer_sourceuri}
 #                                                              -> gpu:assignment_info
 #   kube_pod_status_ready, kube_pod_status_phase               -> pod:status_ready:bool
+#   vllm:prompt_tokens_total, vllm:generation_tokens_total     -> client:vllm_tokens:rate5m
 groups:
   - name: gpu-dashboard
     interval: 1m
@@ -62,3 +63,21 @@ groups:
         expr: |
           kube_pod_status_ready{condition="true"}
             unless on (namespace, pod) (kube_pod_status_phase{phase="Succeeded"} == 1)
+
+      # vLLM tokens per second per client, namespace and model (type = prompt |
+      # generation), joined on the vLLM pod's namespace like gpu:assignment_info.
+      # A namespace unknown to kube-state-metrics falls back to unattributed.
+      - record: client:vllm_tokens:rate5m
+        expr: |
+          sum by (client, namespace, model_name, type) (
+            (
+                label_replace(rate(vllm:prompt_tokens_total[5m]), "type", "prompt", "", "")
+              or
+                label_replace(rate(vllm:generation_tokens_total[5m]), "type", "generation", "", "")
+            )
+            * on (namespace) group_left (client) (
+                namespace:client:info
+              or on (namespace)
+                label_replace(group by (namespace) (vllm:prompt_tokens_total), "client", "unattributed", "", "")
+            )
+          )

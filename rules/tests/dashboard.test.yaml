@@ -95,3 +95,36 @@ tests:
             value: 1
           - labels: 'pod:status_ready:bool{condition="true", namespace="op", pod="starting"}'
             value: 0
+
+  # 60 tokens per minute = 1 token/s; the ns-u namespace has no client label
+  # and no requester, ns-x is unknown to kube-state-metrics: both unattributed.
+  # The generation counter resets to 0 at minute 6: rate() gives 480 tokens
+  # over the 4 minutes after the reset (1.6/s), never a negative value; the
+  # minute in which the pod restarted is lost, as with any counter reset.
+  - name: test_vllm_tokens_rate_per_client
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="aid-demo", label_client="demo-team"}'
+        values: '1x15'
+      - series: 'kube_namespace_labels{namespace="ns-u"}'
+        values: '1x15'
+      - series: 'vllm:prompt_tokens_total{namespace="aid-demo", pod="q-1", model_name="q", engine="0"}'
+        values: '0+60x15'
+      - series: 'vllm:generation_tokens_total{namespace="aid-demo", pod="q-1", model_name="q", engine="0"}'
+        values: '0+120x5 0+120x10'
+      - series: 'vllm:prompt_tokens_total{namespace="ns-u", pod="u-1", model_name="q", engine="0"}'
+        values: '0+60x15'
+      - series: 'vllm:prompt_tokens_total{namespace="ns-x", pod="x-1", model_name="q", engine="0"}'
+        values: '0+60x15'
+    promql_expr_test:
+      - expr: client:vllm_tokens:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'client:vllm_tokens:rate5m{client="demo-team", namespace="aid-demo", model_name="q", type="prompt"}'
+            value: 1
+          - labels: 'client:vllm_tokens:rate5m{client="demo-team", namespace="aid-demo", model_name="q", type="generation"}'
+            value: 1.6
+          - labels: 'client:vllm_tokens:rate5m{client="unattributed", namespace="ns-u", model_name="q", type="prompt"}'
+            value: 1
+          - labels: 'client:vllm_tokens:rate5m{client="unattributed", namespace="ns-x", model_name="q", type="prompt"}'
+            value: 1

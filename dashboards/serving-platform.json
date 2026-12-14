@@ -492,8 +492,8 @@
       "panels": [
         {
           "type": "timeseries",
-          "title": "Request rate (finished requests/s)",
-          "description": "",
+          "title": "Requests by finished reason (requests/s)",
+          "description": "stop = normal end. repetition = the model looped (agent loop signal); length = hit max tokens (truncation or runaway output); abort and error = failed requests.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -521,7 +521,38 @@
                 "fillOpacity": 10
               }
             },
-            "overrides": []
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*(repetition|length)"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "orange"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*(abort|error)"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "red"
+                    }
+                  }
+                ]
+              }
+            ]
           },
           "options": {
             "legend": {
@@ -1016,6 +1047,194 @@
             "x": 16,
             "y": 17
           }
+        },
+        {
+          "type": "timeseries",
+          "title": "Queue time (waiting before scheduling)",
+          "description": "Time a request waits in the vLLM queue. Rises before time to first token does: a saturation signal.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "histogram_quantile(0.5, sum by (le, model_name) (rate(vllm:request_queue_time_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "legendFormat": "p50 {{model_name}}",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:request_queue_time_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "legendFormat": "p95 {{model_name}}",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "histogram_quantile(0.99, sum by (le, model_name) (rate(vllm:request_queue_time_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "legendFormat": "p99 {{model_name}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 10,
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 25
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Preemptions per second",
+          "description": "KV cache evictions that force recompute; non-zero means KV cache pressure and tail-latency spikes.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum by (pod) (rate(vllm:num_preemptions_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval]))",
+              "legendFormat": "{{pod}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 11,
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 25
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Prefix cache hit rate",
+          "description": "Share of prompt tokens served from the prefix cache. No line = no prompt traffic in the interval.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum by (model_name) (rate(vllm:prefix_cache_hits_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])) / sum by (model_name) (rate(vllm:prefix_cache_queries_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval]))",
+              "legendFormat": "{{model_name}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10
+              },
+              "min": 0,
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 12,
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 25
+          }
         }
       ],
       "id": 1,
@@ -1089,12 +1308,12 @@
               "sort": "desc"
             }
           },
-          "id": 11,
+          "id": 14,
           "gridPos": {
             "h": 8,
             "w": 10,
             "x": 0,
-            "y": 26
+            "y": 34
           }
         },
         {
@@ -1166,12 +1385,12 @@
               "sort": "desc"
             }
           },
-          "id": 12,
+          "id": 15,
           "gridPos": {
             "h": 8,
             "w": 10,
             "x": 10,
-            "y": 26
+            "y": 34
           }
         },
         {
@@ -1225,21 +1444,21 @@
             "graphMode": "none",
             "textMode": "auto"
           },
-          "id": 13,
+          "id": 16,
           "gridPos": {
             "h": 8,
             "w": 4,
             "x": 20,
-            "y": 26
+            "y": 34
           }
         }
       ],
-      "id": 10,
+      "id": 13,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 25
+        "y": 33
       }
     },
     {
@@ -1310,12 +1529,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 15,
+          "id": 18,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 0,
-            "y": 35
+            "y": 43
           }
         },
         {
@@ -1381,12 +1600,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 16,
+          "id": 19,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 4,
-            "y": 35
+            "y": 43
           }
         },
         {
@@ -1452,12 +1671,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 17,
+          "id": 20,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 8,
-            "y": 35
+            "y": 43
           }
         },
         {
@@ -1523,12 +1742,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 18,
+          "id": 21,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 12,
-            "y": 35
+            "y": 43
           }
         },
         {
@@ -1594,12 +1813,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 19,
+          "id": 22,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 16,
-            "y": 35
+            "y": 43
           }
         },
         {
@@ -1665,12 +1884,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 20,
+          "id": 23,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 20,
-            "y": 35
+            "y": 43
           }
         },
         {
@@ -1736,12 +1955,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 21,
+          "id": 24,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 0,
-            "y": 39
+            "y": 47
           }
         },
         {
@@ -1807,12 +2026,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 22,
+          "id": 25,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 4,
-            "y": 39
+            "y": 47
           }
         },
         {
@@ -1878,12 +2097,12 @@
             "graphMode": "none",
             "textMode": "value_and_name"
           },
-          "id": 23,
+          "id": 26,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 8,
-            "y": 39
+            "y": 47
           }
         },
         {
@@ -1940,12 +2159,12 @@
             "graphMode": "none",
             "textMode": "auto"
           },
-          "id": 24,
+          "id": 27,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 12,
-            "y": 39
+            "y": 47
           }
         },
         {
@@ -2002,12 +2221,12 @@
             "graphMode": "none",
             "textMode": "auto"
           },
-          "id": 25,
+          "id": 28,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 16,
-            "y": 39
+            "y": 47
           }
         },
         {
@@ -2064,12 +2283,12 @@
             "graphMode": "none",
             "textMode": "auto"
           },
-          "id": 26,
+          "id": 29,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 20,
-            "y": 39
+            "y": 47
           }
         },
         {
@@ -2141,12 +2360,12 @@
               }
             }
           ],
-          "id": 27,
+          "id": 30,
           "gridPos": {
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 43
+            "y": 51
           }
         },
         {
@@ -2199,21 +2418,21 @@
               }
             }
           ],
-          "id": 28,
+          "id": 31,
           "gridPos": {
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 43
+            "y": 51
           }
         }
       ],
-      "id": 14,
+      "id": 17,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 34
+        "y": 42
       }
     },
     {
@@ -2269,12 +2488,12 @@
             "colorMode": "value",
             "graphMode": "none"
           },
-          "id": 30,
+          "id": 33,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 0,
-            "y": 51
+            "y": 59
           }
         },
         {
@@ -2314,12 +2533,12 @@
             "colorMode": "value",
             "graphMode": "none"
           },
-          "id": 31,
+          "id": 34,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 8,
-            "y": 51
+            "y": 59
           }
         },
         {
@@ -2362,12 +2581,12 @@
               }
             }
           ],
-          "id": 32,
+          "id": 35,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 16,
-            "y": 51
+            "y": 59
           }
         },
         {
@@ -2479,12 +2698,12 @@
               "mode": "multi"
             }
           },
-          "id": 33,
+          "id": 36,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 55
+            "y": 63
           }
         },
         {
@@ -2526,12 +2745,12 @@
               "mode": "multi"
             }
           },
-          "id": 34,
+          "id": 37,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 55
+            "y": 63
           }
         },
         {
@@ -2682,12 +2901,12 @@
               }
             }
           ],
-          "id": 35,
+          "id": 38,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 63
+            "y": 71
           }
         },
         {
@@ -2745,12 +2964,12 @@
               }
             }
           ],
-          "id": 36,
+          "id": 39,
           "gridPos": {
             "h": 7,
             "w": 10,
             "x": 0,
-            "y": 71
+            "y": 79
           }
         },
         {
@@ -2863,12 +3082,12 @@
               }
             }
           ],
-          "id": 37,
+          "id": 40,
           "gridPos": {
             "h": 7,
             "w": 7,
             "x": 10,
-            "y": 71
+            "y": 79
           }
         },
         {
@@ -2878,12 +3097,12 @@
             "mode": "markdown",
             "content": "Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not complete.**\n\n| Xid | Meaning |\n|---|---|\n| 13 | Graphics engine exception |\n| 31 | GPU memory page fault |\n| 32 | Invalid or corrupted push buffer stream |\n| 43 | GPU stopped processing (often an application fault) |\n| 45 | Preemptive cleanup after earlier errors |\n| 48 | Double-bit ECC error |\n| 61 | Internal micro-controller breakpoint or warning |\n| 62 | Internal micro-controller halt |\n| 63 | ECC page retirement or row remapping event |\n| 64 | ECC page retirement or row remapping failure |\n| 74 | NVLink error |\n| 79 | GPU has fallen off the bus |\n| 92 | High single-bit ECC error rate |\n| 94 | Contained ECC error |\n| 95 | Uncontained ECC error |\n| 119 | GSP RPC timeout |\n| 120 | GSP error |\n"
           },
-          "id": 38,
+          "id": 41,
           "gridPos": {
             "h": 7,
             "w": 7,
             "x": 17,
-            "y": 71
+            "y": 79
           }
         },
         {
@@ -2934,12 +3153,12 @@
             "colorMode": "value",
             "graphMode": "none"
           },
-          "id": 39,
+          "id": 42,
           "gridPos": {
             "h": 4,
             "w": 6,
             "x": 0,
-            "y": 78
+            "y": 86
           }
         },
         {
@@ -2990,12 +3209,12 @@
             "colorMode": "value",
             "graphMode": "none"
           },
-          "id": 40,
+          "id": 43,
           "gridPos": {
             "h": 4,
             "w": 6,
             "x": 6,
-            "y": 78
+            "y": 86
           }
         },
         {
@@ -3043,12 +3262,12 @@
               "mode": "multi"
             }
           },
-          "id": 41,
+          "id": 44,
           "gridPos": {
             "h": 4,
             "w": 12,
             "x": 12,
-            "y": 78
+            "y": 86
           }
         },
         {
@@ -3091,21 +3310,21 @@
             "wrapLogMessage": true,
             "enableLogDetails": true
           },
-          "id": 42,
+          "id": 45,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 82
+            "y": 90
           }
         }
       ],
-      "id": 29,
+      "id": 32,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 50
+        "y": 58
       }
     }
   ]

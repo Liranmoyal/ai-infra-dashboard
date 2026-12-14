@@ -77,6 +77,28 @@ groups:
           client:gpu_hour_heartbeat_v1:1h
           and on () (minute() == 0)
 
+      # vLLM tokens in the hour per client, namespace and model (type = prompt |
+      # generation). increase() on the raw counters handles pod restarts. The
+      # client is the attribution at the hour boundary (namespace:client:info
+      # now); a namespace unknown to kube-state-metrics is unattributed. Not
+      # gated on coverage: read it with client:gpu_hour_heartbeat_v1:1h.
+      - record: client:vllm_tokens_v1:1h
+        expr: |
+          sum by (client, namespace, model_name, type) (
+            (
+                label_replace(increase(vllm:prompt_tokens_total[1h] offset 1m), "type", "prompt", "", "")
+              or
+                label_replace(increase(vllm:generation_tokens_total[1h] offset 1m), "type", "generation", "", "")
+            )
+            * on (namespace) group_left (client) (
+                namespace:client:info
+              or on (namespace)
+                label_replace(group by (namespace) (last_over_time(vllm:prompt_tokens_total[1h] offset 1m)),
+                  "client", "unattributed", "", "")
+            )
+          )
+          and on () (minute() == 0)
+
       # 1 only when at most one minute of the hour is missing, else 0.
       - record: client:gpu_hour_complete_v1:1h
         expr: (client:gpu_hour_coverage_v1:1h >= bool 59 / 60) and on () (minute() == 0)
