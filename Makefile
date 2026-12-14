@@ -1,10 +1,10 @@
-.PHONY: check check-tools test-tools test-rules test-manifests test-dashboards package
+.PHONY: check check-tools test-tools test-rules test-manifests test-dashboards test-fixtures package
 .DEFAULT_GOAL := check
 
 TOOLS := promtool kubectl jq shellcheck
 KUSTOMIZE := kubectl kustomize --load-restrictor=LoadRestrictionsNone
 
-check: check-tools test-tools test-rules test-manifests test-dashboards
+check: check-tools test-tools test-rules test-manifests test-dashboards test-fixtures
 
 check-tools:
 	@missing=""; for t in $(TOOLS); do command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; done; \
@@ -30,7 +30,15 @@ test-dashboards:
 	@set -e; files=$$(ls dashboards/*.json 2>/dev/null || true); \
 	if [ -z "$$files" ]; then echo "no dashboards yet"; else \
 	for f in $$files; do jq empty "$$f"; done; echo "dashboards parse"; fi; \
-	if [ -f tests/check-dashboards.sh ]; then bash tests/check-dashboards.sh; fi
+	if [ -f tests/check-dashboards.sh ]; then bash tests/check-dashboards.sh; fi; \
+	bash tests/check-dashboards-serving.sh; \
+	gen=$$(mktemp -d); python3 -I tools/gen-dashboards.py "$$gen"; \
+	for g in "$$gen"/*.json; do diff -u "dashboards/$${g##*/}" "$$g" || { \
+	  echo "dashboards/$${g##*/} differs from tools/gen-dashboards.py output; regenerate" >&2; exit 1; }; done; \
+	rm -r "$$gen"; echo "generated dashboards match tools/gen-dashboards.py"
+
+test-fixtures:
+	@bash tests/check-fixtures.sh >/dev/null || bash tests/check-fixtures.sh
 
 package:
 	@echo "package: not implemented" >&2; exit 1

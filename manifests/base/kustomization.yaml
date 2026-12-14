@@ -11,10 +11,9 @@ resources:
   - prometheus-agg.yaml
   - grafana.yaml
 
-# Rules (../../rules/*.rules.yaml) and dashboards (../../dashboards/*.json) are generated into
-# ConfigMaps by the component in content/. Enable it once those files exist on this branch:
-# components:
-#   - content
+# Rules (../../rules/*.rules.yaml) and dashboards (../../dashboards/*.json) as ConfigMaps.
+components:
+  - content
 
 configMapGenerator:
   # Install parameters: edit params.env (see the comments there).

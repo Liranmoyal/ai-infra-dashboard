@@ -9,6 +9,13 @@ else
   if [ ! -f manifests/base/kustomization.yaml ]; then
     echo "check-manifests: manifests/base/kustomization.yaml missing" >&2; exit 1
   fi
+  # Every rule file and dashboard must be listed in the content component, or it is silently not deployed.
+  content=manifests/base/content/kustomization.yaml
+  grep -qxE ' *- content' manifests/base/kustomization.yaml || { echo "check-manifests: content component not enabled" >&2; exit 1; }
+  for f in rules/*.rules.yaml dashboards/*.json; do
+    [ -e "$f" ] || continue
+    grep -qxF "      - ../../../$f" "$content" || { echo "check-manifests: $f not listed in $content" >&2; exit 1; }
+  done
   render=$(kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/base)
 fi
 
