@@ -133,9 +133,10 @@ groups:
                 changes(DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"}[10m]) == 0
             )
 
-      # Alert: a GPU reported an XID caused by the application (13, 31, 43, 45).
-      # Graphics engine exception, memory page fault, stopped processing and
-      # preemptive cleanup: the workload's bug, not the hardware's.
+      # Alert: a GPU reported an XID caused by the application (13, 31, 43, 45, 137).
+      # Graphics engine exception, memory page fault, stopped processing,
+      # preemptive cleanup and NVLink privilege error (an illegal peer-to-peer
+      # access, NVLink GPUs such as B300): the workload's bug, not the hardware's.
       - alert: GpuXidApplication
         expr: |2
               (
@@ -146,6 +147,8 @@ groups:
                   gpu:xid_new:code == 43
                 or
                   gpu:xid_new:code == 45
+                or
+                  gpu:xid_new:code == 137
               )
             * on (UUID) group_left (client, workload_type, model)
               gpu:owner:info
@@ -157,10 +160,11 @@ groups:
           description: GPU {{ $labels.UUID }} on {{ $labels.hostname }} reported XID {{ $value }} while used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}). This XID comes from the application (bad memory access or a killed CUDA context), not the hardware. Tell the owner; the GPU is fine.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
-      # Alert: a GPU reported a hardware or driver XID (every code except 13, 31, 43, 45).
-      # Includes 48 (double-bit ECC), 63/64 (row remapping), 74 (NVLink),
-      # 79 (fallen off the bus), 92 (high single-bit ECC), 94/95 (contained /
-      # uncontained ECC), 119/120 (GSP). An unknown code counts as hardware.
+      # Alert: a GPU reported a hardware or driver XID (every code except 13, 31, 43, 45, 137).
+      # Includes 48 (double-bit ECC), 63/64 (row remapping), 74 (NVLink, before
+      # Blackwell), 79 (fallen off the bus), 92 (high single-bit ECC), 94/95
+      # (contained / uncontained ECC), 119/120 (GSP), 144-150 (NVLink5 on
+      # Blackwell), 154 (recovery action changed). An unknown code counts as hardware.
       - alert: GpuXidHardware
         expr: |2
             gpu:xid_new:code
@@ -173,6 +177,8 @@ groups:
                 gpu:xid_new:code == 43
               or
                 gpu:xid_new:code == 45
+              or
+                gpu:xid_new:code == 137
             )
         labels:
           severity: critical

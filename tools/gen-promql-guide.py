@@ -157,7 +157,7 @@ problem. Tests are in `rules/tests/`.
 | Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
 | KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated (KV high alone: dashboard only); test `test_vllm_kv_cache_needs_waiting_or_preemption` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
-| XID error | XIDs 13, 31, 43, 45 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
+| XID error | XIDs 13, 31, 43, 45, 137 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
 | Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod unschedulable 15m while pods outside Kueue hold GPUs (an image pull does not count) | KueueReservedNotAllocated; tests `test_kueue_reserved_not_allocated_only_unschedulable`, `test_kueue_reserved_not_allocated_needs_a_non_kueue_holder` (health) |
 | Kueue quota full | A full quota is what a quota is for (KueueQuotaUsage only warns) | Full and reserved GPUs not busy (also with no pod running), or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; tests `test_kueue_quota_blocked_and_idle` (capacity), `test_kueue_quota_idle_with_no_running_pod` (kueue) |
 | Fleet fully allocated | Allocation is not use | Allocated at critical and busy below 30% | GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle` |
@@ -659,12 +659,12 @@ EXPLAIN = {
         labels="all DCGM labels",
         pitfalls="The same code repeating is not seen again (no counter exists by default). No series until a first XID."),
     "GpuXidApplication": dict(
-        steps=["`gpu:xid_new:code == 13 or ... == 45`: a new application XID (13, 31, 43, 45).",
+        steps=["`gpu:xid_new:code == 13 or ... == 137`: a new application XID (13, 31, 43, 45, 137).",
                "`* on (UUID) group_left (client, workload_type, model) gpu:owner:info`: who uses the GPU."],
         labels="DCGM labels plus client, workload_type, model",
         pitfalls="Warning, not critical: the workload caused it and the GPU is fine."),
     "GpuXidHardware": dict(
-        steps=["`gpu:xid_new:code unless (... == 13 or ... == 45)`: every other new code, so an unknown code counts "
+        steps=["`gpu:xid_new:code unless (... == 13 or ... == 137)`: every other new code, so an unknown code counts "
                "as hardware."],
         labels="all DCGM labels",
         pitfalls="Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120, and on "
