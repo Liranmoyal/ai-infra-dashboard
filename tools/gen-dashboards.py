@@ -195,6 +195,7 @@ def assignment_table(title, sel, desc):
     rename = {HOST: "Node", "modelName": "GPU model", "gpu": "GPU", "UUID": "UUID", "client": "User",
               "attribution_source": "Attribution", "namespace": "Namespace", "pod": "Pod",
               "workload_type": "Workload", "model": "Model", "served_model": "Served model (vLLM)",
+              "model_source": "Model source",
               "Value #B": "Busy", "Value #C": "FB used"}
     return table(title, [
         t(f"gpu:assignment_info{{{sel}}}", ref="A", instant=True, fmt="table"),
@@ -206,7 +207,9 @@ def assignment_table(title, sel, desc):
 
 ASSIGN_DESC = ("Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, "
                "else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else "
-               "notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. "
+               "notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model "
+               "source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, "
+               "oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. "
                "A GPU with no pod has empty user, namespace and pod. " + BUSY_DESC)
 
 

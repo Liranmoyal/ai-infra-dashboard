@@ -4,7 +4,8 @@
 # Raw inputs read here (names from the sandbox, 2026-12-14):
 #   DCGM_FI_DEV_FB_USED_BYTES                                  -> gpu:fb_used:bytes
 #   kube_pod_labels{label_serving_kserve_io_inferenceservice,
-#                   label_notebook_name}, vllm:num_requests_running{model_name}
+#                   label_notebook_name}, vllm:num_requests_running{model_name},
+#   kube_pod_annotations{annotation_serving_kserve_io_storage_initializer_sourceuri}
 #                                                              -> gpu:assignment_info
 #   kube_pod_status_ready, kube_pod_status_phase               -> pod:status_ready:bool
 groups:
@@ -43,6 +44,14 @@ groups:
                     label_replace(vllm:num_requests_running, "served_model", "$1", "model_name", "(.+)")))
                 or on (namespace, pod)
                   label_replace(group by (namespace, pod) (gpu:allocated:share), "served_model", "-", "", "")
+              )
+            # model_source: KServe storageUri of the predictor; absent when the model has none.
+            * on (namespace, pod) group_left (model_source) (
+                  group by (namespace, pod, model_source) (label_replace(
+                    kube_pod_annotations{annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
+                    "model_source", "$1", "annotation_serving_kserve_io_storage_initializer_sourceuri", "(.+)"))
+                or on (namespace, pod)
+                  group by (namespace, pod) (gpu:allocated:share)
               )
           )
           or on (UUID)

@@ -20,7 +20,7 @@ spec:
             - --telemetry-port=8081
             - --resources=namespaces,pods,nodes
             - --metric-labels-allowlist=namespaces=[client],nodes=[nvidia.com/gpu.product,nvidia.com/gpu.count,nvidia.com/gpu.memory,node.kubernetes.io/instance-type],pods=[serving.kserve.io/inferenceservice,notebook-name]
-            - --metric-annotations-allowlist=namespaces=[openshift.io/requester]
+            - --metric-annotations-allowlist=namespaces=[openshift.io/requester],pods=[serving.kserve.io/storage-initializer-sourceuri]
           ports:
             - {name: http-metrics, containerPort: 8080}
             - {name: telemetry, containerPort: 8081}
