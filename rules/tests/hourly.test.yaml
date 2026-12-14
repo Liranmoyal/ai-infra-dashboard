@@ -459,3 +459,35 @@ tests:
         exp_samples:
           - labels: 'client:gpu_hour_complete_v1:1h{client="team-x"}'
             value: 0
+
+  # Efficiency is also finalized as numerator and denominator GPU-hours, so a
+  # range can be weighted: 1 GPU at 50% SM all hour = 0.5 / 1.
+  - name: test_efficiency_numerator_and_denominator_hours
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x150'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x150'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x150'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.25x150'
+      - series: 'DCGM_FI_PROF_SM_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-a", pod="p1"}'
+        values: '0.5x150'
+    promql_expr_test:
+      - expr: client:gpu_efficiency_weighted_hours_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_efficiency_weighted_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 0.5
+      - expr: client:gpu_efficiency_allocated_hours_v1:1h
+        eval_time: 2h
+        exp_samples:
+          - labels: 'client:gpu_efficiency_allocated_hours_v1:1h{client="team-x", workload_type="other"}'
+            value: 1
+      - expr: count_over_time(client:gpu_efficiency_weighted_hours_v1:1h[2h])
+        eval_time: 2h30m
+        exp_samples:
+          - labels: '{client="team-x", workload_type="other"}'
+            value: 2

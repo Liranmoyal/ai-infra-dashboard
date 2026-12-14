@@ -105,6 +105,22 @@ groups:
           and on ()
             (minute() == 0)
 
+      # How many efficiency-weighted GPU-hours did each client have in the past hour (numerator of the efficiency)?
+      # Finalized with the denominator below, so averages over many hours or
+      # clients can be weighted: sum(weighted) / sum(allocated), never avg of ratios.
+      - record: client:gpu_efficiency_weighted_hours_v1:1h
+        expr: |2
+              sum_over_time(client:gpu_efficiency_weighted:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
+      # How many allocated GPU-hours had efficiency data in the past hour (denominator of the efficiency)?
+      - record: client:gpu_efficiency_allocated_hours_v1:1h
+        expr: |2
+              sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
       # What share of the past hour did collection work, cluster-wide (0..1)?
       # Share of the hour's 60 minutes in which collection worked (0..1),
       # cluster-wide, and per client seen in the hour.

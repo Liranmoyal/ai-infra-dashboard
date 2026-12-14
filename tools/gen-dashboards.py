@@ -601,7 +601,7 @@ def clients():
         t(total("busy_hours_degraded"), ref="G", ds=AGG, instant=True, fmt="table"),
         t(total("idle"), ref="C", ds=AGG, instant=True, fmt="table"),
         t(f'{total("busy")} / {total("allocated")}', ref="D", ds=AGG, instant=True, fmt="table"),
-        t(f"avg by (client) (avg_over_time({fin('efficiency')}[$__range:1h]))", ref="E", ds=AGG, instant=True, fmt="table"),
+        t(f'{total("efficiency_weighted")} / {total("efficiency_allocated")}', ref="E", ds=AGG, instant=True, fmt="table"),
         t(f"sum by (client) (count_over_time(({hour(COMPLETE_CLIENT)} == 0)[$__range:1h]))",
           ref="F", ds=AGG, instant=True, fmt="table"),
         t(f"avg by (client) (avg_over_time({hour(COVERAGE_CLIENT)}[$__range:1h]))", ref="H", ds=AGG, instant=True, fmt="table"),
@@ -727,7 +727,9 @@ def clients():
                 options={"showValue": "never", "mergeValues": True, "legend": {"showLegend": False}}, **HOURLY), 24, 4)
     L.add(ts("Collection coverage per hour", [t(COVERAGE_H, "coverage", ds=AGG, interval="1h")],
              COVERAGE_DESC + " " + HOURLY_DESC, "percentunit", AGG, minmax=(0, 1), **HOURLY), 12, 6)
-    L.add(ts("Efficiency per hour (SM active)", [t(f"avg by (client) {fin('efficiency')}", "{{client}}", ds=AGG, interval="1h")],
+    L.add(ts("Efficiency per hour (SM active)",
+             [t(f"sum by (client) {fin('efficiency_weighted')} / sum by (client) {fin('efficiency_allocated')}",
+                "{{client}}", ds=AGG, interval="1h")],
              EFF_DESC + " " + HOURLY_DESC, "percentunit", AGG, minmax=(0, 1), **HOURLY), 12, 6)
 
     variables = [qvar("client", "Client", "label_values(client:gpu_allocated_hours_v1:1h, client)", ds=AGG, all_value=".*"), tz_var()]

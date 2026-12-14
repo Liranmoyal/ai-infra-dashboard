@@ -574,7 +574,45 @@ How it works:
 
 Labels out: client, workload_type.
 
-Pitfalls: No sample when no allocated GPU of the client reports efficiency.
+Pitfalls: No sample when no allocated GPU of the client reports efficiency. A ratio: never average it over hours or clients; use the two series below (sum of numerators / sum of denominators).
+
+### `client:gpu_efficiency_weighted_hours_v1:1h`
+
+Recording rule. How many efficiency-weighted GPU-hours did each client have in the past hour (numerator of the efficiency)?
+
+```promql
+  sum_over_time(client:gpu_efficiency_weighted:sum[1h] offset 1m) / 60
+and on ()
+  (minute() == 0)
+```
+
+How it works:
+
+- `sum_over_time(client:gpu_efficiency_weighted:sum[1h] offset 1m) / 60`: efficiency-weighted GPU-hours of the past hour, the numerator of client:gpu_efficiency_v1:1h.
+- `and on () (minute() == 0)`: one sample per hour.
+
+Labels out: client, workload_type.
+
+Pitfalls: Efficiency over a range or several clients = sum of this / sum of client:gpu_efficiency_allocated_hours_v1:1h. Written only from this version on; older hours have only the ratio.
+
+### `client:gpu_efficiency_allocated_hours_v1:1h`
+
+Recording rule. How many allocated GPU-hours had efficiency data in the past hour (denominator of the efficiency)?
+
+```promql
+  sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m) / 60
+and on ()
+  (minute() == 0)
+```
+
+How it works:
+
+- `sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m) / 60`: allocated GPU-hours that had efficiency data, the denominator.
+- `and on () (minute() == 0)`: one sample per hour.
+
+Labels out: client, workload_type.
+
+Pitfalls: Smaller than client:gpu_allocated_hours_v1:1h when some GPUs have no profiling fields (degraded).
 
 ### `client:gpu_hour_heartbeat_v1:1h`
 

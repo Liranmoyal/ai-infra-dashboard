@@ -760,7 +760,7 @@
             "type": "prometheus",
             "uid": "prometheus-agg"
           },
-          "expr": "avg by (client) (\n  avg_over_time(\n    (\n        last_over_time(client:gpu_efficiency_v1:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client)\n        (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+          "expr": "  sum by (client) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_efficiency_weighted_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client)\n          (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )\n/\n  sum by (client) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_efficiency_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client)\n          (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -2715,7 +2715,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-agg"
               },
-              "expr": "avg by (client) (\n    last_over_time(client:gpu_efficiency_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on (client)\n    (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n)",
+              "expr": "  sum by (client) (\n      last_over_time(client:gpu_efficiency_weighted_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n    and on (client)\n      (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n  )\n/\n  sum by (client) (\n      last_over_time(client:gpu_efficiency_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n    and on (client)\n      (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n  )",
               "legendFormat": "{{client}}",
               "range": true,
               "instant": false,

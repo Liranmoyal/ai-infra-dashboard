@@ -293,7 +293,22 @@ EXPLAIN = {
                "allocated GPUs that report efficiency: a time-weighted average.",
                "`and on () (minute() == 0)`: one sample per hour."],
         labels="client, workload_type",
-        pitfalls="No sample when no allocated GPU of the client reports efficiency."),
+        pitfalls="No sample when no allocated GPU of the client reports efficiency. A ratio: never average it over "
+                 "hours or clients; use the two series below (sum of numerators / sum of denominators)."),
+    "client:gpu_efficiency_weighted_hours_v1:1h": dict(
+        steps=["`sum_over_time(client:gpu_efficiency_weighted:sum[1h] offset 1m) / 60`: efficiency-weighted "
+               "GPU-hours of the past hour, the numerator of client:gpu_efficiency_v1:1h.",
+               "`and on () (minute() == 0)`: one sample per hour."],
+        labels="client, workload_type",
+        pitfalls="Efficiency over a range or several clients = sum of this / sum of "
+                 "client:gpu_efficiency_allocated_hours_v1:1h. Written only from this version on; older hours have "
+                 "only the ratio."),
+    "client:gpu_efficiency_allocated_hours_v1:1h": dict(
+        steps=["`sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m) / 60`: allocated GPU-hours that "
+               "had efficiency data, the denominator.",
+               "`and on () (minute() == 0)`: one sample per hour."],
+        labels="client, workload_type",
+        pitfalls="Smaller than client:gpu_allocated_hours_v1:1h when some GPUs have no profiling fields (degraded)."),
     "client:gpu_hour_heartbeat_v1:1h": dict(
         steps=["`count_over_time(gpu:collection:up[1h] offset 1m) / 60`: share of the past hour's minutes in which "
                "collection worked.",
