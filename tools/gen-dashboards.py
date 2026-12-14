@@ -20,6 +20,7 @@ M_SLOWDOWN = "DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS"  # not in the default count
 HOST = "hostname"  # DCGM node label (lowercase in 4.x)
 COMPLETE = "client:gpu_hour_complete_v1:1h"
 COVERAGE = "client:gpu_hour_coverage_v1:1h"  # 0..1 share of the hour Prometheus A was up
+HEARTBEAT = "client:gpu_hour_heartbeat_v1:1h"  # same share, cluster-wide, written every hour even with no GPU allocated
 
 RAW = {"type": "prometheus", "uid": "prometheus-raw"}
 AGG = {"type": "prometheus", "uid": "prometheus-agg"}
@@ -276,6 +277,7 @@ def hour(sel):
 COMPLETE_H = f"min({hour(COMPLETE)})"
 COMPLETE_CLIENT = COMPLETE + '{client=~"$client"}'
 COVERAGE_H = f"min({hour(COVERAGE)})"
+HEARTBEAT_H = f"max({hour(HEARTBEAT)})"
 COVERAGE_CLIENT = COVERAGE + '{client=~"$client"}'
 COVERAGE_DESC = "Share of each hour in which Prometheus A collected GPU data; an hour is complete at 59/60 or more."
 
@@ -296,16 +298,18 @@ def daily(m):
 
 
 def missing_hours(rng):
-    """expected hours minus complete hours: an hour with no sample at all counts as missing."""
-    return f"count_over_time(vector(1)[{rng}:1h]) - (count_over_time(({COMPLETE_H} == 1)[{rng}:1h]) or vector(0))"
+    """wall-clock hours minus hours whose heartbeat shows complete collection (same 59/60 rule as
+    client:gpu_hour_complete_v1:1h): an hour with no heartbeat at all counts as missing, an idle hour does not."""
+    return (f"count_over_time(vector(1)[{rng}:1h]) - "
+            f"(count_over_time(({HEARTBEAT_H} >= 59 / 60)[{rng}:1h]) or vector(0))")
 
 
 GPUH = "suffix: GPU-h"
 UNATT = 'client="unattributed"'
 NO_FIN = "no finalized data"
-MISSING_DESC = ("Hours in the range without a complete finalized value: Prometheus A was unavailable (marked "
-                "incomplete) or nothing was written (no data, or no GPU allocated at all in that hour). They are "
-                "excluded from every total and shown as gaps, never as zero.")
+MISSING_DESC = ("Hours in the range in which collection was incomplete: Prometheus A was unavailable for more "
+                "than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU "
+                "allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero.")
 HOURLY_DESC = "Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours."
 DAILY_DESC = ("One bar per day, summed from complete UTC hours. The day boundary follows the 'Day boundary' "
               "variable; the bar's date (dashboard shown in UTC) is the local date in that zone. Fixed offsets, no DST.")
@@ -459,7 +463,7 @@ def overview():
                ds=AGG, steps=GREEN_RED, color_mode="background"), 6, 4)
     # one finalized sample per hour: look back a day so a stopped series turns orange, then red,
     # and shows the 1-day sentinel (red, labelled) instead of "No data" once it is older.
-    L.add(stat("Age of newest finalized hour", f"time() - max(max_over_time(timestamp({COMPLETE})[1d:1m])) or vector(86400)",
+    L.add(stat("Age of newest finalized hour", f"time() - max(max_over_time(timestamp({HEARTBEAT})[1d:1m])) or vector(86400)",
                "Normally under 1h. Grows past 2 hours when recording or remote write stops.", "s", AGG,
                steps=[{"color": "green", "value": None}, {"color": "orange", "value": 7200}, {"color": "red", "value": 10800}],
                color_mode="background", noValue="NO FINALIZED DATA",

@@ -562,7 +562,7 @@
     {
       "type": "stat",
       "title": "Hours without complete data",
-      "description": "Hours in the range without a complete finalized value: Prometheus A was unavailable (marked incomplete) or nothing was written (no data, or no GPU allocated at all in that hour). They are excluded from every total and shown as gaps, never as zero.",
+      "description": "Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -574,7 +574,7 @@
             "type": "prometheus",
             "uid": "prometheus-agg"
           },
-          "expr": "count_over_time(vector(1)[$__range:1h]) - (count_over_time((min(last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m)) == 1)[$__range:1h]) or vector(0))",
+          "expr": "count_over_time(vector(1)[$__range:1h]) - (count_over_time((max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[$__range:1h]) or vector(0))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -1060,7 +1060,7 @@
     {
       "type": "state-timeline",
       "title": "Hour completeness",
-      "description": "Hours in the range without a complete finalized value: Prometheus A was unavailable (marked incomplete) or nothing was written (no data, or no GPU allocated at all in that hour). They are excluded from every total and shown as gaps, never as zero. Empty = no finalized value written for that hour.",
+      "description": "Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Empty = no finalized value written for that hour.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
