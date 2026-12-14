@@ -14,11 +14,12 @@ spec:
       modelFormat:
         name: vLLM
       runtime: vllm-upstream
-      # Appended to the runtime args; the model id is vllm serve's positional argument.
+      # vllm serve needs the model id right after "serve", and KServe appends these args after the
+      # runtime args, so the model goes in the command, which replaces the runtime's command.
+      command: [vllm, serve, Qwen/Qwen2.5-0.5B-Instruct]
       args:
         - --max-model-len=4096
         - --gpu-memory-utilization=0.85
-        - Qwen/Qwen2.5-0.5B-Instruct
       resources:
         requests:
           cpu: "1"
