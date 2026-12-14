@@ -17,7 +17,7 @@ test-tools:
 	for t in $$(ls tests/test-*.sh 2>/dev/null || true); do bash $$t; done; echo "tool tests pass"
 
 test-rules:
-	@set -e; files=$$(ls rules/*.rules.yaml 2>/dev/null || true); \
+	@set -e; files=$$(ls rules/*.rules.yaml rules/agg/*.rules.yaml 2>/dev/null || true); \
 	tests=$$(ls rules/tests/*.test.yaml 2>/dev/null || true); \
 	if [ -z "$$files" ] && [ -z "$$tests" ]; then echo "no rules yet"; exit 0; fi; \
 	if [ -n "$$files" ]; then promtool check rules $$files; else echo "no rules yet"; fi; \

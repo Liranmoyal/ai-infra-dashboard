@@ -4,6 +4,7 @@ rule_files:
   - ../attribution.rules.yaml
   - ../dashboard.rules.yaml
   - ../hourly.rules.yaml
+  - ../capacity.rules.yaml
 
 evaluation_interval: 1m
 
@@ -11,31 +12,31 @@ tests:
   - name: test_kueue_client_funnel
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-a"}'
         values: '1x10'
-      - series: 'kube_namespace_labels{namespace="ns-b", label_client="team-b"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-b", label_client="team-b"}'
         values: '1x10'
-      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
         values: '1x10'
-      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="shared", cluster_queue="cq-s"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="shared", cluster_queue="cq-s"}'
         values: '1x10'
-      - series: 'ocpai_localqueue_info{namespace="ns-b", local_queue="default", cluster_queue="cq-s"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-b", local_queue="default", cluster_queue="cq-s"}'
         values: '1x10'
-      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '1x10'
-      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="cq-a", flavor="f1", resource="cpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="cq-a", flavor="f1", resource="cpu", instance="k1"}'
         values: '4x10'
-      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="cq-s", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="cq-s", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '4x10'
-      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="cq-x", flavor="f2", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="cq-x", flavor="f2", resource="nvidia.com/gpu", instance="k1"}'
         values: '2x10'
-      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '1x10'
-      - series: 'kueue_cluster_queue_resource_usage{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_resource_usage{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '0x10'
-      - series: 'kueue_pending_workloads{cluster_queue="cq-a", status="active", instance="k1"}'
+      - series: 'kueue_pending_workloads{job="kueue", cluster_queue="cq-a", status="active", instance="k1"}'
         values: '0x10'
-      - series: 'kueue_pending_workloads{cluster_queue="cq-a", status="inadmissible", instance="k1"}'
+      - series: 'kueue_pending_workloads{job="kueue", cluster_queue="cq-a", status="inadmissible", instance="k1"}'
         values: '1x10'
     promql_expr_test:
       - expr: cluster_queue:client:info
@@ -83,20 +84,20 @@ tests:
   - name: test_kueue_reserved_minus_busy
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-a"}'
         values: '1x10'
-      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
         values: '1x10'
-      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '2x10'
       # one allocated GPU of team-a, 25% busy
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="ns-a", pod="p"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="ns-a", pod="p"}'
         values: '0.25x10'
-      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="ns-a", pod="p", node="n1"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu", namespace="ns-a", pod="p", node="n1"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{phase="Running", namespace="ns-a", pod="p"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Running", namespace="ns-a", pod="p"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="p", label_kueue_x_k8s_io_cluster_queue_name="cq-a"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p", label_kueue_x_k8s_io_cluster_queue_name="cq-a"}'
         values: '1x10'
     promql_expr_test:
       - expr: client:kueue_gpu_reserved_not_busy:sum
@@ -113,52 +114,52 @@ tests:
   - name: test_kueue_reserved_not_busy_ignores_pods_outside_kueue
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-a"}'
         values: '1x10'
-      - series: 'kube_namespace_labels{namespace="ns-b", label_client="team-b"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-b", label_client="team-b"}'
         values: '1x10'
-      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
         values: '1x10'
-      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="shared", cluster_queue="cq-s"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="shared", cluster_queue="cq-s"}'
         values: '1x10'
-      - series: 'ocpai_localqueue_info{namespace="ns-b", local_queue="shared", cluster_queue="cq-s"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-b", local_queue="shared", cluster_queue="cq-s"}'
         values: '1x10'
-      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '4x10'
-      - series: 'kueue_cluster_queue_resource_reservation{cluster_queue="cq-s", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="cq-s", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '2x10'
       # team-a Kueue pod, idle
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="ns-a", pod="train"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-0", modelName="M", hostname="n1", namespace="ns-a", pod="train"}'
         values: '0x10'
-      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="ns-a", pod="train", node="n1"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu", namespace="ns-a", pod="train", node="n1"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{phase="Running", namespace="ns-a", pod="train"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Running", namespace="ns-a", pod="train"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="train", label_kueue_x_k8s_io_cluster_queue_name="cq-a"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="train", label_kueue_x_k8s_io_cluster_queue_name="cq-a"}'
         values: '1x10'
       # team-a inference pod outside Kueue, 4 GPUs fully busy
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="1", UUID="GPU-1", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="1", UUID="GPU-1", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
         values: '1x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="2", UUID="GPU-2", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="2", UUID="GPU-2", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
         values: '1x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="3", UUID="GPU-3", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="3", UUID="GPU-3", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
         values: '1x10'
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="4", UUID="GPU-4", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="4", UUID="GPU-4", modelName="M", hostname="n1", namespace="ns-a", pod="inf"}'
         values: '1x10'
-      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="ns-a", pod="inf", node="n1"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu", namespace="ns-a", pod="inf", node="n1"}'
         values: '4x10'
-      - series: 'kube_pod_status_phase{phase="Running", namespace="ns-a", pod="inf"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Running", namespace="ns-a", pod="inf"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-a", pod="inf"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="inf"}'
         values: '1x10'
       # team-b Kueue pod on the shared ClusterQueue, fully busy
-      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0", UUID="GPU-5", modelName="M", hostname="n2", namespace="ns-b", pod="sh"}'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", gpu="0", UUID="GPU-5", modelName="M", hostname="n2", namespace="ns-b", pod="sh"}'
         values: '1x10'
-      - series: 'kube_pod_container_resource_requests{resource="nvidia_com_gpu", namespace="ns-b", pod="sh", node="n2"}'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu", namespace="ns-b", pod="sh", node="n2"}'
         values: '1x10'
-      - series: 'kube_pod_status_phase{phase="Running", namespace="ns-b", pod="sh"}'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", phase="Running", namespace="ns-b", pod="sh"}'
         values: '1x10'
-      - series: 'kube_pod_labels{namespace="ns-b", pod="sh", label_kueue_x_k8s_io_cluster_queue_name="cq-s"}'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-b", pod="sh", label_kueue_x_k8s_io_cluster_queue_name="cq-s"}'
         values: '1x10'
     promql_expr_test:
       - expr: client:kueue_gpu_reserved_not_busy:sum
@@ -173,11 +174,11 @@ tests:
   - name: test_gpu_quota_hours
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-a"}'
         values: '1x70'
-      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
         values: '1x70'
-      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '2x70'
     promql_expr_test:
       - expr: client:gpu_quota_hours_v1:1h
@@ -194,11 +195,11 @@ tests:
   - name: test_gpu_quota_hours_gap_not_written
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-a"}'
         values: '1x70'
-      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
         values: '1x70'
-      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
         values: '2x29 _x10 2x30'
     promql_expr_test:
       - expr: client:gpu_quota_hours_v1:1h
@@ -209,7 +210,7 @@ tests:
   - name: test_gpu_quota_hours_no_kueue
     interval: 1m
     input_series:
-      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-a"}'
         values: '1x70'
     promql_expr_test:
       - expr: kueue:collection:up
@@ -218,3 +219,32 @@ tests:
       - expr: client:gpu_quota_hours_v1:1h
         eval_time: 1h
         exp_samples: []
+
+  # team-a has its whole quota reserved (2 of 2) but no pod running at all
+  # (admitted, pods not started): idle share 1, so KueueQuotaIdle fires.
+  # The old rule divided by allocated GPUs (0) and never fired here.
+  - name: test_kueue_quota_idle_with_no_running_pod
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-a"}'
+        values: '1x130'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+        values: '1x130'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu"}'
+        values: '2x130'
+      - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu"}'
+        values: '2x130'
+    promql_expr_test:
+      - expr: client:kueue_gpu_reserved_not_busy:sum
+        eval_time: 5m
+        exp_samples:
+          - labels: 'client:kueue_gpu_reserved_not_busy:sum{client="team-a"}'
+            value: 2
+      - expr: count(ALERTS{alertname="KueueQuotaIdle", alertstate="firing"})
+        eval_time: 1h30m
+        exp_samples: []
+      - expr: ALERTS{alertname="KueueQuotaIdle", alertstate="firing"}
+        eval_time: 2h1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="KueueQuotaIdle", alertstate="firing", client="team-a", severity="warning", layer="accounting"}'
+            value: 1

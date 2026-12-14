@@ -46,9 +46,13 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /prometheus}
             - {name: config, mountPath: /etc/prometheus/config}
+            - {name: rules, mountPath: /etc/prometheus/rules}
       volumes:
         - name: config
           configMap: {name: prometheus-agg-config}
+        - name: rules
+          # Created by the content component (rules/agg/); optional like Prometheus A's rules.
+          configMap: {name: prometheus-agg-rules, optional: true}
   volumeClaimTemplates:
     - metadata:
         name: data

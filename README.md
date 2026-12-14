@@ -14,7 +14,9 @@ Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 - Kueue layouts other than one ClusterQueue per client.
 - Quota set directly on a Kueue Cohort object is not counted: only ClusterQueue nominal quota is.
 - Mirroring: the `oc image mirror` and `oc-mirror` commands below follow the documentation but were not run.
-- The Prometheus B backup commands below were not run.
+- The Prometheus B backup and re-sync commands below were not run.
+- Not seen live: `kube_pod_status_unschedulable` (KueueReservedNotAllocated) and MIG or `nvidia.com/gpu.shared` capacity in `kube_node_status_capacity` (GpuResourceNotCounted) follow the kube-state-metrics documentation; Prometheus B sending its alert to Alertmanager.
+- Pod churn and completeness: an hour is complete for a client only if all its requested GPUs were counted in 59 of 60 minutes. Whether pod starts and stops leave a minute in which kube-state-metrics and DCGM disagree has not been measured; a client with many short pods may see more incomplete hours.
 
 ## Prerequisites
 
@@ -100,6 +102,7 @@ Volume claims cannot be changed after the first install. To grow a volume later,
 Lines marked `PARAM` in `manifests/base/config/`:
 
 - `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere); the model-pod label selectors for the `vllm` and `llm-d` jobs; the Kueue namespace (`openshift-kueue-operator`).
+- `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends one alert, `FinalizedHourMissingInAgg`). `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 
 Thresholds: `ClientGpuIdle` uses `idle_threshold` 0.05 and `idle_for` 2h. They are placeholders for the team to decide; they are in `rules/alerts.rules.yaml` and, for the tests, `rules/tests/alerts.test.yaml`.
@@ -123,7 +126,7 @@ tools/attribute-namespaces.sh --apply    # labels namespaces that have only the 
 
 ## DCGM profiling overlay (recommended)
 
-By default the DCGM exporter does not publish profiling fields. Without them, efficiency (`DCGM_FI_PROF_SM_ACTIVE`-based) and the per-GPU limits panels are empty, and the dashboards fall back to `DCGM_FI_DEV_GPU_UTIL`, marked `degraded="true"`. The overlay adds a metrics file to the GPU Operator's exporter. It does touch the GPU Operator ClusterPolicy, so read `manifests/overlays/dcgm-profiling/kustomization.yaml` first. Steps are in that file's header; in short:
+By default the DCGM exporter does not publish profiling fields. Without them, efficiency (`DCGM_FI_PROF_SM_UTIL_RATIO`-based) and the per-GPU limits panels are empty, and busy falls back to `DCGM_FI_DEV_GPU_UTIL_RATIO`, marked `degraded="true"`. The overlay adds a metrics file to the GPU Operator's exporter. It does touch the GPU Operator ClusterPolicy, so read `manifests/overlays/dcgm-profiling/kustomization.yaml` first. Steps are in that file's header; in short:
 
 ```bash
 oc get clusterpolicy                                   # note the name
@@ -162,11 +165,41 @@ Prometheus B (`prometheus-agg-0`, volume `data-prometheus-agg-0`) holds the only
 
 - Or copy the data out: `oc -n ai-infra-monitoring exec prometheus-agg-0 -- tar cf - -C /prometheus . > prometheus-agg-backup.tar`
 
-Keep copies outside the cluster. Practice a restore once before you rely on it. Prometheus A holds no record that needs backup.
+Keep copies outside the cluster. Practice a restore once before you rely on it.
+
+Prometheus A is not the long-term record, but it is not disposable either: for `RETENTION_RAW` (30 days) it holds its own copy of every finalized hour, and it is the only place to recover an hour that never reached B (next section). Do not delete A's volume while B is missing hours; back A up too if you cannot re-sync within 30 days.
+
+### Re-sync Prometheus B from A
+
+Unverified: these commands follow the `promtool` documentation and were not run.
+
+When `FinalizedHourMissingInAgg` fires on B but `FinalizedHourMissing` does not fire on A, A evaluated the hour but the sample never reached B (B was down at hh:00 and A restarted before it could resend). Copy the finalized series of the missing range from A to B while A still has them. Times are Unix milliseconds; take a range a little wider than the gap.
+
+```bash
+NS=ai-infra-monitoring; FROM=<start-ms>; TO=<end-ms>
+oc -n $NS exec prometheus-raw-0 -- promtool tsdb dump-openmetrics \
+  --match='{__name__=~"client:.*_v1:1h"}' --min-time=$FROM --max-time=$TO /prometheus > finalized.om
+oc -n $NS cp finalized.om prometheus-agg-0:/prometheus/finalized.om
+oc -n $NS exec prometheus-agg-0 -- promtool tsdb create-blocks-from openmetrics /prometheus/finalized.om /prometheus
+oc -n $NS exec prometheus-agg-0 -- rm /prometheus/finalized.om
+```
+
+B loads the new blocks by itself (overlapping blocks are merged at the next compaction). Samples that B already has are written again with the same values, so a range wider than the gap does no harm. Check in Grafana that the hour is back on the GPU clients dashboard.
 
 ## Grafana
 
 Open the route (`oc -n ai-infra-monitoring get route grafana`) and sign in with your OpenShift login. Access goes through an OAuth proxy; a user may enter if they can `get` the `grafana` service in `ai-infra-monitoring` (for example, with the `view` role in that namespace). Dashboards are in the folder "GPU usage": GPU fleet, GPU clients, Serving and platform.
+
+## Alertmanager inhibit rules
+
+Some alerts describe the same incident from two sides. Alertmanager is yours, so nothing is shipped, but add these inhibit rules to its configuration (the full list with the YAML is in [docs/promql-guide.md, "Alertmanager inhibit rules (recommended)"](docs/promql-guide.md#alertmanager-inhibit-rules-recommended)):
+
+- `DcgmExporterDown` inhibits `GpuNodeWithoutMetrics` on the same `node`.
+- `KueueQuotaIdle` inhibits `ClientGpuIdle` (and `KueueQuotaUsage`) for the same `client`. `GpuFleetFullButIdle` has no client label and inhibits only `GpuModelCapacity`; keep it next to `ClientGpuIdle`, which names whom to ask.
+- `VllmMetricsMissing` inhibits `GpuMemoryUsage` on the same `namespace` and `pod` (a guard: the memory alert already skips vLLM scrape targets).
+- `RemoteWriteToAggFailing` inhibits `FinalizedHourMissing` and `FinalizedHourMissingInAgg`.
+
+Never inhibit `Watchdog`; route it to a dead man's switch receiver.
 
 ## PromQL guide
 
@@ -174,4 +207,4 @@ Open the route (`oc -n ai-infra-monitoring get route grafana`) and sign in with 
 
 ## Package contents
 
-`manifests/`, `dashboards/`, `rules/`, `tools/`, `docs/promql-guide.md`, `images.txt`, this file. `tools/` also holds developer scripts (`gen-*.py`, `sandbox.sh`, `operators.sh`, `capture-dcgm.sh`) that you do not need.
+`manifests/`, `dashboards/`, `rules/`, `tools/`, `docs/promql-guide.md`, `images.txt`, this file, all from the committed state of the repository. `tools/` also holds the generators and checks (`gen-*.py`, `check-alerts.py`) that you only need to change rules or dashboards. Check the tarball with the `.sha256` file next to it before you carry it in: `shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256` (or `sha256sum -c`).

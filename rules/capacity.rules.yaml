@@ -7,9 +7,12 @@
 #   DCGM_FI_DEV_FB_CAPACITY_BYTES, DCGM_FI_DEV_GPU_TEMP_CELSIUS,
 #   DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS (dcgm-exporter 4.x defaults)
 #   DCGM_FI_DEV_CLOCKS_EVENT_REASONS (only with the dcgm-profiling overlay)
-#   vllm:kv_cache_usage_perc, vllm:num_requests_waiting, vllm:num_preemptions_total
+#   vllm:kv_cache_usage_perc, vllm:num_requests_waiting, vllm:num_preemptions_total,
+#   up{job=~"vllm|llm-d"} (model pod targets, for GpuMemoryUsage)
 #   kueue_cluster_queue_nominal_quota, kueue_cluster_queue_resource_reservation,
 #   kueue_pending_workloads
+#   client:kueue_gpu_reserved:sum, client:kueue_gpu_reserved_not_busy:sum
+#     (recorded in dashboard.rules.yaml, read by KueueQuotaIdle)
 #   prometheus_tsdb_storage_blocks_bytes, prometheus_tsdb_wal_storage_size_bytes,
 #   prometheus_tsdb_head_chunks_storage_size_bytes (jobs prometheus-raw and
 #   prometheus-agg, both scraped by Prometheus A)
@@ -87,9 +90,9 @@ groups:
       - record: cluster_queue:kueue_gpu_reserved:ratio
         expr: |2
               (
-                  max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{resource="nvidia.com/gpu"})
+                  max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
                 /
-                  (max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"}) > 0)
+                  (max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu"}) > 0)
               )
             * on (cluster_queue) group_left (client)
               cluster_queue:client:info
@@ -99,7 +102,7 @@ groups:
         expr: |2
               gpu:fb_used:bytes
             / on (UUID) group_left ()
-              max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES > 0)
+              max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES{job="dcgm-exporter"} > 0)
 
       # How full is each vLLM pod's KV cache (0 to 1), and whose pod is it?
       - record: pod:vllm_kv_cache_usage:ratio
@@ -125,9 +128,9 @@ groups:
       # How hot is each GPU, as a share of the temperature where it starts to slow down?
       - record: gpu:temperature_to_slowdown:ratio
         expr: |2
-              DCGM_FI_DEV_GPU_TEMP_CELSIUS
+              DCGM_FI_DEV_GPU_TEMP_CELSIUS{job="dcgm-exporter"}
             / on (UUID) group_left ()
-              max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS > 0)
+              max by (UUID) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{job="dcgm-exporter"} > 0)
 
       # Which clock slowdown faults does each GPU report right now?
       # DCGM_FI_DEV_CLOCKS_EVENT_REASONS is a bit mask (NVML clocks event
@@ -136,13 +139,13 @@ groups:
       # (a GPU under load runs at its power limit) and are not recorded.
       - record: gpu:clocks_event_fault:info
         expr: |2
-              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 8) % 2 == 1, "reason", "hw_slowdown", "", "")
+              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 8) % 2 == 1, "reason", "hw_slowdown", "", "")
             or
-              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 32) % 2 == 1, "reason", "sw_thermal_slowdown", "", "")
+              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 32) % 2 == 1, "reason", "sw_thermal_slowdown", "", "")
             or
-              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 64) % 2 == 1, "reason", "hw_thermal_slowdown", "", "")
+              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 64) % 2 == 1, "reason", "hw_thermal_slowdown", "", "")
             or
-              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS / 128) % 2 == 1, "reason", "hw_power_brake", "", "")
+              label_replace(floor(DCGM_FI_DEV_CLOCKS_EVENT_REASONS{job="dcgm-exporter"} / 128) % 2 == 1, "reason", "hw_power_brake", "", "")
 
       # What share of its disk (PVC) does each Prometheus use?
       # Blocks + WAL + head chunks, against the PVC size requested.
@@ -154,7 +157,7 @@ groups:
             / on (job)
               max by (job) (
                 label_replace(
-                  kube_persistentvolumeclaim_resource_requests_storage_bytes{persistentvolumeclaim=~"data-prometheus-(raw|agg)-0"},
+                  kube_persistentvolumeclaim_resource_requests_storage_bytes{job="kube-state-metrics", persistentvolumeclaim=~"data-prometheus-(raw|agg)-0"},
                   "job", "$1", "persistentvolumeclaim", "data-(.+)-0"
                 )
               )
@@ -207,7 +210,7 @@ groups:
         expr: |2
               cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
             and on (cluster_queue)
-              sum by (cluster_queue) (kueue_pending_workloads) > 0
+              sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
         for: 30m
         labels:
           severity: critical
@@ -217,75 +220,62 @@ groups:
           description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota and has workloads waiting. The team cannot start new GPU jobs. Raise the quota, lend through a cohort, or finish idle jobs.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
-      # Alert: a team's Kueue GPU quota is almost fully reserved.
-      - alert: KueueQuotaUsage
-        expr: |2
-              cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
-            unless on (cluster_queue, flavor)
-              (
-                  cluster_queue:kueue_gpu_reserved:ratio
-                and on (cluster_queue)
-                  sum by (cluster_queue) (kueue_pending_workloads) > 0
-              )
-        for: 1h
-        labels:
-          severity: critical
-          layer: scheduling
-        annotations:
-          summary: Client {{ $labels.client }} has reserved {{ $value | humanizePercentage }} of its Kueue GPU quota
-          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota. Nothing waits yet; the next GPU job will. Talk to the team about the quota.
-          dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
-
-      # Alert: a team's Kueue GPU quota is mostly reserved.
+      # Alert: a team's Kueue GPU quota is mostly or fully reserved, and nothing waits yet.
+      # Only a warning: a full quota is what a quota is for. Full with workloads
+      # waiting is KueueClientBlocked (critical), so that case is left out here.
       - alert: KueueQuotaUsage
         expr: |2
               cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:warning:ratio
-            unless
-              cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
+            unless on (cluster_queue, flavor)
+              (
+                  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
+                and on (cluster_queue)
+                  sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
+              )
         for: 1h
         labels:
           severity: warning
           layer: scheduling
         annotations:
           summary: Client {{ $labels.client }} has reserved {{ $value | humanizePercentage }} of its Kueue GPU quota
-          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota, at or above the warning level.
+          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota, at or above the warning level. Nothing waits yet; when a workload has to wait, KueueClientBlocked fires instead. Talk to the team about the quota.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
-      # Alert: a team's quota is almost fully reserved, but its GPUs do little work.
+      # Alert: a team's quota is almost fully reserved, but the reserved GPUs do little work.
+      # Idle share = client:kueue_gpu_reserved_not_busy:sum / client:kueue_gpu_reserved:sum
+      # (busy counts only the client's Kueue pods), so a client with quota
+      # reserved and no running pod at all has an idle share of 1 and fires.
       - alert: KueueQuotaIdle
         expr: |2
-              (
-                  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
-                and on (client)
-                    sum by (client) (client:gpu_busy:sum) / sum by (client) (client:gpu_allocated:count)
-                  < on () group_left ()
-                    capacity:busy_low:ratio
-              )
-            * on (client) group_left (degraded)
-              (
-                  group by (client, degraded) (client:gpu_busy_source:info{degraded="true"})
-                or on (client)
-                  group by (client, degraded) (client:gpu_busy_source:info)
-              )
+                client:kueue_gpu_reserved_not_busy:sum
+              / on (client)
+                (sum by (client) (client:kueue_gpu_reserved:sum) > 0)
+            > on () group_left ()
+              (1 - capacity:busy_low:ratio)
+          and on (client)
+            cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
         for: 2h
         labels:
           severity: warning
           layer: accounting
         annotations:
-          summary: Client {{ $labels.client }} holds its full Kueue quota but its GPUs are mostly idle
-          description: 'ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}) has reserved {{ $value | humanizePercentage }} of its GPU quota while the client''s GPUs are less than the busy-low level busy{{ if eq $labels.degraded "true" }} (approximate, some GPUs have no profiling metrics and busy uses GPU_UTIL, which overstates use){{ end }}. Ask the team to finish idle jobs before raising the quota.'
+          summary: Client {{ $labels.client }} holds its full Kueue quota but its reserved GPUs are mostly idle
+          description: Client {{ $labels.client }} has reserved at least the critical share of its Kueue GPU quota, but {{ $value | humanizePercentage }} of the reserved GPUs are not busy (this includes admitted workloads with no running pod). Ask the team to finish idle jobs before raising the quota.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
-      # Alert: a GPU's memory is almost full (pods that run vLLM are left out).
-      # vLLM reserves most GPU memory on purpose; every other pod, an inference
-      # runtime other than vLLM or a GPU nobody holds still alerts.
+      # Alert: a GPU's memory is almost full (vLLM model pods and workbenches are left out).
+      # vLLM reserves most GPU memory on purpose. A pod counts as vLLM when it is
+      # a target of the vllm or llm-d scrape job (up exists, even at 0), so a
+      # failing scrape does not bring its alert back. Every other pod, an
+      # inference runtime not scraped by those jobs or a GPU nobody holds still
+      # alerts. Workbenches only warn (below): TensorFlow preallocates memory.
       - alert: GpuMemoryUsage
         expr: |2
-              (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
-            * on (UUID) group_left (namespace, pod, client, workload_type, model)
-              gpu:owner:info
+                (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
+              * on (UUID) group_left (namespace, pod, client, workload_type, model)
+                gpu:owner:info{workload_type!="workbench"}
           unless on (namespace, pod)
-            vllm:kv_cache_usage_perc
+            up{job=~"vllm|llm-d"}
         for: 15m
         labels:
           severity: critical
@@ -295,25 +285,25 @@ groups:
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use. The next allocation may fail with out-of-memory. Ask the owner to lower batch size or move to a bigger GPU.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
-      # Alert: a GPU's memory is mostly full (pods that run vLLM are left out).
+      # Alert: a GPU's memory is mostly full, or a workbench's GPU memory is almost full (vLLM model pods are left out).
       - alert: GpuMemoryUsage
         expr: |2
-              (
-                  gpu:fb_used:ratio >= on () group_left () capacity:warning:ratio
-                unless
-                  gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio
-              )
-            * on (UUID) group_left (namespace, pod, client, workload_type, model)
-              gpu:owner:info
+                (gpu:fb_used:ratio >= on () group_left () capacity:warning:ratio)
+              * on (UUID) group_left (namespace, pod, client, workload_type, model)
+                gpu:owner:info
+            unless on (UUID)
+                (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
+              * on (UUID) group_left ()
+                gpu:owner:info{workload_type!="workbench"}
           unless on (namespace, pod)
-            vllm:kv_cache_usage_perc
+            up{job=~"vllm|llm-d"}
         for: 15m
         labels:
           severity: warning
           layer: workload
         annotations:
           summary: GPU {{ $labels.UUID }} memory is {{ $value | humanizePercentage }} full
-          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use, at or above the warning level.
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use, at or above the warning level.{{ if eq $labels.workload_type "workbench" }} Workbench frameworks such as TensorFlow reserve most GPU memory at start, so this alone is not a problem.{{ end }}
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
       # Alert: a vLLM pod is saturated: KV cache almost full and requests wait or get preempted.
@@ -329,25 +319,6 @@ groups:
         annotations:
           summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} is saturated
           description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) has its KV cache {{ $value | humanizePercentage }} full and requests waiting or preempted. Users see slow answers. Add replicas or lower max concurrency.
-          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
-
-      # Alert: a vLLM pod's KV cache is mostly full (no waiting or preemption yet).
-      - alert: VllmKvCacheUsage
-        expr: |2
-              pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:warning:ratio
-            unless on (namespace, pod, model_name)
-              (
-                  pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:critical:ratio
-                and on (namespace, pod, model_name)
-                  pod:vllm_saturated:info
-              )
-        for: 10m
-        labels:
-          severity: warning
-          layer: serving
-        annotations:
-          summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} KV cache is {{ $value | humanizePercentage }} full
-          description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) has its KV cache {{ $value | humanizePercentage }} full. This can be normal under load; it becomes a problem when requests start to wait (see VllmSaturated).
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
 
       # Alert: a GPU slows its clocks because of a hardware fault or power brake.

@@ -12,7 +12,8 @@
 # rewritten. A change of definition gets new names (_v2), never edits these.
 #
 # An hour with no client:gpu_hour_complete_v1:1h sample for a client must be
-# read as incomplete, never as zero. client:gpu_hour_heartbeat_v1:1h has no
+# read as incomplete, never as zero (a client whose GPUs were all uncounted
+# for the whole hour has no sample at all). client:gpu_hour_heartbeat_v1:1h has no
 # client label and is written every hour, even with no GPU allocated; when it
 # is missing the minute-0 evaluation was lost and FinalizedHourMissing fires.
 #
@@ -43,9 +44,9 @@ groups:
         expr: |2
               vector(1)
             and on ()
-              count(kueue_cluster_queue_nominal_quota)
+              count(kueue_cluster_queue_nominal_quota{job="kueue"})
           and on ()
-            count(ocpai_localqueue_info)
+            count(ocpai_localqueue_info{job="kube-state-metrics"})
 
       # Efficiency summed over each client's allocated GPUs, this minute (numerator of the hourly average).
       # Efficiency averaged over allocated GPU time that has SM_UTIL_RATIO data
@@ -103,6 +104,22 @@ groups:
               sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m)
           and on ()
             (minute() == 0)
+
+      # How many efficiency-weighted GPU-hours did each client have in the past hour (numerator of the efficiency)?
+      # Finalized with the denominator below, so averages over many hours or
+      # clients can be weighted: sum(weighted) / sum(allocated), never avg of ratios.
+      - record: client:gpu_efficiency_weighted_hours_v1:1h
+        expr: |2
+              sum_over_time(client:gpu_efficiency_weighted:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
+      # How many allocated GPU-hours had efficiency data in the past hour (denominator of the efficiency)?
+      - record: client:gpu_efficiency_allocated_hours_v1:1h
+        expr: |2
+              sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
 
       # What share of the past hour did collection work, cluster-wide (0..1)?
       # Share of the hour's 60 minutes in which collection worked (0..1),
@@ -165,7 +182,14 @@ groups:
               (minute() == 0)
 
       # Is the past hour complete enough to publish for this client (1 = yes, 0 = no)?
-      # 1 only when at most one minute of the hour is missing, else 0.
+      # 1 only when at most one minute of the hour is missing cluster-wide AND
+      # all of the client's requested GPUs were counted in at least 59 minutes
+      # (client:gpu_fully_counted:bool): one node's exporter down, or one of a
+      # pod's GPUs missing, makes the hour incomplete for that client only.
       - record: client:gpu_hour_complete_v1:1h
-        expr: |
-          (client:gpu_hour_coverage_v1:1h >= bool 59 / 60) and on () (minute() == 0)
+        expr: |2
+                (client:gpu_hour_coverage_v1:1h >= bool 59 / 60)
+              * on (client)
+                (sum_over_time(client:gpu_fully_counted:bool[1h] offset 1m) >= bool 59)
+            and on ()
+              (minute() == 0)
