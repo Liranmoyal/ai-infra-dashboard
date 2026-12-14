@@ -267,6 +267,66 @@ Labels out: client, workload_type.
 
 Pitfalls: The 0 fallback exists only where client:gpu_busy:sum exists, so missing data stays missing.
 
+### `cluster_queue:client:info`
+
+Recording rule. Which client owns each Kueue ClusterQueue?
+
+```promql
+    group by (cluster_queue, client) (
+        max by (namespace, cluster_queue) (ocpai_localqueue_info)
+      * on (namespace) group_left (client)
+        namespace:client:info
+    )
+  and on (cluster_queue)
+    (
+      count by (cluster_queue) (
+        group by (cluster_queue, client) (
+            max by (namespace, cluster_queue) (ocpai_localqueue_info)
+          * on (namespace) group_left (client)
+            namespace:client:info
+        )
+      ) == 1
+    )
+or on (cluster_queue)
+  label_replace(group by (cluster_queue) (ocpai_localqueue_info), "client", "shared", "", "")
+or on (cluster_queue)
+  label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota), "client", "unattributed", "", "")
+```
+
+How it works:
+
+- `max by (namespace, cluster_queue) (ocpai_localqueue_info)`: which ClusterQueue each namespace's LocalQueue feeds (kube-state-metrics CustomResourceState, config/ksm-crs.yaml).
+- `* on (namespace) group_left (client) namespace:client:info`: the owner of that namespace.
+- `group by (cluster_queue, client)`: ClusterQueue and client pairs.
+- `and on (cluster_queue) (count by (cluster_queue) (...) == 1)`: keep the pair only when the ClusterQueue has exactly one client.
+- `or ... "shared"`: a ClusterQueue fed by several clients; `or ... "unattributed"`: one with quota but no LocalQueue.
+
+Labels out: cluster_queue, client.
+
+Pitfalls: Kueue's own metrics carry no namespace for a ClusterQueue, so this mapping depends on the CRS series. Per-client quota needs one ClusterQueue per client.
+
+### `client:kueue_gpu_quota:sum`
+
+Recording rule. How many GPUs is each client promised by Kueue (nominal quota), per flavor?
+
+```promql
+sum by (client, flavor) (
+    max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})
+  * on (cluster_queue) group_left (client)
+    cluster_queue:client:info
+)
+```
+
+How it works:
+
+- `max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})`: GPU quota per ClusterQueue and flavor (`max` removes duplicate copies from Kueue replicas).
+- `* on (cluster_queue) group_left (client) cluster_queue:client:info`: copy the owner.
+- `sum by (client, flavor)`.
+
+Labels out: client, flavor.
+
+Pitfalls: Needs the Kueue setting enableClusterQueueResources (on in the Red Hat build). Borrowing from a cohort is not included.
+
 ## hourly.rules.yaml
 
 ### `gpu:collection:up`
@@ -687,66 +747,6 @@ How it works:
 Labels out: client, namespace, model_name, type.
 
 Pitfalls: For live views only. Hourly totals use client:vllm_tokens_v1:1h, which uses increase().
-
-### `cluster_queue:client:info`
-
-Recording rule. Which client owns each Kueue ClusterQueue?
-
-```promql
-    group by (cluster_queue, client) (
-        max by (namespace, cluster_queue) (ocpai_localqueue_info)
-      * on (namespace) group_left (client)
-        namespace:client:info
-    )
-  and on (cluster_queue)
-    (
-      count by (cluster_queue) (
-        group by (cluster_queue, client) (
-            max by (namespace, cluster_queue) (ocpai_localqueue_info)
-          * on (namespace) group_left (client)
-            namespace:client:info
-        )
-      ) == 1
-    )
-or on (cluster_queue)
-  label_replace(group by (cluster_queue) (ocpai_localqueue_info), "client", "shared", "", "")
-or on (cluster_queue)
-  label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota), "client", "unattributed", "", "")
-```
-
-How it works:
-
-- `max by (namespace, cluster_queue) (ocpai_localqueue_info)`: which ClusterQueue each namespace's LocalQueue feeds (kube-state-metrics CustomResourceState, config/ksm-crs.yaml).
-- `* on (namespace) group_left (client) namespace:client:info`: the owner of that namespace.
-- `group by (cluster_queue, client)`: ClusterQueue and client pairs.
-- `and on (cluster_queue) (count by (cluster_queue) (...) == 1)`: keep the pair only when the ClusterQueue has exactly one client.
-- `or ... "shared"`: a ClusterQueue fed by several clients; `or ... "unattributed"`: one with quota but no LocalQueue.
-
-Labels out: cluster_queue, client.
-
-Pitfalls: Kueue's own metrics carry no namespace for a ClusterQueue, so this mapping depends on the CRS series. Per-client quota needs one ClusterQueue per client.
-
-### `client:kueue_gpu_quota:sum`
-
-Recording rule. How many GPUs is each client promised by Kueue (nominal quota), per flavor?
-
-```promql
-sum by (client, flavor) (
-    max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})
-  * on (cluster_queue) group_left (client)
-    cluster_queue:client:info
-)
-```
-
-How it works:
-
-- `max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})`: GPU quota per ClusterQueue and flavor (`max` removes duplicate copies from Kueue replicas).
-- `* on (cluster_queue) group_left (client) cluster_queue:client:info`: copy the owner.
-- `sum by (client, flavor)`.
-
-Labels out: client, flavor.
-
-Pitfalls: Needs the Kueue setting enableClusterQueueResources (on in the Red Hat build). Borrowing from a cohort is not included.
 
 ### `client:kueue_gpu_reserved:sum`
 

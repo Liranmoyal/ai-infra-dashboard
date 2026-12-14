@@ -1,6 +1,8 @@
 # Dashboard helper series (evaluated on Prometheus A). Panels read these instead
 # of repeating long joins. They are display series, not accounting series: the
 # finalized _v1 numbers never read them, so they may change with the dashboards.
+# (cluster_queue:client:info and client:kueue_gpu_quota:sum, read here, live in
+# attribution.rules.yaml because client:gpu_quota_hours_v1:1h reads them.)
 # Raw inputs read here (names from the sandbox, 2026-12-14):
 #   DCGM_FI_DEV_FB_USED_BYTES                                  -> gpu:fb_used:bytes
 #   kube_pod_labels{label_serving_kserve_io_inferenceservice,
@@ -109,42 +111,6 @@ groups:
                 or on (namespace)
                   label_replace(group by (namespace) (vllm:prompt_tokens_total), "client", "unattributed", "", "")
               )
-          )
-
-      # Which client owns each Kueue ClusterQueue?
-      # Through the LocalQueues that feed it: LocalQueue namespace -> client
-      # (namespace:client:info). A ClusterQueue fed by namespaces of more than
-      # one client gets client="shared" (its quota is not per client); one
-      # with no LocalQueue gets client="unattributed".
-      - record: cluster_queue:client:info
-        expr: |2
-              group by (cluster_queue, client) (
-                  max by (namespace, cluster_queue) (ocpai_localqueue_info)
-                * on (namespace) group_left (client)
-                  namespace:client:info
-              )
-            and on (cluster_queue)
-              (
-                count by (cluster_queue) (
-                  group by (cluster_queue, client) (
-                      max by (namespace, cluster_queue) (ocpai_localqueue_info)
-                    * on (namespace) group_left (client)
-                      namespace:client:info
-                  )
-                ) == 1
-              )
-          or on (cluster_queue)
-            label_replace(group by (cluster_queue) (ocpai_localqueue_info), "client", "shared", "", "")
-          or on (cluster_queue)
-            label_replace(group by (cluster_queue) (kueue_cluster_queue_nominal_quota), "client", "unattributed", "", "")
-
-      # How many GPUs is each client promised by Kueue (nominal quota), per flavor?
-      - record: client:kueue_gpu_quota:sum
-        expr: |
-          sum by (client, flavor) (
-              max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu"})
-            * on (cluster_queue) group_left (client)
-              cluster_queue:client:info
           )
 
       # How many of those GPUs has Kueue reserved for admitted or admitting workloads?
