@@ -1,0 +1,3 @@
+{"uid": "gpu-foreign-var", "title": "DCGM panel with an undefined variable", "templating": {"list": [{"type": "query", "name": "node"}]}, "panels": [
+  {"type": "timeseries", "title": "Util", "targets": [{"refId": "A", "expr": "DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\"}"}]}
+]}

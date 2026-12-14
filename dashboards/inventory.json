@@ -36,7 +36,6 @@
         "type": "query",
         "name": "product",
         "label": "GPU model (node label)",
-        "description": "",
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus-raw"
@@ -68,7 +67,6 @@
         "type": "query",
         "name": "node",
         "label": "Node",
-        "description": "",
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus-raw"
@@ -230,7 +228,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "count(DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$node\"})",
+          "expr": "count(DCGM_FI_DEV_GPU_UTIL_RATIO{hostname=~\"$node\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -288,7 +286,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "count(kube_node_labels{label_nvidia_com_gpu_count!=\"\", label_nvidia_com_gpu_product=~\"$product\", node=~\"$node\"} unless on(node) label_replace(DCGM_FI_DEV_GPU_UTIL, \"node\", \"$1\", \"Hostname\", \"(.*)\")) or vector(0)",
+          "expr": "count(kube_node_labels{label_nvidia_com_gpu_count!=\"\", label_nvidia_com_gpu_product=~\"$product\", node=~\"$node\"} unless on(node) label_replace(DCGM_FI_DEV_GPU_UTIL_RATIO, \"node\", \"$1\", \"hostname\", \"(.*)\")) or vector(0)",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -362,7 +360,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "count by (node) (label_replace(DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$node\"}, \"node\", \"$1\", \"Hostname\", \"(.*)\"))",
+          "expr": "count by (node) (label_replace(DCGM_FI_DEV_GPU_UTIL_RATIO{hostname=~\"$node\"}, \"node\", \"$1\", \"hostname\", \"(.*)\"))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -462,7 +460,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "kube_node_labels{label_nvidia_com_gpu_count!=\"\", label_nvidia_com_gpu_product=~\"$product\", node=~\"$node\"} unless on(node) label_replace(DCGM_FI_DEV_GPU_UTIL, \"node\", \"$1\", \"Hostname\", \"(.*)\")",
+          "expr": "kube_node_labels{label_nvidia_com_gpu_count!=\"\", label_nvidia_com_gpu_product=~\"$product\", node=~\"$node\"} unless on(node) label_replace(DCGM_FI_DEV_GPU_UTIL_RATIO, \"node\", \"$1\", \"hostname\", \"(.*)\")",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,

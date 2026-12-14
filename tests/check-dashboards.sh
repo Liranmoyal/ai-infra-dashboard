@@ -8,8 +8,8 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 shopt -s nullglob
 
-# NVIDIA model tokens; matched case-sensitive as whole words in every string of a
-# dashboard. Hardware must come from metrics through label_values() variables.
+# NVIDIA model tokens; matched case-insensitive in every string and object key of a
+# dashboard, bounded by any non-alphanumeric character (so NVIDIA_H100_80GB matches). Hardware must come from metrics through label_values() variables.
 MODELS='L4|L20|L40|L40S|A2|A10|A10G|A16|A30|A40|A100|A800|H20|H100|H200|H800|GH200|B100|B200|B300|GB200|GB300|T4|V100|P100|P40|K80|RTX|Tesla|Quadro'
 
 # jq: metric names in a PromQL string. Drops strings, label matchers, ranges,
@@ -33,12 +33,15 @@ check_dir() {
     if ! jq -e '[.uid, .title] | all(type == "string" and length > 0)' "$f" >/dev/null; then
       echo "FAIL $f: missing uid or title"; fail=1
     fi
-    out=$(jq -r '.. | strings' "$f" | grep -owE "$MODELS" | sort -u | tr '\n' ' ')
+    out=$(jq -r --arg m "$MODELS" '[(.. | strings), (.. | objects | keys[])]
+      | map(scan("(?i)(?<![A-Za-z0-9])(?:" + $m + ")(?![A-Za-z0-9])")) | unique | join(" ")' "$f")
     if [ -n "$out" ]; then echo "FAIL $f: literal GPU model name: $out"; fail=1; fi
-    # GPU panel = a query on raw DCGM; it must filter by a dashboard variable
-    # ($model, ${node}...), not only Grafana built-ins ($__...) or regex groups ($1).
-    out=$(jq -r '.. | objects | select(has("targets")) | .title as $t | .targets[]?
-      | (.expr // "") | select(test("DCGM_") and (test("\\$\\{?[A-Za-z]") | not)) | "\($t): \(.)"' "$f")
+    # GPU panel = a query on raw DCGM; it must use one of this dashboard's own
+    # variables ($model, ${node}...), not built-ins ($__...), regex groups ($1) or typos.
+    out=$(jq -r '[.templating.list[]?.name] as $vars
+      | .. | objects | select(has("targets")) | .title as $t | .targets[]? | (.expr // "") as $e
+      | select(($e | test("DCGM_")) and (any($vars[]; . as $v | $e | test("\\$\\{?" + $v + "\\b")) | not))
+      | "\($t): \($e)"' "$f")
     if [ -n "$out" ]; then echo "FAIL $f: GPU panel without a variable:"; echo "$out"; fail=1; fi
     if [ "$(basename "$f")" = clients.json ]; then
       out=$(jq -r "$METRIC_NAMES"'

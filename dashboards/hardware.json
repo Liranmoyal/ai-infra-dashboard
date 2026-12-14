@@ -36,15 +36,14 @@
         "type": "query",
         "name": "model",
         "label": "GPU model",
-        "description": "",
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus-raw"
         },
-        "definition": "label_values(DCGM_FI_DEV_GPU_UTIL, modelName)",
+        "definition": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO, modelName)",
         "query": {
           "qryType": 1,
-          "query": "label_values(DCGM_FI_DEV_GPU_UTIL, modelName)",
+          "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO, modelName)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
@@ -68,15 +67,14 @@
         "type": "query",
         "name": "node",
         "label": "Node",
-        "description": "",
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus-raw"
         },
-        "definition": "label_values(DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\"}, Hostname)",
+        "definition": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\"}, hostname)",
         "query": {
           "qryType": 1,
-          "query": "label_values(DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\"}, Hostname)",
+          "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\"}, hostname)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
@@ -100,15 +98,14 @@
         "type": "query",
         "name": "gpu",
         "label": "GPU (UUID)",
-        "description": "",
         "datasource": {
           "type": "prometheus",
           "uid": "prometheus-raw"
         },
-        "definition": "label_values(DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\", Hostname=~\"$node\"}, UUID)",
+        "definition": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\", hostname=~\"$node\"}, UUID)",
         "query": {
           "qryType": 1,
-          "query": "label_values(DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\", Hostname=~\"$node\"}, UUID)",
+          "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\", hostname=~\"$node\"}, UUID)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
@@ -147,7 +144,7 @@
     {
       "type": "table",
       "title": "GPU list and limits (from DCGM, per GPU)",
-      "description": "Limits come from each GPU's own DCGM fields. Memory total = FB_USED + FB_FREE. Power limit shows n/a when the GPU does not export DCGM_FI_DEV_POWER_MGMT_LIMIT.",
+      "description": "Limits come from each GPU's own DCGM fields. Memory total = DCGM_FI_DEV_FB_CAPACITY_BYTES. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -159,7 +156,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (Hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_FB_USED{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"} + DCGM_FI_DEV_FB_FREE{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_FB_CAPACITY_BYTES{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -171,7 +168,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (Hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_POWER_MGMT_LIMIT{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -183,7 +180,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (Hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_SLOWDOWN_TEMP{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -203,7 +200,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "decmbytes"
+                "value": "bytes"
               }
             ]
           },
@@ -249,7 +246,7 @@
               "Time": true
             },
             "renameByName": {
-              "Hostname": "Node",
+              "hostname": "Node",
               "modelName": "Model",
               "pci_bus_id": "PCI bus",
               "gpu": "GPU",
@@ -270,7 +267,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Framebuffer used (% of total)",
+      "title": "Framebuffer used (% of capacity)",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -283,8 +280,8 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_FB_USED{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"} / (DCGM_FI_DEV_FB_USED{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"} + DCGM_FI_DEV_FB_FREE{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"})",
-          "legendFormat": "{{Hostname}} GPU {{gpu}} ({{modelName}})",
+          "expr": "DCGM_FI_DEV_FB_USED_BYTES{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"} / DCGM_FI_DEV_FB_CAPACITY_BYTES{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
         }
@@ -328,7 +325,7 @@
     {
       "type": "timeseries",
       "title": "Power draw (% of power limit)",
-      "description": "No line for a GPU that does not export a power limit (see the table: n/a).",
+      "description": "Needs DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -340,8 +337,8 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_POWER_USAGE{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"} / DCGM_FI_DEV_POWER_MGMT_LIMIT{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"}",
-          "legendFormat": "{{Hostname}} GPU {{gpu}} ({{modelName}})",
+          "expr": "DCGM_FI_DEV_BOARD_POWER_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"} / DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
         }
@@ -397,8 +394,8 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_POWER_USAGE{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"}",
-          "legendFormat": "{{Hostname}} GPU {{gpu}} ({{modelName}})",
+          "expr": "DCGM_FI_DEV_BOARD_POWER_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
         }
@@ -440,7 +437,7 @@
     {
       "type": "timeseries",
       "title": "Temperature headroom to slowdown",
-      "description": "Slowdown temperature reported by the GPU minus current temperature. Near zero means thermal throttling.",
+      "description": "Slowdown temperature reported by the GPU minus current temperature. Near zero means thermal throttling. Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -452,8 +449,8 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_SLOWDOWN_TEMP{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"} - DCGM_FI_DEV_GPU_TEMP{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"}",
-          "legendFormat": "{{Hostname}} GPU {{gpu}} ({{modelName}})",
+          "expr": "DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"} - DCGM_FI_DEV_GPU_TEMP_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
         }
@@ -507,8 +504,8 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_GPU_TEMP{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"}",
-          "legendFormat": "{{Hostname}} GPU {{gpu}} ({{modelName}})",
+          "expr": "DCGM_FI_DEV_GPU_TEMP_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
         }
@@ -550,7 +547,7 @@
     {
       "type": "timeseries",
       "title": "GPU_UTIL (coarse, not the busy measure)",
-      "description": "DCGM_FI_DEV_GPU_UTIL is a coarse 'any kernel running' signal. The busy measure used for budgets is GR_ENGINE_ACTIVE, on the GPU by model dashboard.",
+      "description": "DCGM_FI_DEV_GPU_UTIL_RATIO is a coarse 'any kernel running' signal. The busy measure used for budgets is GR_ENGINE_UTIL_RATIO, on the GPU by model dashboard.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -562,8 +559,8 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\", Hostname=~\"$node\", UUID=~\"$gpu\"} / 100",
-          "legendFormat": "{{Hostname}} GPU {{gpu}} ({{modelName}})",
+          "expr": "DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
         }
