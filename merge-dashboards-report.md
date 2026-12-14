@@ -223,44 +223,25 @@ prometheus-raw is not restarted.
 - Unverified: other Kueue versions, ClusterQueues shared by several namespaces or cohorts, API version
   (v1beta2 in ksm-crs.yaml).
 
-### Task D: thresholds and correlation (NOT done, WIP commit, NOT deployed)
-Done in the WIP commit:
-- rules/capacity.rules.yaml (promtool check rules: SUCCESS, 31 rules): constants 0.8 / 0.9 / 0.3,
-  helpers gpu:owner:info, client:gpu_busy_source:info, ratios (model allocated + busy, Kueue reserved,
-  FB, KV, vLLM saturation, temperature/slowdown, clocks-event fault bits, Prometheus storage), alerts
-  GpuModelCapacity, GpuFleetFullButIdle, KueueClientBlocked, KueueQuotaUsage, KueueQuotaIdle, GpuMemoryUsage
-  (excludes only pods exporting vLLM KV metrics), VllmSaturated, VllmKvCacheUsage, GpuClockThrottle,
-  GpuTemperature (warning suppressed when GpuClockThrottle fires), PrometheusStorage. Each warning has
-  `unless` on its critical. Labels severity + layer, annotation dashboard.
-- Covers coordinator items 1, 2 (rules only), 3 (PromQL part), d, e, g (for the new alerts).
-
-Fails now: make check, test-manifests: "rules/capacity.rules.yaml not listed in
-manifests/base/content/kustomization.yaml". No tests for capacity yet.
-
-Left to do, in order:
-1. List rules/capacity.rules.yaml in manifests/base/content/kustomization.yaml.
-2. rules/tests/capacity.test.yaml: 75% no alert, 85% warning, 95% critical for each alert; inference pod
-   without vLLM metrics still gets GpuMemoryUsage; missing Kueue gives no Kueue alert; throttle bits.
-3. Overlay: add DCGM_FI_DEV_CLOCKS_EVENT_REASONS to manifests/overlays/dcgm-profiling/dcgm-metrics.csv
-   (not in fixtures/dcgm.prom, so not exported today).
-4. Storage inputs: KSM --resources add persistentvolumeclaims + RBAC list/watch; Prometheus A scrape job
-   prometheus-agg:9090 keeping only the 3 prometheus_tsdb_* size metrics (B evaluates no rules).
-5. rules/health.rules.yaml: node:gpu_maintenance:info (KSM node label allowlist
-   nvidia.com/gpu-driver-upgrade-state + kube_node_spec_unschedulable), GpuDriverUpgradeStuck,
-   KubeStateMetricsDown, PrometheusRemoteWriteFailing (samples_failed rate > 0 or samples_pending > 0;
-   not the sent-timestamp lag, which is normal with hourly-only remote write), VllmMetricsMissing (Ready pod,
-   up{job="vllm"}==0), KueueMetricsMissing (LocalQueues exist, kueue scrape down), KueueAdmittedPodPending
-   (pod label kueue.x-k8s.io/cluster-queue-name, add to KSM pod label allowlist; names the non-Kueue GPU
-   holder from gpu:assignment_info), Watchdog.
-6. rules/alerts.rules.yaml: layer label + dashboard annotation on every alert; maintenance `unless on (node)`
-   on DcgmExporterDown and GpuNodeWithoutMetrics; split GpuXidError into GpuXidApplication (13, 31, 43, 45,
-   warning, owner labels) and GpuXidHardware (everything else, critical) over a recorded change-detected code;
-   degraded label on ClientGpuIdle. Update rules/tests/alerts.test.yaml labels/annotations accordingly.
-7. tools/check-alerts.py in make check: every alert has severity, layer, summary, description, dashboard.
-8. Guide: add capacity + health to RULE_FILES with EXPLAIN entries, Thresholds table, inhibit_rules YAML,
-   coverage matrix (7 layers x 5 columns), "By design vs real problem" table.
-9. Dashboards: 80/90 steps on FB %, KV cache, temperature (as % of slowdown), GPU models allocated %,
-   quota reserved %, new Prometheus storage stat.
-10. make check, deploy server-side, check rules health ok (no waiting on `for:`), commit.
-
-Exact next step: item 1, then item 2 (capacity tests), then run make check.
+### Task D: thresholds and correlation (done, committed 2d9925a + db1a0e5, deployed)
+- rules/capacity.rules.yaml (constants 0.8 / 0.9 / 0.3, 14 recording rules, 17 alert rules),
+  rules/health.rules.yaml (2 recording rules, 8 alert rules), rules/alerts.rules.yaml (XID split, layer,
+  dashboard, maintenance suppression, degraded). 33 alert rules by layer: accounting 6, monitoring 8,
+  hardware 5, platform 4, scheduling 4, workload 3, serving 3.
+- Tests: rules/tests/capacity.test.yaml (75/85/95%, vLLM-only FB exclusion, inference pod without vLLM
+  alerts, no Kueue no alert), rules/tests/health.test.yaml (each health alert), alerts.test.yaml updated
+  (XID by cause, driver-upgrade suppression). tools/check-alerts.py in make check. make check: exit 0.
+- Prometheus storage source: Prometheus self-metrics (blocks + WAL + head chunks; A scrapes B's /metrics)
+  over the PVC size from kube-state-metrics (kube_persistentvolumeclaim_resource_requests_storage_bytes,
+  i.e. STORAGE_RAW / STORAGE_AGG). kubelet volume stats are not scraped.
+- DCGM_FI_DEV_CLOCKS_EVENT_REASONS added to the dcgm-profiling overlay; GpuClockThrottle is quiet without it.
+- Guide: Thresholds table, inhibit_rules YAML, coverage matrix, "By design vs real problem" (17 rows, each
+  pointing to a test or a panel). Dashboards: 80/90 steps on FB, KV cache, temperature (% of slowdown),
+  GPU models allocated %, quota reserved %, new Prometheus disk stat.
+- Live (after deploy, not waiting out for:): 82/82 rules health ok. Pending: GpuModelCapacity critical
+  (NVIDIA L4, 1/1 allocated), GpuFleetFullButIdle, KueueClientBlocked (demo-team), KueueQuotaIdle
+  (demo-team), KueueReservedNotAllocated (gpu-train-a, holder qwen25-05b-instruct-predictor). Firing:
+  Watchdog. FB 82% on the vLLM GPU correctly gives no memory alert; KV 0, temperature 50% of slowdown,
+  Prometheus disks < 0.1%.
+- Unverified: clock event reasons live (overlay not applied), driver-upgrade label values during a real
+  upgrade, Alertmanager routing/inhibition (external), XID codes beyond the documented list.
