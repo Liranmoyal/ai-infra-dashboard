@@ -42,6 +42,10 @@ spec:
               valueFrom: {configMapKeyRef: {name: params, key: LOKI_URL}}
             - name: LOKI_TENANT
               valueFrom: {configMapKeyRef: {name: params, key: LOKI_TENANT}}
+            - name: LOKI_APP_URL
+              valueFrom: {configMapKeyRef: {name: params, key: LOKI_APP_URL}}
+            - name: LOKI_APP_TENANT
+              valueFrom: {configMapKeyRef: {name: params, key: LOKI_APP_TENANT}}
             - name: LOKI_TOKEN
               valueFrom: {secretKeyRef: {name: loki-token, key: token, optional: true}}
           resources:
