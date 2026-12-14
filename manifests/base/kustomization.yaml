@@ -26,6 +26,9 @@ configMapGenerator:
   - name: prometheus-agg-config
     files:
       - prometheus.yml=config/prometheus-agg.yml
+  - name: ksm-crs
+    files:
+      - crs.yaml=config/ksm-crs.yaml
   - name: grafana-provisioning
     files:
       - datasources.yaml=config/datasources.yaml

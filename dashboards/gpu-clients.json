@@ -1539,7 +1539,7 @@
     },
     {
       "type": "row",
-      "title": "Tokens per client",
+      "title": "Quota vs use (Kueue)",
       "collapsed": false,
       "panels": [],
       "id": 21,
@@ -1548,6 +1548,417 @@
         "w": 24,
         "x": 0,
         "y": 51
+      }
+    },
+    {
+      "type": "table",
+      "title": "Quota, reserved, allocated, busy per client (now)",
+      "description": "The GPU funnel per client: promised by Kueue (quota), set aside for admitted jobs (reserved), used by admitted jobs, held by any pod (allocated), and actually working (busy). Each step should be close to the one before; a big drop shows where GPUs are lost. Kueue numbers come from the client's ClusterQueue (mapped through its LocalQueue namespaces; 'shared' = a ClusterQueue used by several clients). Allocated and busy count every GPU pod, also pods outside Kueue. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:kueue_gpu_quota:sum{client=~\"$client\"})",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:kueue_gpu_reserved:sum{client=~\"$client\"})",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:kueue_gpu_admitted:sum{client=~\"$client\"})",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:gpu_allocated:count{client=~\"$client\"})",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:gpu_busy:sum{client=~\"$client\"})",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:kueue_pending_workloads:sum{client=~\"$client\"})",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "-"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "client": "Client",
+              "Value #A": "Quota",
+              "Value #B": "Reserved",
+              "Value #C": "Admitted (Kueue)",
+              "Value #D": "Allocated (all pods)",
+              "Value #E": "Busy",
+              "Value #F": "Pending workloads"
+            },
+            "indexByName": {
+              "client": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value #F": 6
+            }
+          }
+        }
+      ],
+      "id": 22,
+      "gridPos": {
+        "h": 6,
+        "w": 16,
+        "x": 0,
+        "y": 52
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Quota held but not busy",
+      "description": "GPUs a client has reserved in Kueue but does not keep busy right now. 0 is good; a high number means quota is held idle while others may wait. Reserved GPUs minus busy GPU equivalents, summed over the selected clients. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(client:kueue_gpu_reserved_not_busy:sum{client=~\"$client\"})",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.5
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "no Kueue quota"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "id": 23,
+      "gridPos": {
+        "h": 6,
+        "w": 8,
+        "x": 16,
+        "y": 52
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Quota, reserved and busy GPUs over time",
+      "description": "Kueue quota, reserved GPUs and busy GPUs per client over time. Busy far below reserved means reserved GPUs sit idle. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:kueue_gpu_quota:sum{client=~\"$client\"})",
+          "legendFormat": "{{client}} quota",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:kueue_gpu_reserved:sum{client=~\"$client\"})",
+          "legendFormat": "{{client}} reserved",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:gpu_busy:sum{client=~\"$client\"})",
+          "legendFormat": "{{client}} busy",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 24,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 58
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Pending Kueue workloads",
+      "description": "Jobs waiting for Kueue quota, per client. 0 is good; workloads pending for long mean the quota is too small or used up. active = waiting their turn; inadmissible = cannot be admitted as things stand (for example quota used up or no matching flavor). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client, status) (client:kueue_pending_workloads:sum{client=~\"$client\"})",
+          "legendFormat": "{{client}} {{status}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 25,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 58
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Quota GPU-hours vs allocated GPU-hours per hour (finalized)",
+      "description": "For each finished UTC hour: GPU-hours promised by Kueue and GPU-hours actually held. Quota well above allocated means unused promise. Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours. Unit: GPU-hours. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-agg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client) (\n    last_over_time(client:gpu_quota_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on ()\n    (max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)\n)",
+          "legendFormat": "{{client}} quota",
+          "range": true,
+          "instant": false,
+          "interval": "1h"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client) (\n    last_over_time(client:gpu_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on (client)\n    (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n)",
+          "legendFormat": "{{client}} allocated",
+          "range": true,
+          "instant": false,
+          "interval": "1h"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: GPU-h",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1h",
+      "maxDataPoints": 5000,
+      "id": 26,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 58
+      }
+    },
+    {
+      "type": "row",
+      "title": "Tokens per client",
+      "collapsed": false,
+      "panels": [],
+      "id": 27,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 66
       }
     },
     {
@@ -1596,12 +2007,12 @@
           "sort": "desc"
         }
       },
-      "id": 22,
+      "id": 28,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 52
+        "y": 67
       }
     },
     {
@@ -1658,12 +2069,12 @@
       },
       "interval": "1h",
       "maxDataPoints": 5000,
-      "id": 23,
+      "id": 29,
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 52
+        "y": 67
       }
     },
     {
@@ -1731,12 +2142,12 @@
           }
         }
       ],
-      "id": 24,
+      "id": 30,
       "gridPos": {
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 60
+        "y": 75
       }
     },
     {
@@ -1848,12 +2259,12 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 26,
+          "id": 32,
           "gridPos": {
             "h": 9,
             "w": 24,
             "x": 0,
-            "y": 67
+            "y": 82
           }
         },
         {
@@ -1910,12 +2321,12 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 27,
+          "id": 33,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 76
+            "y": 91
           }
         },
         {
@@ -1970,21 +2381,21 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 28,
+          "id": 34,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 76
+            "y": 91
           }
         }
       ],
-      "id": 25,
+      "id": 31,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 66
+        "y": 81
       }
     },
     {
@@ -2092,12 +2503,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 30,
+          "id": 36,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 85
+            "y": 100
           }
         },
         {
@@ -2167,12 +2578,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 31,
+          "id": 37,
           "gridPos": {
             "h": 4,
             "w": 24,
             "x": 0,
-            "y": 93
+            "y": 108
           }
         },
         {
@@ -2227,12 +2638,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 32,
+          "id": 38,
           "gridPos": {
             "h": 6,
             "w": 12,
             "x": 0,
-            "y": 97
+            "y": 112
           }
         },
         {
@@ -2287,21 +2698,21 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 33,
+          "id": 39,
           "gridPos": {
             "h": 6,
             "w": 12,
             "x": 12,
-            "y": 97
+            "y": 112
           }
         }
       ],
-      "id": 29,
+      "id": 35,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 84
+        "y": 99
       }
     }
   ]

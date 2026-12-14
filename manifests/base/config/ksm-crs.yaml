@@ -1,0 +1,20 @@
+# kube-state-metrics CustomResourceState: which ClusterQueue each Kueue LocalQueue feeds.
+# Kueue's own metrics have the quota per ClusterQueue but no namespace; this series adds the link
+# LocalQueue namespace -> ClusterQueue, so rules can map a ClusterQueue to a client.
+# PARAM API version: kueue.x-k8s.io/v1beta2 on the sandbox (Red Hat build of Kueue 1.5.1).
+kind: CustomResourceStateMetrics
+spec:
+  resources:
+    - groupVersionKind: {group: kueue.x-k8s.io, version: v1beta2, kind: LocalQueue}
+      metricNamePrefix: ocpai_localqueue
+      labelsFromPath:
+        namespace: [metadata, namespace]
+        local_queue: [metadata, name]
+      metrics:
+        - name: info
+          help: Kueue LocalQueue and the ClusterQueue it feeds (spec.clusterQueue).
+          each:
+            type: Info
+            info:
+              labelsFromPath:
+                cluster_queue: [spec, clusterQueue]

@@ -225,6 +225,55 @@ EXPLAIN = {
                "`sum by (client, namespace, model_name, type)`."],
         labels="client, namespace, model_name, type",
         pitfalls="For live views only. Hourly totals use client:vllm_tokens_v1:1h, which uses increase()."),
+    "cluster_queue:client:info": dict(
+        steps=["`max by (namespace, cluster_queue) (ocpai_localqueue_info)`: which ClusterQueue each namespace's "
+               "LocalQueue feeds (kube-state-metrics CustomResourceState, config/ksm-crs.yaml).",
+               "`* on (namespace) group_left (client) namespace:client:info`: the owner of that namespace.",
+               "`group by (cluster_queue, client)`: ClusterQueue and client pairs.",
+               "`and on (cluster_queue) (count by (cluster_queue) (...) == 1)`: keep the pair only when the "
+               "ClusterQueue has exactly one client.",
+               "`or ... \"shared\"`: a ClusterQueue fed by several clients; `or ... \"unattributed\"`: one with "
+               "quota but no LocalQueue."],
+        labels="cluster_queue, client",
+        pitfalls="Kueue's own metrics carry no namespace for a ClusterQueue, so this mapping depends on the CRS series. "
+                 "Per-client quota needs one ClusterQueue per client."),
+    "client:kueue_gpu_quota:sum": dict(
+        steps=["`max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{resource=\"nvidia.com/gpu\"})`: "
+               "GPU quota per ClusterQueue and flavor (`max` removes duplicate copies from Kueue replicas).",
+               "`* on (cluster_queue) group_left (client) cluster_queue:client:info`: copy the owner.",
+               "`sum by (client, flavor)`."],
+        labels="client, flavor",
+        pitfalls="Needs the Kueue setting enableClusterQueueResources (on in the Red Hat build). Borrowing from a "
+                 "cohort is not included."),
+    "client:kueue_gpu_reserved:sum": dict(
+        steps=["The same join over `kueue_cluster_queue_resource_reservation`: GPUs Kueue has set aside for "
+               "admitted or admitting workloads."],
+        labels="client, flavor",
+        pitfalls="Reserved does not mean running: an admitted job's pod can still wait for a GPU (reserved but not allocated)."),
+    "client:kueue_gpu_admitted:sum": dict(
+        steps=["The same join over `kueue_cluster_queue_resource_usage`: GPUs used by admitted workloads."],
+        labels="client, flavor",
+        pitfalls="Counts Kueue's view of usage, not pods: GPU pods outside Kueue are not here (see client:gpu_allocated:count)."),
+    "client:kueue_pending_workloads:sum": dict(
+        steps=["`max by (cluster_queue, status) (kueue_pending_workloads)`: waiting workloads per ClusterQueue, "
+               "`active` (waiting their turn) or `inadmissible` (cannot be admitted now).",
+               "Owner joined like the quota; `sum by (client, status)`."],
+        labels="client, status",
+        pitfalls="Counts workloads, not GPUs."),
+    "client:kueue_gpu_reserved_not_busy:sum": dict(
+        steps=["`sum by (client) (client:kueue_gpu_reserved:sum)`: reserved GPUs per client.",
+               "`- (sum by (client) (client:gpu_busy:sum) or ... * 0)`: minus busy GPU equivalents; a client with no "
+               "busy series counts as 0 busy.",
+               "`clamp_min(..., 0)`: never below 0 (busy GPUs outside Kueue would make it negative)."],
+        labels="client",
+        pitfalls="Busy includes GPUs outside Kueue, so a client with both may look better than its Kueue jobs are."),
+    "client:gpu_quota_hours_v1:1h": dict(
+        steps=["`sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60`: GPU-hours of quota in the past "
+               "hour, same pattern as client:gpu_allocated_hours_v1:1h.",
+               "`and on () (minute() == 0)`: one sample per hour."],
+        labels="client, flavor",
+        pitfalls="Finalized and remote-written to Prometheus B (name matches client:.*_v1:1h). No sample for a client "
+                 "without Kueue quota."),
     "ClientGpuIdle": dict(
         steps=["client:gpu_busy:sum / client:gpu_allocated:count: busy share of each client's held GPUs.",
                "`< 0.05`: below 5%. `for: 2h`: for two hours in a row."],

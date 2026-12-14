@@ -21,6 +21,7 @@ spec:
             - --resources=namespaces,pods,nodes
             - --metric-labels-allowlist=namespaces=[client],nodes=[nvidia.com/gpu.product,nvidia.com/gpu.count,nvidia.com/gpu.memory,node.kubernetes.io/instance-type],pods=[serving.kserve.io/inferenceservice,notebook-name]
             - --metric-annotations-allowlist=namespaces=[openshift.io/requester],pods=[serving.kserve.io/storage-initializer-sourceuri]
+            - --custom-resource-state-config-file=/etc/ksm/crs.yaml
           ports:
             - {name: http-metrics, containerPort: 8080}
             - {name: telemetry, containerPort: 8081}
@@ -36,6 +37,11 @@ spec:
             runAsNonRoot: true
             capabilities: {drop: [ALL]}
             seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: crs, mountPath: /etc/ksm, readOnly: true}
+      volumes:
+        - name: crs
+          configMap: {name: ksm-crs}
 ---
 apiVersion: v1
 kind: Service
