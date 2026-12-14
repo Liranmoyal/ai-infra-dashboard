@@ -10,7 +10,8 @@ Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 - Not seen live: the thermal margin fallback for `GpuTemperature`, `GpuFabricManagerDown` (Fabric Manager status), MIG detection from the DCGM `GPU_I_ID` label (`GpuResourceNotCounted`), and the XID codes 137 and 144-150. They follow the DCGM field reference and the NVIDIA XID catalog only.
 - More than one GPU or GPU node, and shared GPUs (time-slicing, MIG). With one GPU, the two test clients ran one after the other.
 - `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
-- Loki queries (the log panels) against a real production Loki. The sandbox has no Loki, so the Loki data source and the log panels have never returned data. Run `tools/loki-preflight.sh` first (below).
+- Loki against the production LokiStack. The log panels were verified only on a sandbox LokiStack: Red Hat OpenShift Logging 6.6.3 and Loki Operator 6.6.3, size `1x.demo`, ViaQ data model, MinIO storage (`examples/loki/`). Every Loki panel query returned data through Grafana there, except the node-error panels, which are empty because the node logged no matching errors in the window. Run `tools/loki-preflight.sh` first (below).
+- XID lines in Loki. No XID happened on the sandbox, so none was seen in Loki. Kernel messages do reach the infrastructure tenant (node journal, `"TRANSPORT":"kernel"`), including the NVIDIA driver's `NVRM:` lines, so an XID line should arrive the same way. The Xid and PCI address parsers were checked only on a sample line in the NVIDIA format.
 - llm-d metric names (OpenShift AI 3.4.2). The `llm-d` scrape job and its panels are a guess.
 - Your own Alertmanager. Delivery was checked against a test Alertmanager (`examples/alertmanager/`) only; the OpenShift built-in Alertmanager option below was checked up to its 401 and not tried further.
 - Real usernames. Emails and other odd names are handled by rules and unit tests only.
@@ -102,8 +103,18 @@ A re-apply that changes the rules or the Prometheus A config restarts `prometheu
 | `STORAGE_CLASS` | `gp3-csi` | **Change this.** `gp3-csi` is the sandbox's class (AWS). Use one from `oc get sc`, or the install will hang with unbound volumes. |
 | `LOKI_URL` | gateway of the `openshift-logging` LokiStack, infrastructure tenant | Existing Loki, read-only data source. |
 | `LOKI_TENANT` | `infrastructure` | Loki tenant. |
+| `LOKI_APP_URL` | same gateway, application tenant | Second Loki data source (`loki-application`): vLLM, llm-d, GPU Operator and OpenShift AI logs are application logs. |
+| `LOKI_APP_TENANT` | `application` | Loki tenant of that data source. |
 
-The Loki token goes in a Secret, not in `params.env`: `oc -n ai-infra-monitoring create secret generic loki-token --from-literal=token=<token>`. Restart `grafana` after creating it. To check Loki before you rely on the log panels: `LOKI_TOKEN=<token> tools/loki-preflight.sh <loki-base-url> <tenant>`.
+The Loki token goes in a Secret, not in `params.env`. It must belong to a service account that may read both tenants: `get` on `application` and `infrastructure` (API group `loki.grafana.com`, resource name `logs`) cluster-wide, and `list` on namespaces. Without `list` on namespaces, the gateway answers 403 for the application tenant. Logging 6.6 has no ready-made reader role for this, so the install creates the service account `loki-reader` and the ClusterRole `ai-infra-monitoring-loki-reader` (`manifests/base/loki-reader.yaml`). After the install, create the Secret (`kubectl create token` caps the token at the API server's maximum; renew it before it expires):
+
+```bash
+kubectl -n ai-infra-monitoring create token loki-reader --duration=8760h \
+  | oc -n ai-infra-monitoring create secret generic loki-token --from-file=token=/dev/stdin
+oc -n ai-infra-monitoring rollout restart deploy/grafana
+```
+
+To check Loki before you rely on the log panels, from a workstation, against the gateway route (`oc -n openshift-logging get route logging-loki`): `LOKI_TOKEN=<token> tools/loki-preflight.sh https://<route-host> infrastructure`. Both tenants must show HTTP 200.
 
 Volume claims cannot be changed after the first install. To grow a volume later, edit the PVC (`oc -n ai-infra-monitoring edit pvc data-prometheus-raw-0`), not `params.env`. Changing `STORAGE_CLASS` later has no effect on existing volumes.
 

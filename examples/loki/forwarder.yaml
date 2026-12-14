@@ -1,0 +1,55 @@
+# Sandbox only: forward application and infrastructure logs to the LokiStack (Logging 6 docs:
+# collector service account with logging-collector-logs-writer and collect-<type>-logs cluster roles).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: collector
+  namespace: openshift-logging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: collector-logs-writer
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: logging-collector-logs-writer}
+subjects: [{kind: ServiceAccount, name: collector, namespace: openshift-logging}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: collector-collect-application-logs
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: collect-application-logs}
+subjects: [{kind: ServiceAccount, name: collector, namespace: openshift-logging}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: collector-collect-infrastructure-logs
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: collect-infrastructure-logs}
+subjects: [{kind: ServiceAccount, name: collector, namespace: openshift-logging}]
+---
+apiVersion: observability.openshift.io/v1
+kind: ClusterLogForwarder
+metadata:
+  name: collector
+  namespace: openshift-logging
+spec:
+  serviceAccount:
+    name: collector
+  outputs:
+    - name: default-lokistack
+      type: lokiStack
+      lokiStack:
+        target:
+          name: logging-loki
+          namespace: openshift-logging
+        authentication:
+          token:
+            from: serviceAccount
+      tls:
+        ca:
+          key: service-ca.crt
+          configMapName: openshift-service-ca.crt
+  pipelines:
+    - name: default-logstore
+      inputRefs: [application, infrastructure]
+      outputRefs: [default-lokistack]

@@ -13,7 +13,9 @@ url=${1%/} tenant=$2
 api() { echo "$url/api/logs/v1/$1/loki/api/v1"; }
 base=$(api "$tenant")
 window=24h
-kernel_query="sum(count_over_time({log_type=\"infrastructure\"} |= \"kernel\" [$window]))"
+# Node journal lines have no namespace (as in the dashboards); without that matcher any pod line saying
+# "kernel" passed. Logging 6 journal lines carry "SYSLOG_IDENTIFIER":"kernel" for kernel messages.
+kernel_query="sum(count_over_time({log_type=\"infrastructure\", kubernetes_namespace_name=\"\"} |= \"kernel\" [$window]))"
 
 # GET with the bearer token passed via a header file, so it never shows in ps
 get() {
@@ -46,11 +48,11 @@ done
 
 values() { get -f "$base/label/$1/values" | jq -r '(.data // []) | join(" ")' || true; }
 echo "log_type values: $(values log_type)"
-echo "node journals (kubernetes_host values): $(values kubernetes_host)"
+echo "nodes with logs (kubernetes_host values): $(values kubernetes_host)"
 
 count=$(get -f -G --data-urlencode "query=$kernel_query" "$base/query" \
   | jq -r '.data.result[0].value[1] // "0"') || count=0
-echo "kernel/journal lines in the last $window: $count"
+echo "kernel lines in node journals in the last $window: $count"
 if [[ $count == 0 ]]; then
   echo "no kernel messages: $kernel_query returned nothing in tenant $tenant" >&2
   exit 1
