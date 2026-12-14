@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Extract the newest tarball in an empty dir, render manifests/base offline, and check that every
+# rendered image is pinned by digest and listed in images.txt. Usage: test-package.sh [tarball]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tgz=$(realpath "${1:-$(find . -maxdepth 1 -name "ai-infra-dashboard-*.tar.gz" -print -quit)}")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+tar -xzf "$tgz" -C "$tmp"
+root=$(echo "$tmp"/ai-infra-dashboard-*)
+
+for p in manifests dashboards rules tools docs/promql-guide.md images.txt README.md; do
+  [ -e "$root/$p" ] || { echo "FAIL: $p missing from tarball" >&2; exit 1; }
+done
+for p in .claude .superpowers examples fixtures tests; do
+  [ ! -e "$root/$p" ] || { echo "FAIL: $p must not be in the tarball" >&2; exit 1; }
+done
+
+# No network: macOS sandbox profile when available; otherwise dead proxies and an empty kubeconfig.
+render=(env HOME="$tmp" KUBECONFIG=/dev/null http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
+        kubectl kustomize --load-restrictor=LoadRestrictionsNone "$root/manifests/base")
+if command -v sandbox-exec >/dev/null 2>&1; then
+  render=(sandbox-exec -p '(version 1)(allow default)(deny network*)' "${render[@]}")
+fi
+"${render[@]}" >"$tmp/rendered.yaml"
+
+sed -nE 's/^[[:space:]]*(-[[:space:]]+)?image:[[:space:]]*"?([^"[:space:]]+)"?.*/\2/p' "$tmp/rendered.yaml" | sort -u >"$tmp/used"
+[ -s "$tmp/used" ] || { echo "FAIL: no images rendered" >&2; exit 1; }
+while read -r img; do
+  [[ $img =~ @sha256:[0-9a-f]{64}$ ]] || { echo "FAIL: $img not pinned by digest" >&2; exit 1; }
+  grep -qxF "$img" "$root/images.txt" || { echo "FAIL: $img not in images.txt" >&2; exit 1; }
+done <"$tmp/used"
+echo "package ok: $(wc -l <"$tmp/used" | tr -d ' ') rendered images, all pinned and in images.txt"

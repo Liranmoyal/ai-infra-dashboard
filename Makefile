@@ -1,4 +1,4 @@
-.PHONY: check check-tools test-tools test-rules test-manifests test-dashboards test-fixtures package
+.PHONY: check check-tools test-tools test-rules test-manifests test-dashboards test-fixtures package test-package
 .DEFAULT_GOAL := check
 
 TOOLS := promtool kubectl jq shellcheck
@@ -44,4 +44,8 @@ test-fixtures:
 	@bash tests/check-fixtures.sh >/dev/null || bash tests/check-fixtures.sh
 
 package:
-	@echo "package: not implemented" >&2; exit 1
+	@bash scripts/build-package.sh
+	@bash tests/test-package.sh
+
+test-package:
+	@bash tests/test-package.sh
