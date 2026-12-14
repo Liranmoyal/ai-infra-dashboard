@@ -23,5 +23,6 @@ cp -R manifests dashboards rules tools README.md "$stage/$name/"
 mkdir "$stage/$name/docs" && cp docs/promql-guide.md "$stage/$name/docs/"
 find "$stage" \( -name .DS_Store -o -name __pycache__ \) -exec rm -rf {} +
 
+rm -f ai-infra-dashboard-*.tar.gz
 COPYFILE_DISABLE=1 tar -czf "$name.tar.gz" -C "$stage" "$name"
 echo "$name.tar.gz: $(wc -l <"$stage/$name/images.txt" | tr -d ' ') images, $(du -h "$name.tar.gz" | cut -f1)"
