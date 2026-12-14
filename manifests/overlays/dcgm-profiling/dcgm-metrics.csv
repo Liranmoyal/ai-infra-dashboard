@@ -1,4 +1,4 @@
-# Shipped default-counters.csv of dcgm-exporter 4.7.0-4.9.0 (GPU Operator 26.7.3) with DCGM_FI_PROF_SM_UTIL_RATIO, DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS, DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (temperature basis where slowdown is blank) and DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS enabled.
+# Shipped default-counters.csv of dcgm-exporter 4.7.0-4.9.0 (GPU Operator 26.7.3) with DCGM_FI_PROF_SM_UTIL_RATIO, DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS, DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (temperature basis where slowdown is blank), DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS and DCGM_FI_DEV_FABRIC_MANAGER_STATUS (NVSwitch nodes) enabled.
 # Format
 # If line starts with a '#' it is considered a comment
 # DCGM FIELD, Prometheus metric type, help message
@@ -71,7 +71,7 @@ DCGM_FI_DEV_XID_ERROR, gauge, Value of the last XID error encountered.
 
 # Fabric health
 # DCGM_FI_DEV_FABRIC_HEALTH_SUMMARY, gauge, Overall health of the GPU fabric.
-# DCGM_FI_DEV_FABRIC_MANAGER_STATUS, gauge, Status of the fabric manager.
+DCGM_FI_DEV_FABRIC_MANAGER_STATUS, gauge, Status of the fabric manager.
 
 # Memory usage
 DCGM_FI_DEV_FB_CAPACITY_BYTES, gauge, Total framebuffer capacity in bytes.
@@ -164,6 +164,7 @@ DCGM_FI_PROF_DRAM_UTIL_RATIO, gauge, Ratio of cycles the device memory interface
 # DCGM_FI_PROF_FP16_UTIL_RATIO,    gauge, Ratio of cycles the fp16 pipes are active.
 DCGM_FI_PROF_PCIE_TX_BYTES,      gauge, The rate of data transmitted over the PCIe bus - including both protocol headers and data payloads - in bytes per second.
 DCGM_FI_PROF_PCIE_RX_BYTES,      gauge, The rate of data received over the PCIe bus - including both protocol headers and data payloads - in bytes per second.
+# Keep both NVLink profiling fields off: GPU Operator 26.7.3 known issue, DCGM Exporter 4.9.0 crashloops on B200 with DCGM_FI_PROF_NVLINK_TX_BYTES.
 # DCGM_FI_PROF_NVLINK_TX_BYTES,    gauge, The rate of data transmitted over NVLink in bytes per second.
 # DCGM_FI_PROF_NVLINK_RX_BYTES,    gauge, The rate of data received over NVLink in bytes per second.
 # DCGM_FI_PROF_SM_CYCLES_ELAPSED_TOTAL, counter, Total elapsed SM cycles.

@@ -137,7 +137,7 @@ inhibit_rules:
 | Layer | Capacity | Saturation | Errors / faults | Health / down | Waste / idle |
 |---|---|---|---|---|---|
 | Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle | DcgmExporterDown | GpuFleetFullButIdle |
-| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
+| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked | KueueReservedNotAllocated | KueueMetricsMissing | KueueQuotaIdle |
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
 | Serving | dashboard only: KV cache usage per pod | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
@@ -669,6 +669,13 @@ EXPLAIN = {
         labels="all DCGM labels",
         pitfalls="Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120, and on "
                  "Blackwell 144-150 (NVLink5, replacing 74), 154, 155."),
+    "GpuFabricManagerDown": dict(
+        steps=["`min by (node, hostname) (DCGM_FI_DEV_FABRIC_MANAGER_STATUS > 0 != 3)`: GPUs whose Fabric Manager "
+               "status is neither 0 (not supported, PCIe GPUs) nor 3 (success).",
+               "`unless on (node) node:gpu_maintenance:info`: quiet while a driver upgrade restarts it. `for: 15m`."],
+        labels="node, hostname",
+        pitfalls="Needs DCGM_FI_DEV_FABRIC_MANAGER_STATUS from the dcgm-profiling overlay; without it, no series and "
+                 "no alert. Status 1 (not started) is expected for a few minutes after boot."),
     "FinalizedHourMissing": dict(
         steps=["`absent_over_time(client:gpu_hour_heartbeat_v1:1h[65m])`: no heartbeat in the last 65 minutes.",
                "`and on () count_over_time(...[3h])`: but there was one in the last 3 hours, so a fresh install "

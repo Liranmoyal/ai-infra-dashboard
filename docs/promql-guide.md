@@ -2117,6 +2117,27 @@ Labels out: all DCGM labels.
 
 Pitfalls: Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120, and on Blackwell 144-150 (NVLink5, replacing 74), 154, 155.
 
+### `GpuFabricManagerDown`
+
+Alert (critical). Alert: the NVLink fabric of a node's NVSwitch GPUs (HGX B300) is not up.
+
+```promql
+  min by (node, hostname) (DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter"} > 0 != 3)
+unless on (node)
+  node:gpu_maintenance:info
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `min by (node, hostname) (DCGM_FI_DEV_FABRIC_MANAGER_STATUS > 0 != 3)`: GPUs whose Fabric Manager status is neither 0 (not supported, PCIe GPUs) nor 3 (success).
+- `unless on (node) node:gpu_maintenance:info`: quiet while a driver upgrade restarts it. `for: 15m`.
+
+Labels out: node, hostname.
+
+Pitfalls: Needs DCGM_FI_DEV_FABRIC_MANAGER_STATUS from the dcgm-profiling overlay; without it, no series and no alert. Status 1 (not started) is expected for a few minutes after boot.
+
 ### `FinalizedHourMissing`
 
 Alert (warning). Alert: the finalized number for the last hour was not written.
@@ -2239,7 +2260,7 @@ inhibit_rules:
 | Layer | Capacity | Saturation | Errors / faults | Health / down | Waste / idle |
 |---|---|---|---|---|---|
 | Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle | DcgmExporterDown | GpuFleetFullButIdle |
-| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
+| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked | KueueReservedNotAllocated | KueueMetricsMissing | KueueQuotaIdle |
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
 | Serving | dashboard only: KV cache usage per pod | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |

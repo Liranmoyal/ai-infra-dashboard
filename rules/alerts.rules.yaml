@@ -3,6 +3,7 @@
 #   DCGM_FI_DEV_XID_ERROR (dcgm-exporter 4.9.0 name)          -> gpu:xid_new:code
 #   job label of the DCGM scrape target, matched as .*dcgm.*  -> DcgmExporterDown
 #   kube_node_status_capacity{resource=~"nvidia_com_mig.*|..."} -> GpuResourceNotCounted
+#   DCGM_FI_DEV_FABRIC_MANAGER_STATUS (dcgm-profiling overlay) -> GpuFabricManagerDown
 # All other inputs are recorded series of rules/attribution.rules.yaml,
 # capacity.rules.yaml (gpu:owner:info, client:gpu_busy_source:info) and
 # health.rules.yaml (node:gpu_maintenance:info).
@@ -187,6 +188,27 @@ groups:
           summary: GPU {{ $labels.UUID }} reported XID error {{ $value }}
           description: GPU {{ $labels.UUID }} on {{ $labels.hostname }} reported hardware or driver XID {{ $value }}. Check the node kernel log and the NVIDIA XID catalogue; drain the node if the code needs a GPU reset.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+
+      # Alert: the NVLink fabric of a node's NVSwitch GPUs (HGX B300) is not up.
+      # DCGM_FI_DEV_FABRIC_MANAGER_STATUS (dcgmFabricManagerStatus_t): 0 not
+      # supported (PCIe GPUs: L40, RTX), 1 not started, 2 starting, 3 success,
+      # 4 failure, 5 unrecognized, 6 NVML too old. A GPU not registered with the
+      # fabric loses NVLink peer-to-peer, so multi-GPU pods fail or crawl. On HGX
+      # B200/B300 the GPU Operator driver pod runs Fabric Manager and nvlsm.
+      # Silenced during maintenance: a driver upgrade restarts Fabric Manager.
+      - alert: GpuFabricManagerDown
+        expr: |2
+            min by (node, hostname) (DCGM_FI_DEV_FABRIC_MANAGER_STATUS{job="dcgm-exporter"} > 0 != 3)
+          unless on (node)
+            node:gpu_maintenance:info
+        for: 15m
+        labels:
+          severity: critical
+          layer: hardware
+        annotations:
+          summary: NVLink fabric is not ready on node {{ $labels.node }} (Fabric Manager status {{ $value }})
+          description: 'GPUs on node {{ $labels.node }} report Fabric Manager status {{ $value }} (1 not started, 2 starting, 4 failed, 5 unrecognized, 6 NVML too old; 3 is healthy) for 15 minutes. Without the NVLink fabric the GPUs lose peer-to-peer and multi-GPU jobs fail or run slowly. Check the nvidia-fabricmanager and nvlsm logs in the GPU Operator driver pod of that node.'
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}
 
       # Alert: the finalized number for the last hour was not written.
       # The hourly heartbeat is written every hour, so a gap means a lost
