@@ -333,3 +333,42 @@ tests:
       - eval_time: 15m
         alertname: DcgmExporterDown
         exp_alerts: []
+
+  # node-mig offers MIG slices, node-ts renamed time-sliced GPUs, node-a
+  # whole GPUs only: the first two alert, node-a does not.
+  - name: test_gpu_resource_not_counted
+    interval: 1m
+    input_series:
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="node-mig", resource="nvidia_com_mig_1g_10gb", unit="integer"}'
+        values: '7x30'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="node-ts", resource="nvidia_com_gpu_shared", unit="integer"}'
+        values: '4x30'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '8x30'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="node-a", resource="nvidia_com_mig_1g_10gb", unit="integer"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GpuResourceNotCounted
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GpuResourceNotCounted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              layer: accounting
+              node: node-mig
+              resource: nvidia_com_mig_1g_10gb
+            exp_annotations:
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-mig
+              summary: Node node-mig offers nvidia_com_mig_1g_10gb, which GPU accounting does not count
+              description: Node node-mig advertises the resource nvidia_com_mig_1g_10gb (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_mig_1g_10gb are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
+          - exp_labels:
+              severity: warning
+              layer: accounting
+              node: node-ts
+              resource: nvidia_com_gpu_shared
+            exp_annotations:
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-ts
+              summary: Node node-ts offers nvidia_com_gpu_shared, which GPU accounting does not count
+              description: Node node-ts advertises the resource nvidia_com_gpu_shared (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_gpu_shared are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.

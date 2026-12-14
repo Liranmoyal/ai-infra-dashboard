@@ -606,6 +606,12 @@ EXPLAIN = {
                "`for: 10m`."],
         labels="node",
         pitfalls="A GPU node with no GPU pods is not detected here (nothing goes uncounted)."),
+    "GpuResourceNotCounted": dict(
+        steps=["`kube_node_status_capacity{resource=~\"nvidia_com_mig.*|nvidia_com_gpu_shared\"} > 0`: a node offers "
+               "MIG slices or renamed time-sliced GPUs, `group by (node, resource)`. `for: 15m`."],
+        labels="node, resource",
+        pitfalls="Every rule counts only nvidia.com/gpu requests, one pod per whole GPU; pods on these resources "
+                 "are missing from usage and attribution, and nothing else says so."),
     "NamespaceWithoutOwner": dict(
         steps=["`gpu:allocated:share{client=\"unattributed\"}`: GPUs held in namespaces without owner, "
                "`group by (namespace)`. `for: 30m`."],

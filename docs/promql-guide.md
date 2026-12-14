@@ -1948,6 +1948,26 @@ Labels out: node.
 
 Pitfalls: A GPU node with no GPU pods is not detected here (nothing goes uncounted).
 
+### `GpuResourceNotCounted`
+
+Alert (warning). Alert: a node offers GPUs as MIG slices or as a renamed shared resource, which the accounting does not count.
+
+```promql
+group by (node, resource) (
+  kube_node_status_capacity{job="kube-state-metrics", resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0
+)
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `kube_node_status_capacity{resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0`: a node offers MIG slices or renamed time-sliced GPUs, `group by (node, resource)`. `for: 15m`.
+
+Labels out: node, resource.
+
+Pitfalls: Every rule counts only nvidia.com/gpu requests, one pod per whole GPU; pods on these resources are missing from usage and attribution, and nothing else says so.
+
 ### `NamespaceWithoutOwner`
 
 Alert (info). Alert: a namespace uses GPUs but has no owner.
