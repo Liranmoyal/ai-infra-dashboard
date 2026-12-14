@@ -1,0 +1,38 @@
+# Smallest llm-d on OpenShift AI 3.5.6: one vLLM replica, no prefill/decode split, with the llm-d
+# scheduler (EPP) behind the openshift-ai-inference Gateway. The rest (vLLM command, probes, TLS, the
+# InferencePool, EPP, HTTPRoute) comes from the v3-5-6-kserve-config-llm-* LLMInferenceServiceConfigs.
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: qwen25-05b-llmd
+  namespace: aid-llmd
+  annotations:
+    # Red Hat Connectivity Link (Authorino AuthPolicy) is not installed on the sandbox.
+    security.opendatahub.io/enable-auth: "false"
+spec:
+  model:
+    uri: hf://Qwen/Qwen2.5-0.5B-Instruct
+    # Served name, so it is the model_name label in the vLLM and EPP metrics.
+    name: Qwen/Qwen2.5-0.5B-Instruct
+  replicas: 1
+  router:
+    gateway: {}
+    route: {}
+    scheduler: {}
+  template:
+    containers:
+      - name: main
+        # Same image as examples/demo-model: runs on host driver 595.x (the RHAIIS 3.2.4 vLLM images fail with CUDA error 803).
+        image: docker.io/vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+        args:
+          - --max-model-len=4096
+          - --gpu-memory-utilization=0.85
+        resources:
+          requests:
+            cpu: "1"
+            memory: 4Gi
+            nvidia.com/gpu: "1"
+          limits:
+            cpu: "4"
+            memory: 8Gi
+            nvidia.com/gpu: "1"
