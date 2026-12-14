@@ -2004,16 +2004,22 @@ Pitfalls: A GPU node with no GPU pods is not detected here (nothing goes uncount
 Alert (warning). Alert: a node offers GPUs as MIG slices or as a renamed shared resource, which the accounting does not count.
 
 ```promql
-group by (node, resource) (
-  kube_node_status_capacity{job="kube-state-metrics", resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0
-)
+  group by (node, resource) (
+    kube_node_status_capacity{job="kube-state-metrics", resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0
+  )
+or
+  label_replace(
+    group by (node) ({job="dcgm-exporter", GPU_I_ID!=""}),
+    "resource", "nvidia_com_gpu (MIG mode)", "", ""
+  )
 ```
 
 Fires after the condition holds for 15m.
 
 How it works:
 
-- `kube_node_status_capacity{resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0`: a node offers MIG slices or renamed time-sliced GPUs, `group by (node, resource)`. `for: 15m`.
+- `kube_node_status_capacity{resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0`: a node offers MIG slices or renamed time-sliced GPUs, `group by (node, resource)`.
+- `or label_replace(group by (node) ({job="dcgm-exporter", GPU_I_ID!=""}), "resource", ...)`: DCGM series of a GPU instance, so MIG with the single strategy (still nvidia.com/gpu) is caught. `for: 15m`.
 
 Labels out: node, resource.
 

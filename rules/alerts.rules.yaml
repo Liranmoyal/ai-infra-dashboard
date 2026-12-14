@@ -2,7 +2,8 @@
 # parameter). Raw input names, each used in exactly one rule:
 #   DCGM_FI_DEV_XID_ERROR (dcgm-exporter 4.9.0 name)          -> gpu:xid_new:code
 #   job label of the DCGM scrape target, matched as .*dcgm.*  -> DcgmExporterDown
-#   kube_node_status_capacity{resource=~"nvidia_com_mig.*|..."} -> GpuResourceNotCounted
+#   kube_node_status_capacity{resource=~"nvidia_com_mig.*|..."},
+#   any DCGM series with a GPU_I_ID label (MIG mode)          -> GpuResourceNotCounted
 #   DCGM_FI_DEV_FABRIC_MANAGER_STATUS (dcgm-profiling overlay) -> GpuFabricManagerDown
 # All other inputs are recorded series of rules/attribution.rules.yaml,
 # capacity.rules.yaml (gpu:owner:info, client:gpu_busy_source:info) and
@@ -91,11 +92,19 @@ groups:
       # Attribution reads only requests of nvidia.com/gpu (whole GPUs, one pod
       # per GPU); pods that request nvidia.com/mig-* or nvidia.com/gpu.shared
       # (time-slicing with renameByDefault) are silently left out otherwise.
+      # MIG with the single strategy keeps the resource name nvidia.com/gpu, so
+      # it is caught from DCGM instead: series with a GPU_I_ID (GPU instance)
+      # label exist only when a GPU is in MIG mode (B300, RTX PRO 6000 Blackwell).
       - alert: GpuResourceNotCounted
-        expr: |
-          group by (node, resource) (
-            kube_node_status_capacity{job="kube-state-metrics", resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0
-          )
+        expr: |2
+              group by (node, resource) (
+                kube_node_status_capacity{job="kube-state-metrics", resource=~"nvidia_com_mig.*|nvidia_com_gpu_shared"} > 0
+              )
+            or
+              label_replace(
+                group by (node) ({job="dcgm-exporter", GPU_I_ID!=""}),
+                "resource", "nvidia_com_gpu (MIG mode)", "", ""
+              )
         for: 15m
         labels:
           severity: warning

@@ -642,8 +642,9 @@ EXPLAIN = {
         pitfalls="A GPU node with no GPU pods is not detected here (nothing goes uncounted)."),
     "GpuResourceNotCounted": dict(
         steps=["`kube_node_status_capacity{resource=~\"nvidia_com_mig.*|nvidia_com_gpu_shared\"} > 0`: a node offers "
-               "MIG slices or renamed time-sliced GPUs, `group by (node, resource)`. `for: 15m`."],
-
+               "MIG slices or renamed time-sliced GPUs, `group by (node, resource)`.",
+               "`or label_replace(group by (node) ({job=\"dcgm-exporter\", GPU_I_ID!=\"\"}), \"resource\", ...)`: DCGM "
+               "series of a GPU instance, so MIG with the single strategy (still nvidia.com/gpu) is caught. `for: 15m`."],
         labels="node, resource",
         pitfalls="Every rule counts only nvidia.com/gpu requests, one pod per whole GPU; pods on these resources "
                  "are missing from usage and attribution, and nothing else says so."),
