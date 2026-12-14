@@ -1,4 +1,4 @@
-# Service account whose token Grafana sends to the LokiStack gateway (Secret loki-token).
+# Service account whose token Grafana sends to the LokiStack gateway. The token itself goes in Secret loki-token (README, Parameters).
 # Logging 6.6 ships no cluster-logging-*-view roles, so this ClusterRole grants what the gateway checks:
 # get on loki.grafana.com/<tenant>, resourceName logs. Cluster-wide, so the application tenant is not namespace-limited.
 # The gateway also lists the caller's projects to scope application-tenant queries: without list on
@@ -12,7 +12,7 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: ai-infra-loki-reader
+  name: ai-infra-monitoring-loki-reader
 rules:
   - apiGroups: [loki.grafana.com]
     resources: [application, infrastructure]
@@ -25,6 +25,6 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: ai-infra-loki-reader
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ai-infra-loki-reader}
+  name: ai-infra-monitoring-loki-reader
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ai-infra-monitoring-loki-reader}
 subjects: [{kind: ServiceAccount, name: loki-reader, namespace: ai-infra-monitoring}]

@@ -10,6 +10,7 @@ resources:
   - prometheus-raw.yaml
   - prometheus-agg.yaml
   - grafana.yaml
+  - loki-reader.yaml
 
 # Rules (../../rules/*.rules.yaml) and dashboards (../../dashboards/*.json) as ConfigMaps.
 components:
