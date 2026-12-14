@@ -20,6 +20,11 @@ spec:
       args:
         - --max-model-len=4096
         - --gpu-memory-utilization=0.85
+        # The first served name becomes the model_name label in vLLM metrics, so the full id goes
+        # first; the InferenceService name stays as an alias. This overrides the runtime's flag.
+        - --served-model-name
+        - Qwen/Qwen2.5-0.5B-Instruct
+        - qwen25-05b-instruct
       resources:
         requests:
           cpu: "1"
