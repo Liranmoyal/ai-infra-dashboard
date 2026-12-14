@@ -1,6 +1,12 @@
 # Smallest llm-d on OpenShift AI 3.5.6: one vLLM replica, no prefill/decode split, with the llm-d
 # scheduler (EPP) behind the openshift-ai-inference Gateway. The rest (vLLM command, probes, TLS, the
 # InferencePool, EPP, HTTPRoute) comes from the v3-5-6-kserve-config-llm-* LLMInferenceServiceConfigs.
+# No DataScienceCluster change was needed (kserve Managed, llmisvc-controller-manager running).
+# Gateway prerequisites seen on the sandbox, both temporary there and reverted afterwards:
+# - Gateway openshift-ingress/openshift-ai-inference only admits routes from listed namespaces
+#   (allowedRoutes kubernetes.io/metadata.name In [...]): add aid-llmd, or the route stays NotAllowedByListeners.
+# - Its listener TLS secret openshift-ingress/default-gateway-tls did not exist, so the listener was not
+#   programmed (TLS handshake hangs); a self-signed secret for the gateway host fixed it.
 apiVersion: serving.kserve.io/v1alpha2
 kind: LLMInferenceService
 metadata:
