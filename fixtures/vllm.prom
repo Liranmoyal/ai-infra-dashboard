@@ -1,0 +1,89 @@
+# source: upstream docs 2026-12-14, NOT captured live — replace in live pass
+# vLLM: docs.vllm.ai (stable) "Production Metrics" page, via Context7 /websites/vllm_ai_en_stable.
+# llm-d: github.com/llm-d/llm-d docs/operations/observability/router-metrics.md, via Context7 /llm-d/llm-d.
+# Sample values and the namespace/pod labels are invented; namespace and pod are added by the scrape, not by vLLM.
+#
+# ---- vLLM model server ----
+# HELP vllm:num_requests_running Number of requests in model execution batches.
+# TYPE vllm:num_requests_running gauge
+vllm:num_requests_running{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 2
+# HELP vllm:num_requests_waiting Number of requests waiting to be processed.
+# TYPE vllm:num_requests_waiting gauge
+vllm:num_requests_waiting{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 0
+# HELP vllm:kv_cache_usage_perc KV-cache usage. 1 means 100 percent usage.
+# TYPE vllm:kv_cache_usage_perc gauge
+vllm:kv_cache_usage_perc{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 0.12
+# HELP vllm:request_success_total Count of successfully processed requests.
+# TYPE vllm:request_success_total counter
+vllm:request_success_total{engine="0",finished_reason="stop",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 40
+vllm:request_success_total{engine="0",finished_reason="length",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 3
+# HELP vllm:prompt_tokens_total Number of prefill tokens processed.
+# TYPE vllm:prompt_tokens_total counter
+vllm:prompt_tokens_total{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 5120
+# HELP vllm:generation_tokens_total Number of generation tokens processed.
+# TYPE vllm:generation_tokens_total counter
+vllm:generation_tokens_total{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 9800
+# HELP vllm:time_to_first_token_seconds Histogram of time to first token in seconds.
+# TYPE vllm:time_to_first_token_seconds histogram
+vllm:time_to_first_token_seconds_bucket{engine="0",le="0.1",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 30
+vllm:time_to_first_token_seconds_bucket{engine="0",le="1.0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 42
+vllm:time_to_first_token_seconds_bucket{engine="0",le="+Inf",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 43
+vllm:time_to_first_token_seconds_sum{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 6.1
+vllm:time_to_first_token_seconds_count{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 43
+# HELP vllm:inter_token_latency_seconds Histogram of inter-token latency in seconds.
+# TYPE vllm:inter_token_latency_seconds histogram
+vllm:inter_token_latency_seconds_bucket{engine="0",le="0.025",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 9000
+vllm:inter_token_latency_seconds_bucket{engine="0",le="0.1",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 9790
+vllm:inter_token_latency_seconds_bucket{engine="0",le="+Inf",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 9800
+vllm:inter_token_latency_seconds_sum{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 196
+vllm:inter_token_latency_seconds_count{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 9800
+# HELP vllm:e2e_request_latency_seconds Histogram of e2e request latency in seconds.
+# TYPE vllm:e2e_request_latency_seconds histogram
+vllm:e2e_request_latency_seconds_bucket{engine="0",le="1.0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 10
+vllm:e2e_request_latency_seconds_bucket{engine="0",le="10.0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 41
+vllm:e2e_request_latency_seconds_bucket{engine="0",le="+Inf",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 43
+vllm:e2e_request_latency_seconds_sum{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 180
+vllm:e2e_request_latency_seconds_count{engine="0",model_name="example-model",namespace="example-ns",pod="example-predictor-0"} 43
+#
+# ---- llm-d router: endpoint picker (EPP) ----
+# HELP llm_d_epp_request_total Total request count.
+# TYPE llm_d_epp_request_total counter
+llm_d_epp_request_total{fairness_id="default",model_name="example-model",namespace="example-ns",pod="example-epp-0",priority="0",target_model_name="example-model"} 43
+# HELP llm_d_epp_request_error_total Error count per model, flow ID, priority and error code.
+# TYPE llm_d_epp_request_error_total counter
+llm_d_epp_request_error_total{error_code="ServiceUnavailable",fairness_id="default",model_name="example-model",namespace="example-ns",pod="example-epp-0",priority="0",target_model_name="example-model"} 1
+# HELP llm_d_epp_request_running Current active running requests.
+# TYPE llm_d_epp_request_running gauge
+llm_d_epp_request_running{fairness_id="default",model_name="example-model",namespace="example-ns",pod="example-epp-0",priority="0",target_model_name="example-model"} 2
+# HELP llm_d_epp_request_duration_seconds End-to-end response latency.
+# TYPE llm_d_epp_request_duration_seconds histogram
+llm_d_epp_request_duration_seconds_bucket{fairness_id="default",le="1",model_name="example-model",namespace="example-ns",pod="example-epp-0",priority="0",target_model_name="example-model"} 10
+llm_d_epp_request_duration_seconds_bucket{fairness_id="default",le="+Inf",model_name="example-model",namespace="example-ns",pod="example-epp-0",priority="0",target_model_name="example-model"} 43
+llm_d_epp_request_duration_seconds_sum{fairness_id="default",model_name="example-model",namespace="example-ns",pod="example-epp-0",priority="0",target_model_name="example-model"} 180
+llm_d_epp_request_duration_seconds_count{fairness_id="default",model_name="example-model",namespace="example-ns",pod="example-epp-0",priority="0",target_model_name="example-model"} 43
+# HELP llm_d_epp_ready_endpoints Number of ready endpoints in the pool.
+# TYPE llm_d_epp_ready_endpoints gauge
+llm_d_epp_ready_endpoints{name="example-pool",namespace="example-ns",pod="example-epp-0"} 2
+# HELP llm_d_epp_average_kv_cache_utilization Average KV cache utilization across the pool.
+# TYPE llm_d_epp_average_kv_cache_utilization gauge
+llm_d_epp_average_kv_cache_utilization{name="example-pool",namespace="example-ns",pod="example-epp-0"} 0.12
+# HELP llm_d_epp_average_queue_size Average number of pending requests across the pool.
+# TYPE llm_d_epp_average_queue_size gauge
+llm_d_epp_average_queue_size{name="example-pool",namespace="example-ns",pod="example-epp-0"} 0
+# HELP llm_d_epp_average_running_requests Average number of running requests across the pool.
+# TYPE llm_d_epp_average_running_requests gauge
+llm_d_epp_average_running_requests{name="example-pool",namespace="example-ns",pod="example-epp-0"} 1
+# HELP llm_d_epp_per_endpoint_queue_size Queue size for each individual endpoint.
+# TYPE llm_d_epp_per_endpoint_queue_size gauge
+llm_d_epp_per_endpoint_queue_size{model_server_endpoint="10.128.2.15:8000",name="example-pool",namespace="example-ns",pod="example-epp-0"} 0
+llm_d_epp_per_endpoint_queue_size{model_server_endpoint="10.128.2.16:8000",name="example-pool",namespace="example-ns",pod="example-epp-0"} 0
+# HELP llm_d_epp_scheduler_attempts_total Number of scheduling attempts and their outcomes.
+# TYPE llm_d_epp_scheduler_attempts_total counter
+llm_d_epp_scheduler_attempts_total{endpoint_name="example-predictor-0",namespace="example-ns",pod="example-epp-0",port="8000",status="success",target_model_name="example-model"} 22
+llm_d_epp_scheduler_attempts_total{endpoint_name="example-predictor-1",namespace="example-ns",pod="example-epp-0",port="8000",status="success",target_model_name="example-model"} 21
+# HELP llm_d_epp_scheduler_e2e_duration_seconds End-to-end scheduling latency.
+# TYPE llm_d_epp_scheduler_e2e_duration_seconds histogram
+llm_d_epp_scheduler_e2e_duration_seconds_bucket{le="0.001",namespace="example-ns",pod="example-epp-0"} 40
+llm_d_epp_scheduler_e2e_duration_seconds_bucket{le="+Inf",namespace="example-ns",pod="example-epp-0"} 43
+llm_d_epp_scheduler_e2e_duration_seconds_sum{namespace="example-ns",pod="example-epp-0"} 0.03
+llm_d_epp_scheduler_e2e_duration_seconds_count{namespace="example-ns",pod="example-epp-0"} 43
