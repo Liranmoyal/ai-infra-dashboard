@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Every serving metric name used in the vLLM and llm-d dashboards must appear in fixtures/vllm.prom.
+# Every serving metric name used in the vLLM and llm-d dashboards must appear in a serving fixture.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-fixture=fixtures/vllm.prom
+# vllm.prom is captured live; llm-d.docs.prom is from upstream docs (no llm-d on the sandbox).
+fixtures=(fixtures/vllm.prom fixtures/llm-d.docs.prom)
+fixture="${fixtures[*]}"
 
 # A ${var:regex} value escapes '.' as '\.', which LogQL rejects inside a double-quoted string; use backticks.
 # shellcheck disable=SC2016  # the $ in the pattern is literal on purpose
@@ -15,10 +17,10 @@ if [ -n "$bad" ]; then echo "FAIL :regex variable inside a double-quoted LogQL s
 dashboards=()
 for f in dashboards/vllm.json dashboards/llm-d.json; do [ -f "$f" ] && dashboards+=("$f"); done
 if [ ${#dashboards[@]} -eq 0 ]; then echo "no serving dashboards yet"; exit 0; fi
-[ -f "$fixture" ] || { echo "missing $fixture" >&2; exit 1; }
+for f in "${fixtures[@]}"; do [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }; done
 
-# Names the fixture knows: sample names and the names in HELP/TYPE lines.
-known=$(grep -v '^#' "$fixture" | sed -E 's/[{ ].*//' | grep . ; grep -E '^# (HELP|TYPE) ' "$fixture" | awk '{print $3}')
+# Names the fixtures know: sample names and the names in HELP/TYPE lines.
+known=$(cat "${fixtures[@]}" | { grep -v '^#' | sed -E 's/[{ ].*//' | grep . ; } ; grep -hE '^# (HELP|TYPE) ' "${fixtures[@]}" | awk '{print $3}')
 # shortcut: only names with the vllm: or llm_d_ prefix are checked; extend the pattern if another serving prefix is used.
 pattern='(vllm:[A-Za-z0-9_:]+|llm_d_[A-Za-z0-9_]+)'
 
