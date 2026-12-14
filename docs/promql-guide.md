@@ -1327,13 +1327,13 @@ Pitfalls: No Kueue metrics, no series, no alert.
 
 ### `KueueQuotaUsage`
 
-Alert (critical). Alert: a team's Kueue GPU quota is almost fully reserved.
+Alert (warning). Alert: a team's Kueue GPU quota is mostly or fully reserved, and nothing waits yet.
 
 ```promql
-  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
+  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:warning:ratio
 unless on (cluster_queue, flavor)
   (
-      cluster_queue:kueue_gpu_reserved:ratio
+      cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
     and on (cluster_queue)
       sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
   )
@@ -1343,64 +1343,37 @@ Fires after the condition holds for 1h.
 
 How it works:
 
-- Critical: reserved at the critical level `unless` the blocked condition (KueueClientBlocked).
-- Warning: at the warning level `unless` at the critical level. `for: 1h`.
+- Warning only: reserved at the warning level `unless` the blocked condition (critical level and workloads pending, which is KueueClientBlocked). `for: 1h`.
 
 Labels out: cluster_queue, flavor, client.
 
-Pitfalls: No Kueue metrics, no alert.
-
-### `KueueQuotaUsage`
-
-Alert (warning). Alert: a team's Kueue GPU quota is mostly reserved.
-
-```promql
-  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:warning:ratio
-unless
-  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
-```
-
-Fires after the condition holds for 1h.
-
-How it works:
-
-- Critical: reserved at the critical level `unless` the blocked condition (KueueClientBlocked).
-- Warning: at the warning level `unless` at the critical level. `for: 1h`.
-
-Labels out: cluster_queue, flavor, client.
-
-Pitfalls: No Kueue metrics, no alert.
+Pitfalls: No critical: a full quota with nothing waiting is what a quota is for. No Kueue metrics, no alert.
 
 ### `KueueQuotaIdle`
 
-Alert (warning). Alert: a team's quota is almost fully reserved, but its GPUs do little work.
+Alert (warning). Alert: a team's quota is almost fully reserved, but the reserved GPUs do little work.
 
 ```promql
-  (
-      cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
-    and on (client)
-        sum by (client) (client:gpu_busy:sum) / sum by (client) (client:gpu_allocated:count)
-      < on () group_left ()
-        capacity:busy_low:ratio
-  )
-* on (client) group_left (degraded)
-  (
-      group by (client, degraded) (client:gpu_busy_source:info{degraded="true"})
-    or on (client)
-      group by (client, degraded) (client:gpu_busy_source:info)
-  )
+      client:kueue_gpu_reserved_not_busy:sum
+    / on (client)
+      (sum by (client) (client:kueue_gpu_reserved:sum) > 0)
+  > on () group_left ()
+    (1 - capacity:busy_low:ratio)
+and on (client)
+  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
 ```
 
 Fires after the condition holds for 2h.
 
 How it works:
 
-- Reserved at the critical level `and on (client)` the client's busy share below busy_low.
-- `* on (client) group_left (degraded)`: approximate flag. `for: 2h`.
+- `client:kueue_gpu_reserved_not_busy:sum / on (client) (sum by (client) (client:kueue_gpu_reserved:sum) > 0)`: the share of reserved GPUs not busy (Kueue pods only), 1 when no pod runs at all.
+- `> on () group_left () (1 - capacity:busy_low:ratio)`: busy below busy_low,
+- `and on (client)` a ClusterQueue of the client reserved at the critical level. `for: 2h`.
 
-Labels out: cluster_queue, flavor, client, degraded.
+Labels out: client.
 
-Pitfalls: A 'shared' ClusterQueue has no client to compare.
+Pitfalls: Busy uses gpu:busy:ratio, which overstates use on degraded GPUs, so the alert may fire late there, never falsely.
 
 ### `GpuMemoryUsage`
 
@@ -1472,31 +1445,7 @@ How it works:
 
 Labels out: namespace, pod, model_name, client.
 
-Pitfalls: KV high alone is only VllmKvCacheUsage (warning).
-
-### `VllmKvCacheUsage`
-
-Alert (warning). Alert: a vLLM pod's KV cache is mostly full (no waiting or preemption yet).
-
-```promql
-  pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:warning:ratio
-unless on (namespace, pod, model_name)
-  (
-      pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:critical:ratio
-    and on (namespace, pod, model_name)
-      pod:vllm_saturated:info
-  )
-```
-
-Fires after the condition holds for 10m.
-
-How it works:
-
-- KV at the warning level `unless` the VllmSaturated condition. `for: 10m`.
-
-Labels out: namespace, pod, model_name, client.
-
-Pitfalls: Often normal under load; llm-d prefix routing makes pods uneven.
+Pitfalls: KV high alone does not alert (normal under load); the serving dashboard shows KV cache usage per pod.
 
 ### `GpuClockThrottle`
 
@@ -2160,11 +2109,10 @@ To change one: edit its `vector(...)`, run `make check` (the tests in `rules/tes
 |---|---|---|---|
 | GpuModelCapacity | 30m | 30m | Ignores short bursts of batch jobs. |
 | GpuFleetFullButIdle | 2h | - | Idleness must last to be worth reclaiming. |
-| KueueQuotaUsage | 1h | 1h | Quota is planned in hours, not minutes. |
+| KueueQuotaUsage | 1h | - | Quota is planned in hours, not minutes. Full with waiting work is KueueClientBlocked. |
 | KueueClientBlocked | - | 30m | A team waiting half an hour is blocked. |
 | KueueQuotaIdle | 2h | - | As GpuFleetFullButIdle. |
 | GpuMemoryUsage | 15m | 15m | Memory peaks during a step are normal. |
-| VllmKvCacheUsage | 10m | - | Full KV cache alone can be normal. |
 | VllmSaturated | - | 10m | Waiting or preempted requests for 10 minutes hurt users. |
 | GpuTemperature | 10m | 5m | Close to slowdown needs action fast. |
 | GpuClockThrottle | 5m | 5m | A fault reason that stays is not a blip. |
@@ -2179,7 +2127,7 @@ clock event reasons (GpuClockThrottle).
 ## Alertmanager inhibit rules (recommended)
 
 Alertmanager is external (a PARAM), so this is not shipped. What PromQL already does (warning `unless` critical,
-quota `unless` blocked, KV `unless` saturated, temperature warning `unless` throttling, maintenance `unless on (node)`)
+quota warning `unless` blocked, temperature warning `unless` throttling, maintenance `unless on (node)`)
 is not repeated here.
 
 ```yaml
@@ -2216,9 +2164,9 @@ inhibit_rules:
 |---|---|---|---|---|---|
 | Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle | DcgmExporterDown | GpuFleetFullButIdle |
 | Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck | GpuNodeWithoutMetrics; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
-| Scheduling / Kueue | KueueQuotaUsage | KueueClientBlocked | KueueReservedNotAllocated | KueueMetricsMissing | KueueQuotaIdle |
+| Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked | KueueReservedNotAllocated | KueueMetricsMissing | KueueQuotaIdle |
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
-| Serving | VllmKvCacheUsage | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
+| Serving | dashboard only: KV cache usage per pod | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
 | Client / budget | KueueQuotaUsage | KueueClientBlocked | NamespaceWithoutOwner, GpuSharedByMultiplePods | FinalizedHourMissing | ClientGpuIdle, KueueQuotaIdle |
 | Monitoring | PrometheusStorage | RemoteWriteToAggFailing (pending samples) | RemoteWriteToAggFailing (failed samples) | KubeStateMetricsDown, Watchdog | gap: nothing to waste |
 
@@ -2232,12 +2180,12 @@ problem. Tests are in `rules/tests/`.
 | GPU memory ~90% full on a vLLM pod or a workbench | vLLM preallocates GPU memory for its KV cache; TensorFlow preallocates in workbenches | Requests waiting or preempted | GpuMemoryUsage skips vllm/llm-d scrape targets (also while the scrape fails) and only warns for workbenches; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (capacity) |
 | GPU at its power limit | SW power cap under load is normal | Clock event reasons HW slowdown, power brake, thermal | GpuClockThrottle; test `test_temperature_and_clock_throttle` (power cap stays quiet) |
 | GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature, quiet when GpuClockThrottle fires; test `test_temperature_and_clock_throttle` |
-| Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle, KueueQuotaIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
-| KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated; test `test_vllm_kv_cache_needs_waiting_or_preemption_for_critical` |
+| Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
+| KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated (KV high alone: dashboard only); test `test_vllm_kv_cache_needs_waiting_or_preemption` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
 | XID error | XIDs 13, 31, 43, 45 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
 | Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod Pending 15m while a pod outside Kueue holds the GPU | KueueReservedNotAllocated; test `test_kueue_reserved_not_allocated_names_the_holder` |
-| Kueue quota full | A full quota is what a quota is for | Full and busy low, or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; test `test_kueue_quota_blocked_and_idle` |
+| Kueue quota full | A full quota is what a quota is for (KueueQuotaUsage only warns) | Full and reserved GPUs not busy (also with no pod running), or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; tests `test_kueue_quota_blocked_and_idle` (capacity), `test_kueue_quota_idle_with_no_running_pod` (kueue) |
 | Fleet fully allocated | Allocation is not use | Allocated at critical and busy below 30% | GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle` |
 | New vLLM pod: GPU allocated, busy 0, not Ready | The model is loading | Ready pod older than 15m without metrics; idle for 2h | VllmMetricsMissing, ClientGpuIdle (2h); test `test_vllm_metrics_missing_grace_and_maintenance` |
 | GPU briefly unattributed | GPU Operator validator pods run a few minutes in operator namespaces | A namespace without owner holding GPUs for 30m | NamespaceWithoutOwner; test `test_unowned_gpu_namespace_alerts` (alerts) |

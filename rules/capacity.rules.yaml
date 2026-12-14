@@ -11,6 +11,8 @@
 #   up{job=~"vllm|llm-d"} (model pod targets, for GpuMemoryUsage)
 #   kueue_cluster_queue_nominal_quota, kueue_cluster_queue_resource_reservation,
 #   kueue_pending_workloads
+#   client:kueue_gpu_reserved:sum, client:kueue_gpu_reserved_not_busy:sum
+#     (recorded in dashboard.rules.yaml, read by KueueQuotaIdle)
 #   prometheus_tsdb_storage_blocks_bytes, prometheus_tsdb_wal_storage_size_bytes,
 #   prometheus_tsdb_head_chunks_storage_size_bytes (jobs prometheus-raw and
 #   prometheus-agg, both scraped by Prometheus A)
@@ -218,63 +220,47 @@ groups:
           description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota and has workloads waiting. The team cannot start new GPU jobs. Raise the quota, lend through a cohort, or finish idle jobs.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
-      # Alert: a team's Kueue GPU quota is almost fully reserved.
+      # Alert: a team's Kueue GPU quota is mostly or fully reserved, and nothing waits yet.
+      # Only a warning: a full quota is what a quota is for. Full with workloads
+      # waiting is KueueClientBlocked (critical), so that case is left out here.
       - alert: KueueQuotaUsage
         expr: |2
-              cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
+              cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:warning:ratio
             unless on (cluster_queue, flavor)
               (
-                  cluster_queue:kueue_gpu_reserved:ratio
+                  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
                 and on (cluster_queue)
                   sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
               )
         for: 1h
         labels:
-          severity: critical
-          layer: scheduling
-        annotations:
-          summary: Client {{ $labels.client }} has reserved {{ $value | humanizePercentage }} of its Kueue GPU quota
-          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota. Nothing waits yet; the next GPU job will. Talk to the team about the quota.
-          dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
-
-      # Alert: a team's Kueue GPU quota is mostly reserved.
-      - alert: KueueQuotaUsage
-        expr: |2
-              cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:warning:ratio
-            unless
-              cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
-        for: 1h
-        labels:
           severity: warning
           layer: scheduling
         annotations:
           summary: Client {{ $labels.client }} has reserved {{ $value | humanizePercentage }} of its Kueue GPU quota
-          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota, at or above the warning level.
+          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota, at or above the warning level. Nothing waits yet; when a workload has to wait, KueueClientBlocked fires instead. Talk to the team about the quota.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
-      # Alert: a team's quota is almost fully reserved, but its GPUs do little work.
+      # Alert: a team's quota is almost fully reserved, but the reserved GPUs do little work.
+      # Idle share = client:kueue_gpu_reserved_not_busy:sum / client:kueue_gpu_reserved:sum
+      # (busy counts only the client's Kueue pods), so a client with quota
+      # reserved and no running pod at all has an idle share of 1 and fires.
       - alert: KueueQuotaIdle
         expr: |2
-              (
-                  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
-                and on (client)
-                    sum by (client) (client:gpu_busy:sum) / sum by (client) (client:gpu_allocated:count)
-                  < on () group_left ()
-                    capacity:busy_low:ratio
-              )
-            * on (client) group_left (degraded)
-              (
-                  group by (client, degraded) (client:gpu_busy_source:info{degraded="true"})
-                or on (client)
-                  group by (client, degraded) (client:gpu_busy_source:info)
-              )
+                client:kueue_gpu_reserved_not_busy:sum
+              / on (client)
+                (sum by (client) (client:kueue_gpu_reserved:sum) > 0)
+            > on () group_left ()
+              (1 - capacity:busy_low:ratio)
+          and on (client)
+            cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
         for: 2h
         labels:
           severity: warning
           layer: accounting
         annotations:
-          summary: Client {{ $labels.client }} holds its full Kueue quota but its GPUs are mostly idle
-          description: 'ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}) has reserved {{ $value | humanizePercentage }} of its GPU quota while the client''s GPUs are less than the busy-low level busy{{ if eq $labels.degraded "true" }} (approximate, some GPUs have no profiling metrics and busy uses GPU_UTIL, which overstates use){{ end }}. Ask the team to finish idle jobs before raising the quota.'
+          summary: Client {{ $labels.client }} holds its full Kueue quota but its reserved GPUs are mostly idle
+          description: Client {{ $labels.client }} has reserved at least the critical share of its Kueue GPU quota, but {{ $value | humanizePercentage }} of the reserved GPUs are not busy (this includes admitted workloads with no running pod). Ask the team to finish idle jobs before raising the quota.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
       # Alert: a GPU's memory is almost full (vLLM model pods and workbenches are left out).
@@ -333,25 +319,6 @@ groups:
         annotations:
           summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} is saturated
           description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) has its KV cache {{ $value | humanizePercentage }} full and requests waiting or preempted. Users see slow answers. Add replicas or lower max concurrency.
-          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
-
-      # Alert: a vLLM pod's KV cache is mostly full (no waiting or preemption yet).
-      - alert: VllmKvCacheUsage
-        expr: |2
-              pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:warning:ratio
-            unless on (namespace, pod, model_name)
-              (
-                  pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:critical:ratio
-                and on (namespace, pod, model_name)
-                  pod:vllm_saturated:info
-              )
-        for: 10m
-        labels:
-          severity: warning
-          layer: serving
-        annotations:
-          summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} KV cache is {{ $value | humanizePercentage }} full
-          description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) has its KV cache {{ $value | humanizePercentage }} full. This can be normal under load; it becomes a problem when requests start to wait (see VllmSaturated).
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
 
       # Alert: a GPU slows its clocks because of a hardware fault or power brake.

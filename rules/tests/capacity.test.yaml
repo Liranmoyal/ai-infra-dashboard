@@ -97,15 +97,16 @@ tests:
         values: '1x130'
       - series: 'kueue_pending_workloads{job="kueue", cluster_queue="qblk", status="inadmissible"}'
         values: '1x130'
-      # Client c95 holds one GPU that is 10% busy.
-      - series: 'client:gpu_busy:sum{client="c95", workload_type="training"}'
-        values: '0.1x130'
-      - series: 'client:gpu_allocated:count{client="c95", workload_type="training"}'
+      # Client c95 reserves 19 GPUs and keeps 1.9 of them busy (idle share 0.9);
+      # c85 keeps 16 of its 17 busy.
+      - series: 'client:kueue_gpu_reserved:sum{client="c95", flavor="f"}'
+        values: '19x130'
+      - series: 'client:kueue_gpu_reserved_not_busy:sum{client="c95"}'
+        values: '17.1x130'
+      - series: 'client:kueue_gpu_reserved:sum{client="c85", flavor="f"}'
+        values: '17x130'
+      - series: 'client:kueue_gpu_reserved_not_busy:sum{client="c85"}'
         values: '1x130'
-      - series: 'gpu:allocated:share{UUID="k1", client="c95", workload_type="training"}'
-        values: '1x130'
-      - series: 'gpu:busy:ratio{UUID="k1", degraded="false"}'
-        values: '0.1x130'
     promql_expr_test:
       - expr: count by (alertname, severity, client) (ALERTS{alertstate="firing", alertname=~"KueueClientBlocked|KueueQuotaUsage"})
         eval_time: 31m
@@ -119,12 +120,12 @@ tests:
             value: 1
           - labels: '{alertname="KueueQuotaUsage", severity="warning", client="c85"}'
             value: 1
-          - labels: '{alertname="KueueQuotaUsage", severity="critical", client="c95"}'
+          - labels: '{alertname="KueueQuotaUsage", severity="warning", client="c95"}'
             value: 1
-      - expr: count by (alertname, client, degraded) (ALERTS{alertstate="firing", alertname="KueueQuotaIdle"})
+      - expr: count by (alertname, client) (ALERTS{alertstate="firing", alertname="KueueQuotaIdle"})
         eval_time: 2h1m
         exp_samples:
-          - labels: '{alertname="KueueQuotaIdle", client="c95", degraded="false"}'
+          - labels: '{alertname="KueueQuotaIdle", client="c95"}'
             value: 1
 
   - name: test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn
@@ -193,7 +194,7 @@ tests:
           - labels: '{severity="warning", UUID="fwb", pod="nb-0", client="c1"}'
             value: 1
 
-  - name: test_vllm_kv_cache_needs_waiting_or_preemption_for_critical
+  - name: test_vllm_kv_cache_needs_waiting_or_preemption
     interval: 1m
     input_series:
       - series: 'namespace:client:info{namespace="ns", client="team", attribution_source="label"}'
@@ -218,10 +219,6 @@ tests:
       - expr: count by (alertname, severity, pod, client) (ALERTS{alertstate="firing", alertname=~"Vllm.*"})
         eval_time: 11m
         exp_samples:
-          - labels: '{alertname="VllmKvCacheUsage", severity="warning", pod="k85", client="team"}'
-            value: 1
-          - labels: '{alertname="VllmKvCacheUsage", severity="warning", pod="k95", client="team"}'
-            value: 1
           - labels: '{alertname="VllmSaturated", severity="critical", pod="kwait", client="team"}'
             value: 1
           - labels: '{alertname="VllmSaturated", severity="critical", pod="kpreempt", client="team"}'

@@ -4,6 +4,7 @@ rule_files:
   - ../attribution.rules.yaml
   - ../dashboard.rules.yaml
   - ../hourly.rules.yaml
+  - ../capacity.rules.yaml
 
 evaluation_interval: 1m
 
@@ -218,3 +219,32 @@ tests:
       - expr: client:gpu_quota_hours_v1:1h
         eval_time: 1h
         exp_samples: []
+
+  # team-a has its whole quota reserved (2 of 2) but no pod running at all
+  # (admitted, pods not started): idle share 1, so KueueQuotaIdle fires.
+  # The old rule divided by allocated GPUs (0) and never fired here.
+  - name: test_kueue_quota_idle_with_no_running_pod
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-a"}'
+        values: '1x130'
+      - series: 'ocpai_localqueue_info{job="kube-state-metrics", namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+        values: '1x130'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu"}'
+        values: '2x130'
+      - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu"}'
+        values: '2x130'
+    promql_expr_test:
+      - expr: client:kueue_gpu_reserved_not_busy:sum
+        eval_time: 5m
+        exp_samples:
+          - labels: 'client:kueue_gpu_reserved_not_busy:sum{client="team-a"}'
+            value: 2
+      - expr: count(ALERTS{alertname="KueueQuotaIdle", alertstate="firing"})
+        eval_time: 1h30m
+        exp_samples: []
+      - expr: ALERTS{alertname="KueueQuotaIdle", alertstate="firing"}
+        eval_time: 2h1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="KueueQuotaIdle", alertstate="firing", client="team-a", severity="warning", layer="accounting"}'
+            value: 1

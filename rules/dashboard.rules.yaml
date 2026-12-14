@@ -1,6 +1,7 @@
 # Dashboard helper series (evaluated on Prometheus A). Panels read these instead
 # of repeating long joins. They are display series, not accounting series: the
-# finalized _v1 numbers never read them, so they may change with the dashboards.
+# finalized _v1 numbers never read them, so they may change with the dashboards
+# (KueueQuotaIdle in capacity.rules.yaml reads the two Kueue reserved series).
 # (cluster_queue:client:info and client:kueue_gpu_quota:sum, read here, live in
 # attribution.rules.yaml because client:gpu_quota_hours_v1:1h reads them.)
 # Raw inputs read here (names from the sandbox, 2026-12-14):
