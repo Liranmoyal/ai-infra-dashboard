@@ -21,7 +21,10 @@ test-rules:
 	tests=$$(ls rules/tests/*.test.yaml 2>/dev/null || true); \
 	if [ -z "$$files" ] && [ -z "$$tests" ]; then echo "no rules yet"; exit 0; fi; \
 	if [ -n "$$files" ]; then promtool check rules $$files; else echo "no rules yet"; fi; \
-	if [ -n "$$tests" ]; then promtool test rules $$tests; else echo "no rule tests yet"; fi
+	if [ -n "$$tests" ]; then promtool test rules $$tests; else echo "no rule tests yet"; fi; \
+	python3 -I tools/gen-promql-guide.py | diff -u docs/promql-guide.md - || { \
+	  echo "docs/promql-guide.md differs from tools/gen-promql-guide.py output; regenerate" >&2; exit 1; }; \
+	echo "docs/promql-guide.md matches the rules"
 
 test-manifests:
 	@bash tests/check-manifests.sh
