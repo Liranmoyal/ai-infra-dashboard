@@ -451,7 +451,8 @@ def fleet():
              unit="percentunit", minmax=(0, None)), 12, 8)
     L.add(ts("Temperature (% of slowdown temperature)", [t(f"gpu:temperature_to_slowdown:ratio{{{F}}}", LEG)],
              "Current temperature divided by the slowdown temperature the GPU reports (recorded series "
-             "gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS. " + OFF_BY_DEFAULT,
+             "gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS; a GPU that leaves it "
+             "blank uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (thermal margin). " + OFF_BY_DEFAULT,
              unit="percentunit", minmax=(0, 1), steps=CAP_STEPS), 12, 8)
     L.add(ts("GPU temperature", [t(f"{M_TEMP}{{{F}}}", LEG)], unit="celsius"), 12, 8)
 
