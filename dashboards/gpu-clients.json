@@ -1630,13 +1630,64 @@
           "range": false,
           "instant": true,
           "format": "table"
+        },
+        {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  sum by (client) (client:kueue_gpu_reserved:sum{client=~\"$client\"})\n/\n  sum by (client) (client:kueue_gpu_quota:sum{client=~\"$client\"} > 0)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "noValue": "-"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reserved (% of quota)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 0.8
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.9
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "showHeader": true,
@@ -1657,6 +1708,7 @@
               "client": "Client",
               "Value #A": "Quota",
               "Value #B": "Reserved",
+              "Value #G": "Reserved (% of quota)",
               "Value #C": "Admitted (Kueue)",
               "Value #D": "Allocated (all pods)",
               "Value #E": "Busy",
@@ -1666,10 +1718,11 @@
               "client": 0,
               "Value #A": 1,
               "Value #B": 2,
-              "Value #C": 3,
-              "Value #D": 4,
-              "Value #E": 5,
-              "Value #F": 6
+              "Value #G": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6,
+              "Value #F": 7
             }
           }
         }

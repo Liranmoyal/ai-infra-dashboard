@@ -128,7 +128,7 @@ PANEL_HELP = {
     "Efficiency per GPU (SM active)": "How much of each GPU's compute cores are active. For depth only: low here is not waste by itself.",
     "Framebuffer used (% of capacity)": "How full each GPU's memory is. Near 100% risks out-of-memory errors; vLLM reserves most memory on purpose, so high is normal for model servers.",
     "Power draw (% of power limit)": "Power draw compared with each GPU's power limit. Near or above 100% means the GPU is power-capped and slows down.",
-    "Temperature headroom to slowdown": "Degrees left before the GPU slows itself down to cool off. Bigger is better; near 0 means thermal throttling.",
+    "Temperature (% of slowdown temperature)": "How close each GPU is to the temperature where it slows itself down to cool off. Yellow and red are the GpuTemperature alert levels; hot under load is normal while it stays green.",
     "GPU temperature": "Temperature of each GPU over time. Compare with the headroom panel; a steady climb means cooling trouble.",
     "GPU nodes (count)": "How many nodes the cluster labels as having GPUs, whatever the filters above.",
     "GPUs (node capacity)": "How many GPUs the nodes announce to Kubernetes. Should match 'GPUs' at the top; a gap means GPUs without metrics.",
@@ -176,7 +176,7 @@ PANEL_HELP = {
     "End-to-end request latency": "Total time per request, from arrival to the last token (median, p95, p99).",
     "Tokens per second": "Tokens read (prompt) and written (generation) per second per model. A drop while traffic stays the same means slowdown.",
     "Queue length per pod": "Requests waiting in each model pod. Above 0 for long means that pod needs more capacity.",
-    "KV cache usage per pod": "How full the model's working memory for running requests is. Above 90% for long leads to preemptions and slow answers.",
+    "KV cache usage per pod": "How full the model's working memory for running requests is. High alone can be normal (vLLM fills it under load); it is a problem when requests also wait or get preempted (VllmSaturated). Yellow and red are the alert levels.",
     "Queue time (waiting before scheduling)": "How long requests wait before the model starts on them (median, p95, p99). Rising queue time is an early sign of overload.",
     "Preemptions per second": "Requests pushed out of memory and recomputed. 0 is good; above 0 means memory pressure and slow tail answers.",
     "Prefix cache hit rate": "Share of prompt text the server could reuse from earlier requests. Higher is faster and cheaper; a sudden drop means prompts or routing changed.",
@@ -192,6 +192,7 @@ PANEL_HELP = {
     "OpenShift AI operator": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
     "KServe controller": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
     "llm-d scheduler": "Ready pods out of all pods for the llm-d scheduler. 'no pods found' is normal when llm-d is not installed.",
+    "Prometheus disk used": "How full the disk of each Prometheus is. Yellow and red are the PrometheusStorage alert levels. prometheus-agg holds the finalized billing data: if its disk fills, billing history is lost.",
     "Scrape targets down (prometheus-raw)": "Metric sources Prometheus A cannot reach. 0 is good.",
     "Scrape targets down (prometheus-agg)": "Metric sources Prometheus B cannot reach. 0 is good.",
     "Hours without complete data (last 24h)": "Hours of the last day whose hourly numbers are missing or incomplete. 0 is good.",
@@ -246,11 +247,14 @@ def panel(kind, title, targets, desc="", unit=None, ds=RAW, defaults=None, overr
     return p
 
 
-def ts(title, targets, desc="", unit=None, ds=RAW, minmax=None, overrides=None, bars=False, **extra):
+def ts(title, targets, desc="", unit=None, ds=RAW, minmax=None, overrides=None, bars=False, steps=None, **extra):
     custom = {"spanNulls": False, "showPoints": "never", "lineWidth": 1, "fillOpacity": 10}
     if bars:
         custom.update({"drawStyle": "bars", "fillOpacity": 80, "stacking": {"mode": "none"}})
     d = {"custom": custom}
+    if steps:
+        d["thresholds"] = {"mode": "absolute", "steps": steps}
+        custom["thresholdsStyle"] = {"mode": "line+area"}
     if minmax:
         d["min"], d["max"] = minmax
     return panel("timeseries", title, targets, desc, unit, ds, d, overrides,
@@ -318,6 +322,26 @@ def or_zero(expr, base):
 
 GREEN_RED = [{"color": "green", "value": None}, {"color": "red", "value": 1}]
 GREEN_ORANGE = [{"color": "green", "value": None}, {"color": "orange", "value": 1}]
+
+
+def capacity_level(name):
+    """The alert threshold recorded in rules/capacity.rules.yaml, so panels and alerts share one number."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rules", "capacity.rules.yaml")
+    m = re.search(rf"record: {re.escape(name)}\n\s+expr: \|\n\s+vector\(([0-9.]+)\)", open(path).read())
+    assert m, f"{name} not found in rules/capacity.rules.yaml"
+    return float(m.group(1))
+
+
+CAP_STEPS = [{"color": "green", "value": None}, {"color": "yellow", "value": capacity_level("capacity:warning:ratio")},
+             {"color": "red", "value": capacity_level("capacity:critical:ratio")}]
+
+
+def cap_override(name):
+    """Table column as a percentage, coloured green / yellow / red at the alert levels."""
+    return {"matcher": {"id": "byName", "options": name}, "properties": [
+        {"id": "unit", "value": "percentunit"},
+        {"id": "thresholds", "value": {"mode": "absolute", "steps": CAP_STEPS}},
+        {"id": "custom.cellOptions", "value": {"type": "color-background"}}]}
 TXT = [{"color": "text", "value": None}]
 
 # ---------- shared GPU variables (filled from the data, never a model list) ----------
@@ -400,12 +424,15 @@ def fleet():
         t(f"avg by (modelName) (gpu:busy:ratio{{{F}}})", ref="C", instant=True, fmt="table"),
         t(f"avg by (modelName) (gpu:efficiency:ratio{{{F}}})", ref="D", instant=True, fmt="table"),
         t(f'count by (modelName) (gpu:busy:ratio{{{F}, degraded="true"}})', ref="E", instant=True, fmt="table"),
+        t('model:gpu_allocated:ratio{modelName=~"$model"}', ref="G", instant=True, fmt="table"),
     ] + limit_targets("modelName"),
-        dict({"modelName": "Model", "Value #A": "GPUs", "Value #B": "Allocated", "Value #C": "Busy (avg)",
+        dict({"modelName": "Model", "Value #A": "GPUs", "Value #B": "Allocated", "Value #G": "Allocated (% of GPUs)",
+              "Value #C": "Busy (avg)",
               "Value #D": "Efficiency (avg)", "Value #E": "Degraded GPUs"}, **LIMIT_NAMES),
         desc="One row per GPU model found in the data. Degraded = busy falls back to GPU_UTIL. Limits = highest "
              "value reported by any GPU of the model. " + OFF_BY_DEFAULT, noValue="n/a",
-        overrides=LIMIT_OVR + [unit_override(n, "percentunit") for n in ("Busy (avg)", "Efficiency (avg)")]), 24, 5)
+        overrides=LIMIT_OVR + [unit_override(n, "percentunit") for n in ("Busy (avg)", "Efficiency (avg)")]
+        + [cap_override("Allocated (% of GPUs)")]), 24, 5)
     L.add(ts("Busy by model (avg)", [t(f"avg by (modelName) (gpu:busy:ratio{{{F}}})", "{{modelName}}")],
              BUSY_DESC, "percentunit", minmax=(0, 1)), 12, 8)
     L.add(ts("Allocated GPUs by model", [t(f"sum by (modelName) (gpu:allocated:share{{{F}}})", "{{modelName}}")],
@@ -418,13 +445,14 @@ def fleet():
     L.add(ts("Efficiency per GPU (SM active)", [t(f"gpu:efficiency:ratio{{{F}}}", LEG)],
              EFF_DESC, "percentunit", minmax=(0, 1)), 12, 8)
     L.add(ts("Framebuffer used (% of capacity)", [t(f"gpu:fb_used:bytes{{{F}}} / {M_FB_CAP}{{{F}}}", LEG)],
-             unit="percentunit", minmax=(0, 1)), 12, 8)
+             unit="percentunit", minmax=(0, 1), steps=CAP_STEPS), 12, 8)
     L.add(ts("Power draw (% of power limit)", [t(f"{M_POWER}{{{F}}} / {M_POWER_LIMIT}{{{F}}}", LEG)],
              "Needs DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS. " + OFF_BY_DEFAULT,
              unit="percentunit", minmax=(0, None)), 12, 8)
-    L.add(ts("Temperature headroom to slowdown", [t(f"{M_SLOWDOWN}{{{F}}} - {M_TEMP}{{{F}}}", LEG)],
-             "Slowdown temperature reported by the GPU minus current temperature. Near zero means thermal "
-             "throttling. Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS. " + OFF_BY_DEFAULT, unit="celsius"), 12, 8)
+    L.add(ts("Temperature (% of slowdown temperature)", [t(f"gpu:temperature_to_slowdown:ratio{{{F}}}", LEG)],
+             "Current temperature divided by the slowdown temperature the GPU reports (recorded series "
+             "gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS. " + OFF_BY_DEFAULT,
+             unit="percentunit", minmax=(0, 1), steps=CAP_STEPS), 12, 8)
     L.add(ts("GPU temperature", [t(f"{M_TEMP}{{{F}}}", LEG)], unit="celsius"), 12, 8)
 
     L.row("Inventory", collapsed=True)
@@ -627,11 +655,14 @@ def clients():
         t(f"sum by (client) (client:gpu_allocated:count{csel})", ref="D", instant=True, fmt="table"),
         t(f"sum by (client) (client:gpu_busy:sum{csel})", ref="E", instant=True, fmt="table"),
         t(f"sum by (client) (client:kueue_pending_workloads:sum{csel})", ref="F", instant=True, fmt="table"),
-    ], {"client": "Client", "Value #A": "Quota", "Value #B": "Reserved", "Value #C": "Admitted (Kueue)",
+        t(f"sum by (client) (client:kueue_gpu_reserved:sum{csel}) / sum by (client) (client:kueue_gpu_quota:sum{csel} > 0)",
+          ref="G", instant=True, fmt="table"),
+    ], {"client": "Client", "Value #A": "Quota", "Value #B": "Reserved", "Value #G": "Reserved (% of quota)",
+        "Value #C": "Admitted (Kueue)",
         "Value #D": "Allocated (all pods)", "Value #E": "Busy", "Value #F": "Pending workloads"},
         desc="Kueue numbers come from the client's ClusterQueue (mapped through its LocalQueue namespaces; "
              "'shared' = a ClusterQueue used by several clients). Allocated and busy count every GPU pod, also "
-             "pods outside Kueue.", noValue="-"), 16, 6)
+             "pods outside Kueue.", noValue="-", overrides=[cap_override("Reserved (% of quota)")]), 16, 6)
     L.add(stat("Quota held but not busy", f"sum(client:kueue_gpu_reserved_not_busy:sum{csel})",
                "Reserved GPUs minus busy GPU equivalents, summed over the selected clients.", "none",
                steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.5}], noValue="no Kueue quota"), 8, 6)
@@ -782,7 +813,7 @@ def serving_platform():
           "{{model_name}} generation", "B")]), 8, 8)
     L.add(ts("Queue length per pod", [t(f"sum by (pod) (vllm:num_requests_waiting{{{VSEL}}})", "{{pod}}")]), 8, 8)
     L.add(ts("KV cache usage per pod", [t(f"max by (pod) (vllm:kv_cache_usage_perc{{{VSEL}}})", "{{pod}}")],
-             unit="percentunit", minmax=(0, 1)), 8, 8)
+             unit="percentunit", minmax=(0, 1), steps=CAP_STEPS), 8, 8)
     L.add(ts("Queue time (waiting before scheduling)", quantiles("vllm:request_queue_time_seconds", "model_name", VSEL),
              "Time a request waits in the vLLM queue. Rises before time to first token does: a saturation signal.", "s"), 8, 8)
     L.add(ts("Preemptions per second", [
@@ -814,6 +845,10 @@ def serving_platform():
                steps=GREEN_RED, color_mode="background"), 4, 4)
     L.add(stat("Scrape targets down (prometheus-agg)", or_zero("count(up == 0)", "count(up)"), ds=AGG,
                steps=GREEN_RED, color_mode="background"), 4, 4)
+    L.add(stat("Prometheus disk used", "", "Blocks + WAL + head chunks of each Prometheus over its PVC size "
+               "(recorded series prometheus:storage_used:ratio; prometheus-raw scrapes prometheus-agg for its numbers).",
+               "percentunit", steps=CAP_STEPS, color_mode="background", noValue="no data",
+               targets=[t("prometheus:storage_used:ratio", "{{job}}", instant=True)]), 4, 4)
     L.add(stat("Hours without complete data (last 24h)", missing_hours("1d"), MISSING_DESC, None, AGG,
                steps=GREEN_RED, color_mode="background"), 4, 4)
     L.add(table("Problems: targets down, pods not ready", [
