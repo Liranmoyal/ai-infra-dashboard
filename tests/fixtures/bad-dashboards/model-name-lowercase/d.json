@@ -1,0 +1,3 @@
+{"uid": "model-lower", "title": "Lowercase model", "panels": [
+  {"type": "text", "title": "x", "options": {"content": "Sized for the l40s nodes"}}
+]}
