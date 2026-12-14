@@ -1,0 +1,61 @@
+# Finalized hourly series (evaluated on Prometheus A, remote-written to
+# Prometheus B, which keeps only names matching `client:.*_v1:1h`).
+#
+# Each *_v1:1h rule is gated by `and on () (minute() == 0)`: one sample is
+# written at the start of each UTC hour and covers the hour that just ended,
+# i.e. the sample stamped 13:00 holds 12:00-13:00. Nothing is written between
+# boundaries, so a published hour is never rewritten. A change of definition
+# gets new names (_v2), never edits these.
+#
+# GPU-hours = samples in the hour / 60: the per-minute inputs are recorded at
+# a 1m interval (group gpu-attribution and the helpers below). Windows are
+# `[1h] offset 1m`, i.e. the per-minute samples 12:00-12:59 for the 13:00
+# sample, so the result never depends on whether another group has already
+# written its sample for the current minute.
+groups:
+  - name: gpu-hourly-v1
+    interval: 1m
+    rules:
+      # Heartbeat: 1 for each minute in which GPU metrics and namespace
+      # ownership data both reached Prometheus A.
+      - record: gpu:collection:up
+        expr: vector(1) and on () count(gpu:busy:ratio) and on () count(namespace:client:info)
+
+      # Efficiency averaged over allocated GPU time that has SM_ACTIVE data
+      # (degraded GPUs have none and are left out, not counted as zero).
+      - record: client:gpu_efficiency_weighted:sum
+        expr: |
+          sum by (client, workload_type) (
+            gpu:efficiency:ratio
+            * ignoring (client, workload_type) group_left (client, workload_type)
+            gpu:allocated:share
+          )
+      - record: client:gpu_efficiency_allocated:sum
+        expr: |
+          sum by (client, workload_type) (
+            gpu:allocated:share and ignoring (client, workload_type) gpu:efficiency:ratio
+          )
+
+      - record: client:gpu_allocated_hours_v1:1h
+        expr: sum_over_time(client:gpu_allocated:count[1h] offset 1m) / 60 and on () (minute() == 0)
+
+      - record: client:gpu_busy_hours_v1:1h
+        expr: sum_over_time(client:gpu_busy:sum[1h] offset 1m) / 60 and on () (minute() == 0)
+
+      - record: client:gpu_idle_hours_v1:1h
+        expr: (client:gpu_allocated_hours_v1:1h - client:gpu_busy_hours_v1:1h) and on () (minute() == 0)
+
+      - record: client:gpu_efficiency_v1:1h
+        expr: |
+          sum_over_time(client:gpu_efficiency_weighted:sum[1h] offset 1m)
+            / sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m)
+          and on () (minute() == 0)
+
+      # 1 when the heartbeat has at least 90% of its 60 expected samples
+      # (54) in the hour, else 0; one sample per client seen in the hour.
+      - record: client:gpu_hour_complete_v1:1h
+        expr: |
+          group by (client) (count_over_time(client:gpu_allocated:count[1h] offset 1m))
+            * on () group_left ()
+          (count_over_time(gpu:collection:up[1h] offset 1m) >= bool 54)
+          and on () (minute() == 0)
