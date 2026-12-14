@@ -300,8 +300,8 @@
         "query": "loki",
         "regex": "",
         "current": {
-          "text": "loki",
-          "value": "loki"
+          "text": "loki-application",
+          "value": "loki-application"
         },
         "description": "Loki data source for this tenant. With LokiStack each tenant is its own data source path.",
         "name": "loki_app",
@@ -2545,7 +2545,7 @@
               },
               "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} [$__range]))",
               "legendFormat": "",
-              "queryType": "range"
+              "queryType": "instant"
             }
           ],
           "fieldConfig": {
@@ -2599,9 +2599,9 @@
                 "type": "loki",
                 "uid": "${loki_infra}"
               },
-              "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|Xid|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` [$__range])) or (sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} [$__range])) * 0)",
+              "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|\\bXid\\b|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` [$__range])) or (sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} [$__range])) * 0)",
               "legendFormat": "",
-              "queryType": "range"
+              "queryType": "instant"
             }
           ],
           "fieldConfig": {
@@ -2702,7 +2702,7 @@
                 "type": "loki",
                 "uid": "${loki_infra}"
               },
-              "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(Xid)` [$__interval]))",
+              "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(\\bXid\\b)` [$__interval]))",
               "legendFormat": "Xid",
               "queryType": "range"
             },
@@ -2809,7 +2809,7 @@
                 "type": "loki",
                 "uid": "${loki_infra}"
               },
-              "expr": "sum by (${host_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|Xid|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` [$__interval]))",
+              "expr": "sum by (${host_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|\\bXid\\b|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` [$__interval]))",
               "legendFormat": "",
               "queryType": "range"
             }
@@ -2856,7 +2856,7 @@
                 "type": "loki",
                 "uid": "${loki_infra}"
               },
-              "expr": "{${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|Xid|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` | regexp `Xid \\(PCI:[^)]+\\): (?P<xid>\\d+)` | regexp `(?P<pci_dom>[0-9a-fA-F]{4}):(?P<pci_bus>[0-9a-fA-F]{2}):(?P<pci_dev>[0-9a-fA-F]{2})` | label_format pci_bus_id=\"{{if .pci_bus}}0000{{.pci_dom}}:{{upper .pci_bus}}:{{upper .pci_dev}}.0{{end}}\"",
+              "expr": "{${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} |~ `(?i)(NVRM|\\bXid\\b|fallen off the bus|\\bECC\\b|uncorrectable|AER:|PCIe Bus Error|pcieport.*error|clock throttled|temperature above threshold|thermal event|power limit notification|out of memory|oom-kill|invoked oom-killer|I/O error|EXT4-fs error|XFS \\(.*\\):.*(error|corrupt)|blk_update_request)` | regexp `Xid \\(PCI:[^)]+\\): (?P<xid>\\d+)` | regexp `(?P<pci_dom>[0-9a-fA-F]{4}):(?P<pci_bus>[0-9a-fA-F]{2}):(?P<pci_dev>[0-9a-fA-F]{2})` | label_format pci_bus_id=\"{{if .pci_bus}}0000{{.pci_dom}}:{{upper .pci_bus}}:{{upper .pci_dev}}.0{{end}}\"",
               "legendFormat": "",
               "queryType": "range"
             }
@@ -3209,9 +3209,9 @@
                 "type": "loki",
                 "uid": "${loki_app}"
               },
-              "expr": "sum (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} [$__range]))",
+              "expr": "sum (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} [$__range]))",
               "legendFormat": "",
-              "queryType": "range"
+              "queryType": "instant"
             }
           ],
           "fieldConfig": {
@@ -3265,9 +3265,9 @@
                 "type": "loki",
                 "uid": "${loki_infra}"
               },
-              "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} [$__range]))",
+              "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} [$__range]))",
               "legendFormat": "",
-              "queryType": "range"
+              "queryType": "instant"
             }
           ],
           "fieldConfig": {
@@ -3321,7 +3321,7 @@
                 "type": "loki",
                 "uid": "${loki_app}"
               },
-              "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
+              "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
               "legendFormat": "",
               "queryType": "range"
             },
@@ -3331,7 +3331,7 @@
                 "type": "loki",
                 "uid": "${loki_infra}"
               },
-              "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
+              "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
               "legendFormat": "",
               "queryType": "range"
             }
@@ -3374,7 +3374,7 @@
                 "type": "loki",
                 "uid": "${loki_app}"
               },
-              "expr": "{${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
+              "expr": "{${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
               "legendFormat": "",
               "queryType": "range"
             },
@@ -3384,7 +3384,7 @@
                 "type": "loki",
                 "uid": "${loki_infra}"
               },
-              "expr": "{${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
+              "expr": "{${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
               "legendFormat": "",
               "queryType": "range"
             }

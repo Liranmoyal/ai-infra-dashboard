@@ -756,11 +756,13 @@ COMPONENTS = [("GPU Operator", "$gpu_operator_ns", "gpu-operator-.*"),
               ("llm-d scheduler", "${llmd_ns:pipe}", "$llmd_pod_regex")]
 # Loki: label names and tenants are variables; node journal lines have an empty namespace label.
 NODE_LOGS = '{${log_type_label}="${infra_log_type}", ${ns_label}="", ${host_label}=~`${node:regex}`}'
-OPS_SEL = '${ns_label}!="", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}`'
+OPS_SEL = ('${ns_label}!="", '
+           '${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`')
 OPS_LOGS = {"app": '{${log_type_label}="${app_log_type}", ' + OPS_SEL + "}",
             "infra": '{${log_type_label}="${infra_log_type}", ' + OPS_SEL + "}"}
 SEVERITY = " |~ `(?i)(${severity:pipe})`"
-KERNEL_TYPES = [("NVRM", "NVRM"), ("Xid", "Xid"), ("fallen off the bus", "fallen off the bus"),
+# \bXid\b: case-insensitive "Xid" alone matched "sandboxID" in every CRI-O journal line on the sandbox.
+KERNEL_TYPES = [("NVRM", "NVRM"), ("Xid", r"\bXid\b"), ("fallen off the bus", "fallen off the bus"),
                 ("ECC / uncorrectable", r"\bECC\b|uncorrectable"),
                 ("PCIe / AER", "AER:|PCIe Bus Error|pcieport.*error"),
                 ("thermal / power throttling", "clock throttled|temperature above threshold|thermal event|power limit notification"),
@@ -869,13 +871,13 @@ def serving_platform():
 
     L.row("Kernel and operator errors (Loki)", collapsed=True)
     infra = {"ds": LOKI_INFRA}
-    L.add(panel("stat", "Node log lines (journal, kernel), selected nodes", [lt(count_lines(NODE_LOGS, "$__range"))],
+    L.add(panel("stat", "Node log lines (journal, kernel), selected nodes", [lt(count_lines(NODE_LOGS, "$__range"), qtype="instant")],
                 "All node log lines from the selected nodes in the time range. NO LOGS FOUND means log forwarding is "
                 "missing or the label names or tenant are wrong, not that the node is healthy.", "short", LOKI_INFRA,
                 NO_LOGS, options=LOG_STAT_OPTS), 8, 4)
     L.add(panel("stat", "Kernel and node error lines", [lt(
         f"{count_lines(NODE_LOGS, '$__range', filt=f' |~ `(?i)({KERNEL_RE})`')} or "
-        f"({count_lines(NODE_LOGS, '$__range')} * 0)")],
+        f"({count_lines(NODE_LOGS, '$__range')} * 0)", qtype="instant")],
         "Lines matching any error pattern. 0 = logs arrive and none match. NO LOGS FOUND = nothing arrives.",
         "short", LOKI_INFRA, {"noValue": "NO LOGS FOUND"}, options=LOG_STAT_OPTS), 8, 4)
     L.add(panel("table", "Log lines per node", [lt(count_lines(NODE_LOGS, "$__range", by="${host_label}"), qtype="instant")],
@@ -923,7 +925,7 @@ def serving_platform():
            "description": describe("Xid lookup (to be verified, not complete)", "", None, None),
            "options": {"mode": "markdown", "content": xid_md}}, 7, 7)
     for name, key, ds in [("application", "app", LOKI_APP), ("infrastructure", "infra", LOKI_INFRA)]:
-        L.add(panel("stat", f"Operator log lines, {name} tenant", [lt(count_lines(OPS_LOGS[key], "$__range"), ds=ds)],
+        L.add(panel("stat", f"Operator log lines, {name} tenant", [lt(count_lines(OPS_LOGS[key], "$__range"), ds=ds, qtype="instant")],
                     "All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive.",
                     "short", ds, NO_LOGS, options=LOG_STAT_OPTS), 6, 4)
     L.add(panel("timeseries", "Operator lines matching severity, by namespace and pod", [
@@ -953,7 +955,8 @@ def serving_platform():
         textvar("rhoai_apps_ns", "OpenShift AI applications namespace", "redhat-ods-applications"),
         qvar("node", "Node", f"label_values({M_UTIL}, {HOST})", all_value=".+"),
         dict(loki_var, name="loki_infra", label="Loki tenant: infrastructure"),
-        dict(loki_var, name="loki_app", label="Loki tenant: application"),
+        dict(loki_var, name="loki_app", label="Loki tenant: application",
+             current={"text": "loki-application", "value": "loki-application"}),
         textvar("log_type_label", "LogQL label: log type", "log_type"),
         textvar("infra_log_type", "log type value: infrastructure", "infrastructure"),
         textvar("app_log_type", "log type value: application", "application"),
