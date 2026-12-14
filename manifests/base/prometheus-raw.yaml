@@ -1,0 +1,70 @@
+# Prometheus A: raw data (RETENTION_RAW), recording and alert rules, remote write of the finalized series to prometheus-agg.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: prometheus-raw
+  labels: {app: prometheus-raw}
+spec:
+  serviceName: prometheus-raw
+  replicas: 1
+  selector:
+    matchLabels: {app: prometheus-raw}
+  template:
+    metadata:
+      labels: {app: prometheus-raw}
+    spec:
+      serviceAccountName: prometheus
+      containers:
+        - name: prometheus
+          image: quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438
+          args:
+            - --config.file=/etc/prometheus/config/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=$(RETENTION)
+            - --web.listen-address=:9090
+          env:
+            - name: RETENTION
+              valueFrom: {configMapKeyRef: {name: params, key: RETENTION_RAW}}
+          ports:
+            - {name: web, containerPort: 9090}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: web}
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: web}
+            initialDelaySeconds: 60
+          resources:
+            requests: {cpu: 200m, memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: data, mountPath: /prometheus}
+            - {name: config, mountPath: /etc/prometheus/config}
+            - {name: rules, mountPath: /etc/prometheus/rules}
+      volumes:
+        - name: config
+          configMap: {name: prometheus-raw-config}
+        - name: rules
+          # Created by the content component; optional so the base runs before the rule files exist.
+          configMap: {name: prometheus-rules, optional: true}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: STORAGE_CLASS
+        resources:
+          requests: {storage: STORAGE_RAW}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus-raw
+  labels: {app: prometheus-raw}
+spec:
+  selector: {app: prometheus-raw}
+  ports:
+    - {name: web, port: 9090, targetPort: web}

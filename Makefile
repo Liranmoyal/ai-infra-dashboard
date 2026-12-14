@@ -24,8 +24,7 @@ test-rules:
 	if [ -n "$$tests" ]; then promtool test rules $$tests; else echo "no rule tests yet"; fi
 
 test-manifests:
-	@set -e; if [ ! -f manifests/base/kustomization.yaml ]; then echo "no manifests yet"; exit 0; fi; \
-	$(KUSTOMIZE) manifests/base >/dev/null && echo "manifests/base renders"
+	@bash tests/check-manifests.sh
 
 test-dashboards:
 	@set -e; files=$$(ls dashboards/*.json 2>/dev/null || true); \

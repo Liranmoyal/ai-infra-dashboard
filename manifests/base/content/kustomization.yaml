@@ -1,0 +1,16 @@
+# Rule files and dashboards as ConfigMaps. kustomize has no globs and fails on a missing file,
+# so this component stays disabled in ../kustomization.yaml until rules/ and dashboards/ are on the branch.
+# Then: list every dashboards/*.json below and enable the component (uncomment `components: [content]`).
+# The pods mount both ConfigMaps as optional volumes, so the base runs with or without this component.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+configMapGenerator:
+  - name: prometheus-rules
+    files:
+      - ../../../rules/attribution.rules.yaml
+      - ../../../rules/hourly.rules.yaml
+      - ../../../rules/alerts.rules.yaml
+  - name: grafana-dashboards
+    files: []
+      # - ../../../dashboards/<name>.json

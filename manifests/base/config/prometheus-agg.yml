@@ -1,0 +1,8 @@
+# Prometheus B (prometheus-agg): receives remote write from prometheus-raw, scrapes only itself.
+global:
+  scrape_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus-agg
+    static_configs:
+      - targets: [localhost:9090]

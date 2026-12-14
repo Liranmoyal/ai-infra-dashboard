@@ -1,0 +1,14 @@
+# Sandbox only: its single node is left cordoned by the GPU Operator driver upgrade
+# (label nvidia.com/gpu-driver-upgrade-state=upgrade-failed), so the pods tolerate the cordon.
+# shortcut: drop this overlay and deploy manifests/base once the node is schedulable again.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target: {group: apps, kind: Deployment|StatefulSet}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/tolerations
+        value:
+          - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
