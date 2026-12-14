@@ -1539,6 +1539,208 @@
     },
     {
       "type": "row",
+      "title": "Tokens per client",
+      "collapsed": false,
+      "panels": [],
+      "id": 21,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 51
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Tokens per second now by client and model",
+      "description": "vLLM prompt and generation tokens per second, attributed by the namespace of the vLLM pod (live, prometheus-raw).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client, model_name, type) (client:vllm_tokens:rate5m{client=~\"$client\"})",
+          "legendFormat": "{{client}} {{model_name}} {{type}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 22,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 52
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Tokens per hour (finalized)",
+      "description": "Tokens in each UTC hour from client:vllm_tokens_v1:1h, only hours with complete collection (heartbeat 59/60). Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-agg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client, model_name, type) (last_over_time(client:vllm_tokens_v1:1h{client=~\"$client\"}[1h] offset -59m) and on () (max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60))",
+          "legendFormat": "{{client}} {{model_name}} {{type}}",
+          "range": true,
+          "instant": false,
+          "interval": "1h"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 80,
+            "drawStyle": "bars",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1h",
+      "maxDataPoints": 5000,
+      "id": 23,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 52
+      }
+    },
+    {
+      "type": "table",
+      "title": "Tokens in the selected range per client and model (finalized)",
+      "description": "Complete UTC hours only.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-agg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client, model_name, type) (sum_over_time((last_over_time(client:vllm_tokens_v1:1h{client=~\"$client\"}[1h] offset -59m) and on () (max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60))[$__range:1h]))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tokens"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "client": "Client",
+              "model_name": "Model",
+              "type": "Type",
+              "Value": "Tokens"
+            },
+            "indexByName": {
+              "client": 0,
+              "model_name": 1,
+              "type": 2,
+              "Value": 3
+            }
+          }
+        }
+      ],
+      "id": 24,
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 60
+      }
+    },
+    {
+      "type": "row",
       "title": "Daily (day boundary = $tz)",
       "collapsed": true,
       "panels": [
@@ -1646,12 +1848,12 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 22,
+          "id": 26,
           "gridPos": {
             "h": 9,
             "w": 24,
             "x": 0,
-            "y": 52
+            "y": 67
           }
         },
         {
@@ -1708,12 +1910,12 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 23,
+          "id": 27,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 61
+            "y": 76
           }
         },
         {
@@ -1768,21 +1970,21 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 24,
+          "id": 28,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 61
+            "y": 76
           }
         }
       ],
-      "id": 21,
+      "id": 25,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 51
+        "y": 66
       }
     },
     {
@@ -1890,12 +2092,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 26,
+          "id": 30,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 70
+            "y": 85
           }
         },
         {
@@ -1965,12 +2167,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 27,
+          "id": 31,
           "gridPos": {
             "h": 4,
             "w": 24,
             "x": 0,
-            "y": 78
+            "y": 93
           }
         },
         {
@@ -2025,12 +2227,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 28,
+          "id": 32,
           "gridPos": {
             "h": 6,
             "w": 12,
             "x": 0,
-            "y": 82
+            "y": 97
           }
         },
         {
@@ -2085,21 +2287,21 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 29,
+          "id": 33,
           "gridPos": {
             "h": 6,
             "w": 12,
             "x": 12,
-            "y": 82
+            "y": 97
           }
         }
       ],
-      "id": 25,
+      "id": 29,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 69
+        "y": 84
       }
     }
   ]

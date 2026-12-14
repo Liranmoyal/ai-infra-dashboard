@@ -23,6 +23,8 @@ HOST = "hostname"  # DCGM node label (lowercase in 4.x)
 COMPLETE = "client:gpu_hour_complete_v1:1h"
 COVERAGE = "client:gpu_hour_coverage_v1:1h"  # 0..1 share of the hour Prometheus A was up
 HEARTBEAT = "client:gpu_hour_heartbeat_v1:1h"  # same share, cluster-wide, written every hour even with no GPU allocated
+TOKENS = "client:vllm_tokens_v1:1h"  # vLLM tokens in the hour per client, namespace, model_name, type
+CLIENT_SEL = '{client=~"$client"}'
 
 RAW = {"type": "prometheus", "uid": "prometheus-raw"}
 AGG = {"type": "prometheus", "uid": "prometheus-agg"}
@@ -459,6 +461,22 @@ def clients():
                "Always shown, whatever the client filter. 0 only while GPU metrics arrive.",
                steps=GREEN_ORANGE, color_mode="background"), 8, 8)
 
+    L.row("Tokens per client")
+    tok_h = f"({hour(TOKENS + CLIENT_SEL)} and on () ({HEARTBEAT_H} >= 59 / 60))"
+    L.add(ts("Tokens per second now by client and model", [
+        t('sum by (client, model_name, type) (client:vllm_tokens:rate5m{client=~"$client"})',
+          "{{client}} {{model_name}} {{type}}")],
+        "vLLM prompt and generation tokens per second, attributed by the namespace of the vLLM pod (live, prometheus-raw)."),
+        12, 8)
+    L.add(ts("Tokens per hour (finalized)", [t(f"sum by (client, model_name, type) {tok_h}",
+                                                "{{client}} {{model_name}} {{type}}", ds=AGG, interval="1h")],
+             "Tokens in each UTC hour from client:vllm_tokens_v1:1h, only hours with complete collection "
+             "(heartbeat 59/60). " + HOURLY_DESC, "short", AGG, bars=True, **HOURLY), 12, 8)
+    L.add(table("Tokens in the selected range per client and model (finalized)", [
+        t(f"sum by (client, model_name, type) (sum_over_time({tok_h}[$__range:1h]))", ref="A", ds=AGG, instant=True,
+          fmt="table")], {"client": "Client", "model_name": "Model", "type": "Type", "Value": "Tokens"},
+        desc="Complete UTC hours only.", ds=AGG, merge=False, overrides=[unit_override("Tokens", "short")]), 24, 6)
+
     L.row("Daily (day boundary = $tz)", collapsed=True)
     daily_kw = {"interval": "1d", "maxDataPoints": 400}
     L.add(ts("Allocated vs busy GPU-hours per day", [
@@ -555,9 +573,15 @@ def count_lines(sel, rng, by=None, filt=""):
 def serving_platform():
     L = Layout()
     L.row("vLLM", collapsed=True)
-    L.add(ts("Request rate (finished requests/s)", [
+    L.add(ts("Requests by finished reason (requests/s)", [
         t(f"sum by (model_name, finished_reason) (rate(vllm:request_success_total{{{VSEL}}}[$__rate_interval]))",
-          "{{model_name}} {{finished_reason}}")], unit="reqps"), 12, 8)
+          "{{model_name}} {{finished_reason}}")],
+        "stop = normal end. repetition = the model looped (agent loop signal); length = hit max tokens "
+        "(truncation or runaway output); abort and error = failed requests.", "reqps",
+        overrides=[{"matcher": {"id": "byRegexp", "options": ".*(repetition|length)"},
+                    "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}]},
+                   {"matcher": {"id": "byRegexp", "options": ".*(abort|error)"},
+                    "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "red"}}]}]), 12, 8)
     L.add(ts("Running vs waiting requests", [
         t(f"sum by (model_name) (vllm:num_requests_running{{{VSEL}}})", "{{model_name}} running", "A"),
         t(f"sum by (model_name) (vllm:num_requests_waiting{{{VSEL}}})", "{{model_name}} waiting", "B")]), 12, 8)
@@ -571,6 +595,16 @@ def serving_platform():
     L.add(ts("Queue length per pod", [t(f"sum by (pod) (vllm:num_requests_waiting{{{VSEL}}})", "{{pod}}")]), 8, 8)
     L.add(ts("KV cache usage per pod", [t(f"max by (pod) (vllm:kv_cache_usage_perc{{{VSEL}}})", "{{pod}}")],
              unit="percentunit", minmax=(0, 1)), 8, 8)
+    L.add(ts("Queue time (waiting before scheduling)", quantiles("vllm:request_queue_time_seconds", "model_name", VSEL),
+             "Time a request waits in the vLLM queue. Rises before time to first token does: a saturation signal.", "s"), 8, 8)
+    L.add(ts("Preemptions per second", [
+        t(f"sum by (pod) (rate(vllm:num_preemptions_total{{{VSEL}}}[$__rate_interval]))", "{{pod}}")],
+        "KV cache evictions that force recompute; non-zero means KV cache pressure and tail-latency spikes."), 8, 8)
+    L.add(ts("Prefix cache hit rate", [
+        t(f"sum by (model_name) (rate(vllm:prefix_cache_hits_total{{{VSEL}}}[$__rate_interval])) / "
+          f"sum by (model_name) (rate(vllm:prefix_cache_queries_total{{{VSEL}}}[$__rate_interval]))", "{{model_name}}")],
+        "Share of prompt tokens served from the prefix cache. No line = no prompt traffic in the interval.",
+        "percentunit", minmax=(0, 1)), 8, 8)
 
     L.row("llm-d (names not verified on a live cluster)", collapsed=True)
     unverified = "llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live. "
