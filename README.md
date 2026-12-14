@@ -14,7 +14,7 @@ Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 - Kueue layouts other than one ClusterQueue per client.
 - Quota set directly on a Kueue Cohort object is not counted: only ClusterQueue nominal quota is.
 - Mirroring: the `oc image mirror` and `oc-mirror` commands below follow the documentation but were not run.
-- The Prometheus B backup commands below were not run.
+- The Prometheus B backup and re-sync commands below were not run.
 
 ## Prerequisites
 
@@ -100,6 +100,7 @@ Volume claims cannot be changed after the first install. To grow a volume later,
 Lines marked `PARAM` in `manifests/base/config/`:
 
 - `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere); the model-pod label selectors for the `vllm` and `llm-d` jobs; the Kueue namespace (`openshift-kueue-operator`).
+- `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends one alert, `FinalizedHourMissingInAgg`). `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 
 Thresholds: `ClientGpuIdle` uses `idle_threshold` 0.05 and `idle_for` 2h. They are placeholders for the team to decide; they are in `rules/alerts.rules.yaml` and, for the tests, `rules/tests/alerts.test.yaml`.
@@ -162,7 +163,26 @@ Prometheus B (`prometheus-agg-0`, volume `data-prometheus-agg-0`) holds the only
 
 - Or copy the data out: `oc -n ai-infra-monitoring exec prometheus-agg-0 -- tar cf - -C /prometheus . > prometheus-agg-backup.tar`
 
-Keep copies outside the cluster. Practice a restore once before you rely on it. Prometheus A holds no record that needs backup.
+Keep copies outside the cluster. Practice a restore once before you rely on it.
+
+Prometheus A is not the long-term record, but it is not disposable either: for `RETENTION_RAW` (30 days) it holds its own copy of every finalized hour, and it is the only place to recover an hour that never reached B (next section). Do not delete A's volume while B is missing hours; back A up too if you cannot re-sync within 30 days.
+
+### Re-sync Prometheus B from A
+
+Unverified: these commands follow the `promtool` documentation and were not run.
+
+When `FinalizedHourMissingInAgg` fires on B but `FinalizedHourMissing` does not fire on A, A evaluated the hour but the sample never reached B (B was down at hh:00 and A restarted before it could resend). Copy the finalized series of the missing range from A to B while A still has them. Times are Unix milliseconds; take a range a little wider than the gap.
+
+```bash
+NS=ai-infra-monitoring; FROM=<start-ms>; TO=<end-ms>
+oc -n $NS exec prometheus-raw-0 -- promtool tsdb dump-openmetrics \
+  --match='{__name__=~"client:.*_v1:1h"}' --min-time=$FROM --max-time=$TO /prometheus > finalized.om
+oc -n $NS cp finalized.om prometheus-agg-0:/prometheus/finalized.om
+oc -n $NS exec prometheus-agg-0 -- promtool tsdb create-blocks-from openmetrics /prometheus/finalized.om /prometheus
+oc -n $NS exec prometheus-agg-0 -- rm /prometheus/finalized.om
+```
+
+B loads the new blocks by itself (overlapping blocks are merged at the next compaction). Samples that B already has are written again with the same values, so a range wider than the gap does no harm. Check in Grafana that the hour is back on the GPU clients dashboard.
 
 ## Grafana
 

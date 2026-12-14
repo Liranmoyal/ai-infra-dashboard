@@ -32,7 +32,8 @@ def alerts(path):
 def main():
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     bad, count = [], 0
-    for path in sorted(glob.glob(os.path.join(root, "rules", "*.rules.yaml"))):
+    for path in sorted(glob.glob(os.path.join(root, "rules", "*.rules.yaml")) +
+                       glob.glob(os.path.join(root, "rules", "agg", "*.rules.yaml"))):
         for name, keys in alerts(path):
             count += 1
             missing = [k for k in NEEDED if k not in keys]

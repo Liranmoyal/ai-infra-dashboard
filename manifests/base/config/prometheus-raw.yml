@@ -11,6 +11,7 @@ alerting:
   alertmanagers:
     # PARAM Alertmanager address. Empty: rules are evaluated, alerts are sent nowhere.
     # Example: targets: [alertmanager.example.net:9093]; add scheme, path_prefix, tls_config or authorization as needed.
+    # Set the same block in prometheus-agg.yml (B sends FinalizedHourMissingInAgg); tests/check-manifests.sh compares them.
     - static_configs:
         - targets: []
 
