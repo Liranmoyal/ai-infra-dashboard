@@ -36,6 +36,17 @@ groups:
           and on ()
             count(namespace:client:info)
 
+      # Did Kueue quota and the LocalQueue mapping both arrive this minute (1 = yes)?
+      # Kueue heartbeat for client:gpu_quota_hours_v1:1h. Absent (never 0)
+      # without Kueue, so a cluster without Kueue writes and fires nothing.
+      - record: kueue:collection:up
+        expr: |2
+              vector(1)
+            and on ()
+              count(kueue_cluster_queue_nominal_quota)
+          and on ()
+            count(ocpai_localqueue_info)
+
       # Efficiency summed over each client's allocated GPUs, this minute (numerator of the hourly average).
       # Efficiency averaged over allocated GPU time that has SM_UTIL_RATIO data
       # (degraded GPUs have none and are left out, not counted as zero).
@@ -142,10 +153,14 @@ groups:
             (minute() == 0)
 
       # How many GPU-hours of Kueue quota was each client promised in the past UTC hour, per flavor?
-      # Same pattern as client:gpu_allocated_hours_v1:1h. No sample for clients without Kueue quota.
+      # Same pattern as client:gpu_allocated_hours_v1:1h. No sample for clients without Kueue quota,
+      # and none for any client when Kueue data was missing for more than one minute of the hour
+      # (a scrape gap would otherwise be published as less quota).
       - record: client:gpu_quota_hours_v1:1h
         expr: |2
-              sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60
+                sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60
+              and on ()
+                (count_over_time(kueue:collection:up[1h] offset 1m) >= 59)
             and on ()
               (minute() == 0)
 

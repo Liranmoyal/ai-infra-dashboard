@@ -232,6 +232,13 @@ EXPLAIN = {
                "`and on () count(namespace:client:info)`: and only if namespace ownership data exists."],
         labels="none",
         pitfalls="No sample (not 0) in a minute where collection failed; the hourly rules count samples."),
+    "kueue:collection:up": dict(
+        steps=["`vector(1)`: a constant 1.",
+               "`and on () count(kueue_cluster_queue_nominal_quota)`: only if Kueue quota was scraped this minute.",
+               "`and on () count(ocpai_localqueue_info)`: and only if the LocalQueue mapping (kube-state-metrics) exists."],
+        labels="none",
+        pitfalls="No sample (not 0) in a minute where either is missing, and never any sample without Kueue, so "
+                 "nothing is written or fires on a cluster without Kueue."),
     "client:gpu_efficiency_weighted:sum": dict(
         steps=["Efficiency of each GPU times its allocated share, client copied over by `group_left`, summed per client."],
         labels="client, workload_type",
@@ -376,10 +383,13 @@ EXPLAIN = {
     "client:gpu_quota_hours_v1:1h": dict(
         steps=["`sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60`: GPU-hours of quota in the past "
                "hour, same pattern as client:gpu_allocated_hours_v1:1h.",
+               "`and on () (count_over_time(kueue:collection:up[1h] offset 1m) >= 59)`: only when Kueue data "
+               "arrived in at least 59 of the hour's 60 minutes.",
                "`and on () (minute() == 0)`: one sample per hour."],
         labels="client, flavor",
         pitfalls="Finalized and remote-written to Prometheus B (name matches client:.*_v1:1h). No sample for a client "
-                 "without Kueue quota."),
+                 "without Kueue quota, and none at all for an hour with a Kueue scrape gap over one minute: read a missing "
+                 "hour as unknown, not zero."),
     "capacity:warning:ratio": dict(
         steps=["`vector(0.8)`: the warning level, one constant series every capacity alert compares with."],
         labels="none", pitfalls="Change it here only; the dashboards read the same number."),

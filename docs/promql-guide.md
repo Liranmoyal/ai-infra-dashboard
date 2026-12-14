@@ -351,6 +351,28 @@ Labels out: none.
 
 Pitfalls: No sample (not 0) in a minute where collection failed; the hourly rules count samples.
 
+### `kueue:collection:up`
+
+Recording rule. Did Kueue quota and the LocalQueue mapping both arrive this minute (1 = yes)?
+
+```promql
+    vector(1)
+  and on ()
+    count(kueue_cluster_queue_nominal_quota)
+and on ()
+  count(ocpai_localqueue_info)
+```
+
+How it works:
+
+- `vector(1)`: a constant 1.
+- `and on () count(kueue_cluster_queue_nominal_quota)`: only if Kueue quota was scraped this minute.
+- `and on () count(ocpai_localqueue_info)`: and only if the LocalQueue mapping (kube-state-metrics) exists.
+
+Labels out: none.
+
+Pitfalls: No sample (not 0) in a minute where either is missing, and never any sample without Kueue, so nothing is written or fires on a cluster without Kueue.
+
 ### `client:gpu_efficiency_weighted:sum`
 
 Recording rule. Efficiency summed over each client's allocated GPUs, this minute (numerator of the hourly average).
@@ -576,7 +598,9 @@ Pitfalls: The owner is the one at the hour boundary. `increase` extrapolates sli
 Recording rule. How many GPU-hours of Kueue quota was each client promised in the past UTC hour, per flavor?
 
 ```promql
-  sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60
+    sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60
+  and on ()
+    (count_over_time(kueue:collection:up[1h] offset 1m) >= 59)
 and on ()
   (minute() == 0)
 ```
@@ -584,11 +608,12 @@ and on ()
 How it works:
 
 - `sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60`: GPU-hours of quota in the past hour, same pattern as client:gpu_allocated_hours_v1:1h.
+- `and on () (count_over_time(kueue:collection:up[1h] offset 1m) >= 59)`: only when Kueue data arrived in at least 59 of the hour's 60 minutes.
 - `and on () (minute() == 0)`: one sample per hour.
 
 Labels out: client, flavor.
 
-Pitfalls: Finalized and remote-written to Prometheus B (name matches client:.*_v1:1h). No sample for a client without Kueue quota.
+Pitfalls: Finalized and remote-written to Prometheus B (name matches client:.*_v1:1h). No sample for a client without Kueue quota, and none at all for an hour with a Kueue scrape gap over one minute: read a missing hour as unknown, not zero.
 
 ### `client:gpu_hour_complete_v1:1h`
 

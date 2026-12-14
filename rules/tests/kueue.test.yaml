@@ -122,3 +122,33 @@ tests:
       - expr: client:gpu_quota_hours_v1:1h
         eval_time: 61m
         exp_samples: []
+
+  # Same hour, but Kueue was not scraped for 10 minutes (00:30-00:39): the hour
+  # is not complete, so nothing is written (not a smaller number).
+  - name: test_gpu_quota_hours_gap_not_written
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+        values: '1x70'
+      - series: 'ocpai_localqueue_info{namespace="ns-a", local_queue="default", cluster_queue="cq-a"}'
+        values: '1x70'
+      - series: 'kueue_cluster_queue_nominal_quota{cluster_queue="cq-a", flavor="f1", resource="nvidia.com/gpu", instance="k1"}'
+        values: '2x29 _x10 2x30'
+    promql_expr_test:
+      - expr: client:gpu_quota_hours_v1:1h
+        eval_time: 1h
+        exp_samples: []
+
+  # No Kueue installed: no heartbeat and no quota hours.
+  - name: test_gpu_quota_hours_no_kueue
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-a"}'
+        values: '1x70'
+    promql_expr_test:
+      - expr: kueue:collection:up
+        eval_time: 30m
+        exp_samples: []
+      - expr: client:gpu_quota_hours_v1:1h
+        eval_time: 1h
+        exp_samples: []
