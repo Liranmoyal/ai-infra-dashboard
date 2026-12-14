@@ -1,0 +1,78 @@
+# HELP DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS Effective board power limit enforced by the driver after all limiters (in W).
+# TYPE DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS gauge
+DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 72
+# HELP DCGM_FI_DEV_BOARD_POWER_WATTS Power draw (in W).
+# TYPE DCGM_FI_DEV_BOARD_POWER_WATTS gauge
+DCGM_FI_DEV_BOARD_POWER_WATTS{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 72.59
+# HELP DCGM_FI_DEV_DEC_UTIL_RATIO Decoder utilization as a ratio.
+# TYPE DCGM_FI_DEV_DEC_UTIL_RATIO gauge
+DCGM_FI_DEV_DEC_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0
+# HELP DCGM_FI_DEV_ENC_UTIL_RATIO Encoder utilization as a ratio.
+# TYPE DCGM_FI_DEV_ENC_UTIL_RATIO gauge
+DCGM_FI_DEV_ENC_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0
+# HELP DCGM_FI_DEV_FB_CAPACITY_BYTES Total framebuffer capacity in bytes.
+# TYPE DCGM_FI_DEV_FB_CAPACITY_BYTES gauge
+DCGM_FI_DEV_FB_CAPACITY_BYTES{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 2.4152899584e+10
+# HELP DCGM_FI_DEV_FB_FREE_BYTES Free framebuffer memory in bytes.
+# TYPE DCGM_FI_DEV_FB_FREE_BYTES gauge
+DCGM_FI_DEV_FB_FREE_BYTES{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 2.67517952e+08
+# HELP DCGM_FI_DEV_FB_RESERVED_BYTES Reserved framebuffer memory in bytes.
+# TYPE DCGM_FI_DEV_FB_RESERVED_BYTES gauge
+DCGM_FI_DEV_FB_RESERVED_BYTES{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 4.93748224e+08
+# HELP DCGM_FI_DEV_FB_USED_BYTES Used framebuffer memory in bytes.
+# TYPE DCGM_FI_DEV_FB_USED_BYTES gauge
+DCGM_FI_DEV_FB_USED_BYTES{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 2.3391633408e+10
+# HELP DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL GPU energy consumed since the driver was reloaded in joules.
+# TYPE DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL counter
+DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 465022
+# HELP DCGM_FI_DEV_GPU_TEMP_CELSIUS GPU temperature (in C).
+# TYPE DCGM_FI_DEV_GPU_TEMP_CELSIUS gauge
+DCGM_FI_DEV_GPU_TEMP_CELSIUS{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 63
+# HELP DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS GPU temperature at which clocks slow down (in C).
+# TYPE DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS gauge
+DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 95
+# HELP DCGM_FI_DEV_GPU_UTIL_RATIO GPU utilization as a ratio.
+# TYPE DCGM_FI_DEV_GPU_UTIL_RATIO gauge
+DCGM_FI_DEV_GPU_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0.97
+# HELP DCGM_FI_DEV_MEMORY_CLOCK_HERTZ Memory clock frequency in hertz.
+# TYPE DCGM_FI_DEV_MEMORY_CLOCK_HERTZ gauge
+DCGM_FI_DEV_MEMORY_CLOCK_HERTZ{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 6.251e+09
+# HELP DCGM_FI_DEV_MEMORY_UTIL_RATIO Memory utilization as a ratio.
+# TYPE DCGM_FI_DEV_MEMORY_UTIL_RATIO gauge
+DCGM_FI_DEV_MEMORY_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 1
+# HELP DCGM_FI_DEV_PCIE_REPLAY_TOTAL Total number of PCIe retries.
+# TYPE DCGM_FI_DEV_PCIE_REPLAY_TOTAL counter
+DCGM_FI_DEV_PCIE_REPLAY_TOTAL{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0
+# HELP DCGM_FI_DEV_ROW_REMAP_CORRECTABLE_TOTAL Number of remapped rows for correctable errors
+# TYPE DCGM_FI_DEV_ROW_REMAP_CORRECTABLE_TOTAL counter
+DCGM_FI_DEV_ROW_REMAP_CORRECTABLE_TOTAL{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0
+# HELP DCGM_FI_DEV_ROW_REMAP_FAILED Whether remapping of rows has failed
+# TYPE DCGM_FI_DEV_ROW_REMAP_FAILED gauge
+DCGM_FI_DEV_ROW_REMAP_FAILED{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0
+# HELP DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL Number of remapped rows for uncorrectable errors
+# TYPE DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL counter
+DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0
+# HELP DCGM_FI_DEV_SM_CLOCK_HERTZ SM clock frequency in hertz.
+# TYPE DCGM_FI_DEV_SM_CLOCK_HERTZ gauge
+DCGM_FI_DEV_SM_CLOCK_HERTZ{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 1.695e+09
+# HELP DCGM_FI_DEV_VGPU_LICENSE_STATUS vGPU License status
+# TYPE DCGM_FI_DEV_VGPU_LICENSE_STATUS gauge
+DCGM_FI_DEV_VGPU_LICENSE_STATUS{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0
+# HELP DCGM_FI_PROF_DRAM_UTIL_RATIO Ratio of cycles the device memory interface is active sending or receiving data.
+# TYPE DCGM_FI_PROF_DRAM_UTIL_RATIO gauge
+DCGM_FI_PROF_DRAM_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0.675297
+# HELP DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO Ratio of time the graphics engine is active.
+# TYPE DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO gauge
+DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0.722459
+# HELP DCGM_FI_PROF_PCIE_RX_BYTES The rate of data received over the PCIe bus - including both protocol headers and data payloads - in bytes per second.
+# TYPE DCGM_FI_PROF_PCIE_RX_BYTES gauge
+DCGM_FI_PROF_PCIE_RX_BYTES{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 6.165871e+06
+# HELP DCGM_FI_PROF_PCIE_TX_BYTES The rate of data transmitted over the PCIe bus - including both protocol headers and data payloads - in bytes per second.
+# TYPE DCGM_FI_PROF_PCIE_TX_BYTES gauge
+DCGM_FI_PROF_PCIE_TX_BYTES{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 1.871274e+06
+# HELP DCGM_FI_PROF_SM_UTIL_RATIO The ratio of cycles an SM has at least 1 warp assigned.
+# TYPE DCGM_FI_PROF_SM_UTIL_RATIO gauge
+DCGM_FI_PROF_SM_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0.669882
+# HELP DCGM_FI_PROF_TENSOR_UTIL_RATIO Ratio of cycles the tensor (HMMA) pipe is active.
+# TYPE DCGM_FI_PROF_TENSOR_UTIL_RATIO gauge
+DCGM_FI_PROF_TENSOR_UTIL_RATIO{gpu="0",UUID="GPU-ec622b5d-5c0a-1093-2c8a-702b10e17cf7",pci_bus_id="00000000:36:00.0",device="nvidia0",modelName="NVIDIA L4",hostname="ip-10-0-3-164.eu-central-1.compute.internal",DCGM_FI_SYSTEM_DRIVER_VERSION="580.82.07",container="kserve-container",namespace="my-first-model",pod="llama-32-3b-instruct-predictor-6c7fbd4c9c-dz244"} 0.027916
