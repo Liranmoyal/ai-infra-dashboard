@@ -61,7 +61,8 @@
         },
         "options": [],
         "regex": "",
-        "hide": 0
+        "hide": 0,
+        "allValue": ".*"
       },
       {
         "type": "custom",
@@ -1017,7 +1018,7 @@
     {
       "type": "stat",
       "title": "Unattributed GPU-hours",
-      "description": "GPU-hours used in namespaces without an owner. 0 is good. Allocated GPU-hours of namespaces with no client label and no requester. Unit: GPU-hours. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+      "description": "GPU-hours allocated (held) in namespaces without an owner. 0 is good. Allocated GPU-hours of namespaces with no client label and no requester. Unit: GPU-hours. Data source: Prometheus B (finalized hourly numbers, 180 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -1553,7 +1554,7 @@
     {
       "type": "table",
       "title": "Quota, reserved, allocated, busy per client (now)",
-      "description": "The GPU funnel per client: promised by Kueue (quota), set aside for admitted jobs (reserved), used by admitted jobs, held by any pod (allocated), and actually working (busy). Each step should be close to the one before; a big drop shows where GPUs are lost. Kueue numbers come from the client's ClusterQueue (mapped through its LocalQueue namespaces; 'shared' = a ClusterQueue used by several clients). Allocated and busy count every GPU pod, also pods outside Kueue. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "The GPU funnel per client: promised by Kueue (quota), set aside for admitted jobs (reserved), counted as used by admitted jobs (admitted; their pods may not be running yet), held by any pod (allocated), and actually working (busy). Steps need not shrink in order: reserved can exceed quota when Kueue borrows from a cohort, and allocated can exceed admitted when pods run outside Kueue. A big gap between reserved and busy shows GPUs held but idle. Kueue numbers come from the client's ClusterQueue (mapped through its LocalQueue namespaces; 'shared' = a ClusterQueue used by several clients). Allocated and busy count every GPU pod, also pods outside Kueue. Quota, reserved and admitted are summed over flavors here, to compare with allocated (which has no flavor); see the panel below for each flavor. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1802,7 +1803,7 @@
     {
       "type": "timeseries",
       "title": "Quota, reserved and busy GPUs over time",
-      "description": "Kueue quota, reserved GPUs and busy GPUs per client over time. Busy far below reserved means reserved GPUs sit idle. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "Kueue quota and reserved GPUs per client and flavor, and busy GPUs per client, over time. Busy far below reserved means reserved GPUs sit idle. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1814,8 +1815,8 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "sum by (client) (client:kueue_gpu_quota:sum{client=~\"$client\"})",
-          "legendFormat": "{{client}} quota",
+          "expr": "sum by (client, flavor) (client:kueue_gpu_quota:sum{client=~\"$client\"})",
+          "legendFormat": "{{client}} {{flavor}} quota",
           "range": true,
           "instant": false
         },
@@ -1825,8 +1826,8 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "sum by (client) (client:kueue_gpu_reserved:sum{client=~\"$client\"})",
-          "legendFormat": "{{client}} reserved",
+          "expr": "sum by (client, flavor) (client:kueue_gpu_reserved:sum{client=~\"$client\"})",
+          "legendFormat": "{{client}} {{flavor}} reserved",
           "range": true,
           "instant": false
         },
@@ -1934,7 +1935,7 @@
     {
       "type": "timeseries",
       "title": "Quota GPU-hours vs allocated GPU-hours per hour (finalized)",
-      "description": "For each finished UTC hour: GPU-hours promised by Kueue and GPU-hours actually held. Quota well above allocated means unused promise. Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours. Unit: GPU-hours. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+      "description": "For each finished UTC hour: GPU-hours promised by Kueue (per flavor) and GPU-hours actually held. Quota well above allocated means unused promise. Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours. Unit: GPU-hours. Data source: Prometheus B (finalized hourly numbers, 180 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -1946,8 +1947,8 @@
             "type": "prometheus",
             "uid": "prometheus-agg"
           },
-          "expr": "sum by (client) (\n    last_over_time(client:gpu_quota_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on ()\n    (max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)\n)",
-          "legendFormat": "{{client}} quota",
+          "expr": "sum by (client, flavor) (\n    last_over_time(client:gpu_quota_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on ()\n    (max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)\n)",
+          "legendFormat": "{{client}} {{flavor}} quota",
           "range": true,
           "instant": false,
           "interval": "1h"
