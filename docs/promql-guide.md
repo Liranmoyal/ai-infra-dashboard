@@ -1404,14 +1404,14 @@ Pitfalls: A 'shared' ClusterQueue has no client to compare.
 
 ### `GpuMemoryUsage`
 
-Alert (critical). Alert: a GPU's memory is almost full (pods that run vLLM are left out).
+Alert (critical). Alert: a GPU's memory is almost full (vLLM model pods and workbenches are left out).
 
 ```promql
-    (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
-  * on (UUID) group_left (namespace, pod, client, workload_type, model)
-    gpu:owner:info
+      (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
+    * on (UUID) group_left (namespace, pod, client, workload_type, model)
+      gpu:owner:info{workload_type!="workbench"}
 unless on (namespace, pod)
-  vllm:kv_cache_usage_perc
+  up{job=~"vllm|llm-d"}
 ```
 
 Fires after the condition holds for 15m.
@@ -1419,26 +1419,27 @@ Fires after the condition holds for 15m.
 How it works:
 
 - `gpu:fb_used:ratio >=` the level (warning `unless` critical), joined to gpu:owner:info.
-- `unless on (namespace, pod) vllm:kv_cache_usage_perc`: only pods that export vLLM KV metrics are left out; other runtimes, workbenches and unheld GPUs alert. `for: 15m`.
+- Critical skips `workload_type="workbench"`; a workbench above the critical level only warns (TensorFlow preallocates).
+- `unless on (namespace, pod) up{job=~"vllm|llm-d"}`: pods that are targets of the model-pod scrape jobs are left out, even while their scrape fails; other runtimes and unheld GPUs alert. `for: 15m`.
 
 Labels out: DCGM labels plus namespace, pod, client, workload_type, model.
 
-Pitfalls: vLLM reserves memory by design.
+Pitfalls: vLLM reserves memory by design. A non-vLLM runtime that carries prometheus.io annotations is a vllm-job target and is left out too.
 
 ### `GpuMemoryUsage`
 
-Alert (warning). Alert: a GPU's memory is mostly full (pods that run vLLM are left out).
+Alert (warning). Alert: a GPU's memory is mostly full, or a workbench's GPU memory is almost full (vLLM model pods are left out).
 
 ```promql
-    (
-        gpu:fb_used:ratio >= on () group_left () capacity:warning:ratio
-      unless
-        gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio
-    )
-  * on (UUID) group_left (namespace, pod, client, workload_type, model)
-    gpu:owner:info
+      (gpu:fb_used:ratio >= on () group_left () capacity:warning:ratio)
+    * on (UUID) group_left (namespace, pod, client, workload_type, model)
+      gpu:owner:info
+  unless on (UUID)
+      (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
+    * on (UUID) group_left ()
+      gpu:owner:info{workload_type!="workbench"}
 unless on (namespace, pod)
-  vllm:kv_cache_usage_perc
+  up{job=~"vllm|llm-d"}
 ```
 
 Fires after the condition holds for 15m.
@@ -1446,11 +1447,12 @@ Fires after the condition holds for 15m.
 How it works:
 
 - `gpu:fb_used:ratio >=` the level (warning `unless` critical), joined to gpu:owner:info.
-- `unless on (namespace, pod) vllm:kv_cache_usage_perc`: only pods that export vLLM KV metrics are left out; other runtimes, workbenches and unheld GPUs alert. `for: 15m`.
+- Critical skips `workload_type="workbench"`; a workbench above the critical level only warns (TensorFlow preallocates).
+- `unless on (namespace, pod) up{job=~"vllm|llm-d"}`: pods that are targets of the model-pod scrape jobs are left out, even while their scrape fails; other runtimes and unheld GPUs alert. `for: 15m`.
 
 Labels out: DCGM labels plus namespace, pod, client, workload_type, model.
 
-Pitfalls: vLLM reserves memory by design.
+Pitfalls: vLLM reserves memory by design. A non-vLLM runtime that carries prometheus.io annotations is a vllm-job target and is left out too.
 
 ### `VllmSaturated`
 
@@ -2227,7 +2229,7 @@ problem. Tests are in `rules/tests/`.
 
 | Signal (layer A) | Why it is normal or misleading (layer B) | Real-problem signal | Handled by |
 |---|---|---|---|
-| GPU memory ~90% full on a vLLM pod | vLLM preallocates GPU memory for its KV cache | Requests waiting or preempted | GpuMemoryUsage skips pods exporting vLLM KV metrics; test `test_gpu_memory_skips_only_vllm_pods` (capacity) |
+| GPU memory ~90% full on a vLLM pod or a workbench | vLLM preallocates GPU memory for its KV cache; TensorFlow preallocates in workbenches | Requests waiting or preempted | GpuMemoryUsage skips vllm/llm-d scrape targets (also while the scrape fails) and only warns for workbenches; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (capacity) |
 | GPU at its power limit | SW power cap under load is normal | Clock event reasons HW slowdown, power brake, thermal | GpuClockThrottle; test `test_temperature_and_clock_throttle` (power cap stays quiet) |
 | GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature, quiet when GpuClockThrottle fires; test `test_temperature_and_clock_throttle` |
 | Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle, KueueQuotaIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
@@ -2243,6 +2245,6 @@ problem. Tests are in `rules/tests/`.
 | Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours without complete data (last 24h) |
 | Uneven KV cache across llm-d pods | Prefix-aware routing sends similar prompts to the same pod on purpose | Saturation on one pod | VllmSaturated is per pod; panel KV cache usage per pod |
 | Remote write sent timestamp lags | Only the hourly _v1 series are sent | Failed or pending samples, prometheus-agg down | RemoteWriteToAggFailing; test `test_remote_write_to_agg_failing` (health) |
-| Inference GPU memory full, no vLLM | Triton, TGI or a custom runtime does not preallocate like vLLM | The same memory alert as any pod | GpuMemoryUsage; test `test_gpu_memory_skips_only_vllm_pods` (ftriton) |
+| Inference GPU memory full, no vLLM | Triton, TGI or a custom runtime does not preallocate like vLLM | The same memory alert as any pod | GpuMemoryUsage; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (ftriton) |
 
 Each panel explains its own query in its (i) tooltip.

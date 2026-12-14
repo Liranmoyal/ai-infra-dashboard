@@ -127,7 +127,7 @@ tests:
           - labels: '{alertname="KueueQuotaIdle", client="c95", degraded="false"}'
             value: 1
 
-  - name: test_gpu_memory_skips_only_vllm_pods
+  - name: test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn
     interval: 1m
     input_series:
       - series: 'gpu:fb_used:bytes{UUID="f75", gpu="0", hostname="n1"}'
@@ -168,8 +168,18 @@ tests:
         values: '1x20'
       - series: 'gpu:assignment_info{UUID="ftriton", namespace="ns", pod="triton", client="c1", workload_type="inference", model="t"}'
         values: '1x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="vllm", model_name="m"}'
+      # The vLLM pod's scrape fails (up 0): it stays exempt.
+      - series: 'up{job="vllm", namespace="ns", pod="vllm", node="n1"}'
+        values: '0x20'
+      # fwb is held by a workbench at 95%: warning only (TensorFlow preallocates).
+      - series: 'gpu:fb_used:bytes{UUID="fwb", gpu="5", hostname="n1"}'
+        values: '95x20'
+      - series: 'DCGM_FI_DEV_FB_CAPACITY_BYTES{job="dcgm-exporter", UUID="fwb"}'
+        values: '100x20'
+      - series: 'gpu:busy:ratio{UUID="fwb", degraded="false"}'
         values: '0.5x20'
+      - series: 'gpu:assignment_info{UUID="fwb", namespace="ns", pod="nb-0", client="c1", workload_type="workbench", model="nb"}'
+        values: '1x20'
     promql_expr_test:
       - expr: count by (severity, UUID, pod, client) (ALERTS{alertstate="firing", alertname="GpuMemoryUsage"})
         eval_time: 16m
@@ -179,6 +189,8 @@ tests:
           - labels: '{severity="critical", UUID="f95", pod="train", client="c1"}'
             value: 1
           - labels: '{severity="critical", UUID="ftriton", pod="triton", client="c1"}'
+            value: 1
+          - labels: '{severity="warning", UUID="fwb", pod="nb-0", client="c1"}'
             value: 1
 
   - name: test_vllm_kv_cache_needs_waiting_or_preemption_for_critical

@@ -7,7 +7,8 @@
 #   DCGM_FI_DEV_FB_CAPACITY_BYTES, DCGM_FI_DEV_GPU_TEMP_CELSIUS,
 #   DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS (dcgm-exporter 4.x defaults)
 #   DCGM_FI_DEV_CLOCKS_EVENT_REASONS (only with the dcgm-profiling overlay)
-#   vllm:kv_cache_usage_perc, vllm:num_requests_waiting, vllm:num_preemptions_total
+#   vllm:kv_cache_usage_perc, vllm:num_requests_waiting, vllm:num_preemptions_total,
+#   up{job=~"vllm|llm-d"} (model pod targets, for GpuMemoryUsage)
 #   kueue_cluster_queue_nominal_quota, kueue_cluster_queue_resource_reservation,
 #   kueue_pending_workloads
 #   prometheus_tsdb_storage_blocks_bytes, prometheus_tsdb_wal_storage_size_bytes,
@@ -276,16 +277,19 @@ groups:
           description: 'ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}) has reserved {{ $value | humanizePercentage }} of its GPU quota while the client''s GPUs are less than the busy-low level busy{{ if eq $labels.degraded "true" }} (approximate, some GPUs have no profiling metrics and busy uses GPU_UTIL, which overstates use){{ end }}. Ask the team to finish idle jobs before raising the quota.'
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
-      # Alert: a GPU's memory is almost full (pods that run vLLM are left out).
-      # vLLM reserves most GPU memory on purpose; every other pod, an inference
-      # runtime other than vLLM or a GPU nobody holds still alerts.
+      # Alert: a GPU's memory is almost full (vLLM model pods and workbenches are left out).
+      # vLLM reserves most GPU memory on purpose. A pod counts as vLLM when it is
+      # a target of the vllm or llm-d scrape job (up exists, even at 0), so a
+      # failing scrape does not bring its alert back. Every other pod, an
+      # inference runtime not scraped by those jobs or a GPU nobody holds still
+      # alerts. Workbenches only warn (below): TensorFlow preallocates memory.
       - alert: GpuMemoryUsage
         expr: |2
-              (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
-            * on (UUID) group_left (namespace, pod, client, workload_type, model)
-              gpu:owner:info
+                (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
+              * on (UUID) group_left (namespace, pod, client, workload_type, model)
+                gpu:owner:info{workload_type!="workbench"}
           unless on (namespace, pod)
-            vllm:kv_cache_usage_perc
+            up{job=~"vllm|llm-d"}
         for: 15m
         labels:
           severity: critical
@@ -295,25 +299,25 @@ groups:
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use. The next allocation may fail with out-of-memory. Ask the owner to lower batch size or move to a bigger GPU.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
-      # Alert: a GPU's memory is mostly full (pods that run vLLM are left out).
+      # Alert: a GPU's memory is mostly full, or a workbench's GPU memory is almost full (vLLM model pods are left out).
       - alert: GpuMemoryUsage
         expr: |2
-              (
-                  gpu:fb_used:ratio >= on () group_left () capacity:warning:ratio
-                unless
-                  gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio
-              )
-            * on (UUID) group_left (namespace, pod, client, workload_type, model)
-              gpu:owner:info
+                (gpu:fb_used:ratio >= on () group_left () capacity:warning:ratio)
+              * on (UUID) group_left (namespace, pod, client, workload_type, model)
+                gpu:owner:info
+            unless on (UUID)
+                (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
+              * on (UUID) group_left ()
+                gpu:owner:info{workload_type!="workbench"}
           unless on (namespace, pod)
-            vllm:kv_cache_usage_perc
+            up{job=~"vllm|llm-d"}
         for: 15m
         labels:
           severity: warning
           layer: workload
         annotations:
           summary: GPU {{ $labels.UUID }} memory is {{ $value | humanizePercentage }} full
-          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use, at or above the warning level.
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use, at or above the warning level.{{ if eq $labels.workload_type "workbench" }} Workbench frameworks such as TensorFlow reserve most GPU memory at start, so this alone is not a problem.{{ end }}
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
       # Alert: a vLLM pod is saturated: KV cache almost full and requests wait or get preempted.
