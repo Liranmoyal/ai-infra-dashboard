@@ -322,3 +322,38 @@ tests:
         exp_samples:
           - labels: 'client:gpu_busy_hours_v1:1h{client="team-x", workload_type="other"}'
             value: 0.25
+
+  # Tokens in the hour 00:00-01:00, written at 01:00. The generation counter of
+  # ns-a resets at minute 31 (pod restart): 3000 before + 2800 after. ns-u has
+  # no client label and no requester, so it is unattributed.
+  - name: test_vllm_tokens_hour_counter_reset_and_unattributed
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x70'
+      - series: 'kube_namespace_labels{namespace="ns-u"}'
+        values: '1x70'
+      - series: 'vllm:generation_tokens_total{namespace="ns-a", pod="m-1", model_name="m", engine="0"}'
+        values: '0+100x30 0+100x40'
+      - series: 'vllm:prompt_tokens_total{namespace="ns-a", pod="m-1", model_name="m", engine="0"}'
+        values: '0+10x70'
+      - series: 'vllm:prompt_tokens_total{namespace="ns-u", pod="u-1", model_name="m", engine="0"}'
+        values: '0+5x70'
+      - series: 'vllm:generation_tokens_total{namespace="ns-u", pod="u-1", model_name="m", engine="0"}'
+        values: '0+1x70'
+    promql_expr_test:
+      - expr: client:vllm_tokens_v1:1h
+        eval_time: 1h
+        exp_samples:
+          - labels: 'client:vllm_tokens_v1:1h{client="team-x", namespace="ns-a", model_name="m", type="generation"}'
+            value: 5800
+          - labels: 'client:vllm_tokens_v1:1h{client="team-x", namespace="ns-a", model_name="m", type="prompt"}'
+            value: 590
+          - labels: 'client:vllm_tokens_v1:1h{client="unattributed", namespace="ns-u", model_name="m", type="prompt"}'
+            value: 295
+          - labels: 'client:vllm_tokens_v1:1h{client="unattributed", namespace="ns-u", model_name="m", type="generation"}'
+            value: 59
+      # written only at minute 0
+      - expr: client:vllm_tokens_v1:1h
+        eval_time: 61m
+        exp_samples: []
