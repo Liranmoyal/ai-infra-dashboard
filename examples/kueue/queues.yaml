@@ -1,0 +1,33 @@
+# Sandbox only: one GPU flavor, a ClusterQueue for demo-team, and its LocalQueue in aid-demo.
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: nvidia-l4
+spec:
+  nodeLabels:
+    nvidia.com/gpu.product: NVIDIA-L4
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: demo-team
+spec:
+  namespaceSelector:
+    matchLabels:
+      client: demo-team
+  resourceGroups:
+    - coveredResources: [cpu, memory, nvidia.com/gpu]
+      flavors:
+        - name: nvidia-l4
+          resources:
+            - {name: cpu, nominalQuota: "4"}
+            - {name: memory, nominalQuota: 16Gi}
+            - {name: nvidia.com/gpu, nominalQuota: "1"}
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: default
+  namespace: aid-demo
+spec:
+  clusterQueue: demo-team
