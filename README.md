@@ -19,7 +19,6 @@ Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 - Mirroring: the `oc image mirror` and `oc-mirror` commands below follow the documentation but were not run.
 - The Prometheus B backup and re-sync commands below were not run.
 - Not seen live: `kube_pod_status_unschedulable` (KueueReservedNotAllocated) and MIG or `nvidia.com/gpu.shared` capacity in `kube_node_status_capacity` (GpuResourceNotCounted) follow the kube-state-metrics documentation; an alert from Prometheus B arriving in Alertmanager (B's `FinalizedHourMissingInAgg` never fired; only B's Alertmanager target status was seen).
-- Signing in to Grafana with a browser. Only a human can do it: the OpenShift login and the redirect back to Grafana have not been walked through. The checks that were made are bearer-token requests and the unauthenticated redirect.
 - Pod churn and completeness: an hour is complete for a client only if all its requested GPUs were counted in 59 of 60 minutes. Whether pod starts and stops leave a minute in which kube-state-metrics and DCGM disagree has not been measured; a client with many short pods may see more incomplete hours.
 
 ## Prerequisites
