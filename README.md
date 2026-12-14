@@ -6,7 +6,8 @@ GPU usage per client on OpenShift AI. Two Prometheus instances (A: raw data, 30 
 
 Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
 
-- Other GPU models (L40, RTX 6000, B300). Dashboards read hardware from metrics, but nobody has looked at them on these cards.
+- Other GPU models (L40, RTX 6000 Ada or RTX PRO 6000 Blackwell Server Edition, B300). Rules, dashboards and the overlay were checked against NVIDIA documentation and run on synthetic series in `rules/tests/gpu-models.test.yaml`, but nobody has looked at them on these cards. "GPU models" below lists what only the hardware can confirm and a day-one checklist.
+- Not seen live: the thermal margin fallback for `GpuTemperature`, `GpuFabricManagerDown` (Fabric Manager status), MIG detection from the DCGM `GPU_I_ID` label (`GpuResourceNotCounted`), and the XID codes 137 and 144-150. They follow the DCGM field reference and the NVIDIA XID catalog only.
 - More than one GPU or GPU node, and shared GPUs (time-slicing, MIG). With one GPU, the two test clients ran one after the other.
 - `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
 - Loki queries (the log panels) against a real production Loki. The sandbox has no Loki, so the Loki data source and the log panels have never returned data. Run `tools/loki-preflight.sh` first (below).
@@ -134,7 +135,7 @@ tools/attribute-namespaces.sh --apply    # labels namespaces that have only the 
 
 ## DCGM profiling overlay (recommended)
 
-By default the DCGM exporter does not publish profiling fields. Without them, efficiency (`DCGM_FI_PROF_SM_UTIL_RATIO`-based) and the per-GPU limits panels are empty, and busy falls back to `DCGM_FI_DEV_GPU_UTIL_RATIO`, marked `degraded="true"`. The overlay adds a metrics file to the GPU Operator's exporter. It does touch the GPU Operator ClusterPolicy, so read `manifests/overlays/dcgm-profiling/kustomization.yaml` first. Steps are in that file's header; in short:
+By default the DCGM exporter does not publish profiling fields. Without them, efficiency (`DCGM_FI_PROF_SM_UTIL_RATIO`-based) and the per-GPU limits panels are empty, and busy falls back to `DCGM_FI_DEV_GPU_UTIL_RATIO`, marked `degraded="true"`. The overlay also enables the thermal margin (the temperature basis for GPUs that leave the slowdown temperature blank) and the Fabric Manager status (`GpuFabricManagerDown`, NVSwitch nodes such as HGX B300). The overlay adds a metrics file to the GPU Operator's exporter. It does touch the GPU Operator ClusterPolicy, so read `manifests/overlays/dcgm-profiling/kustomization.yaml` first. Steps are in that file's header; in short:
 
 ```bash
 oc get clusterpolicy                                   # note the name
@@ -143,6 +144,57 @@ oc patch clusterpolicy gpu-cluster-policy --type merge -p "$(cat manifests/overl
 ```
 
 The overlay's namespace is `nvidia-gpu-operator`; change it if your GPU Operator lives elsewhere. Revert command is in the same header.
+
+## GPU models
+
+Rules and dashboards hold no model names: models, limits and profiling support come from each GPU's own DCGM series. `rules/tests/gpu-models.test.yaml` runs the rules on synthetic series shaped like the target cards: an 8-GPU B300 node with one multi-GPU pod and one GPU missing, an L40, and both RTX 6000 variants. Only the L4 has been seen live.
+
+What NVIDIA documents for the target (checked 2026-12-14; `modelName` is the nvidia-smi name, the node label is that name with dashes):
+
+| `modelName` | Memory, power limit | Profiling (`DCGM_FI_PROF_*`) | Slowdown temperature | Other |
+|---|---|---|---|---|
+| `NVIDIA L40` | 48 GB, 300 W | Datacenter Ada: supported (DCGM supports profiling on datacenter GPUs from Volta) | Expected, as on the L4 | PCIe, no NVLink, no MIG |
+| `NVIDIA RTX 6000 Ada Generation` | 48 GB, 300 W | Not a datacenter product; one cloud reports some profiling fields missing on it. Missing busy falls back to `degraded="true"` | Expected | Workstation card, not in the GPU Operator supported list |
+| `NVIDIA RTX PRO 6000 Blackwell Server Edition` | 96 GB, 400-600 W (the power cable can cap it at 450 W) | Not stated | May be blank: newer GPUs report a T.Limit margin instead | In the GPU Operator supported list; MIG up to 4 instances |
+| `NVIDIA B300 SXM6 AC` (some boards `... SXM6 PC`) | 275040 MiB (288 GB), 1100 W | Not stated. Keep `DCGM_FI_PROF_NVLINK_TX/RX_BYTES` off: DCGM Exporter 4.9.0 crashloops on B200 with them | May be blank, as above | 8 GPUs per HGX node, NVSwitch, Fabric Manager and nvlsm in the driver pod, MIG up to 7 |
+
+"RTX 6000" is probably the RTX PRO 6000 Blackwell Server Edition: it is the passive server card, it is in the GPU Operator supported list, and the target runs current drivers next to L40 and B300. Both variants are handled the same way.
+
+What the rules do for these models:
+
+- Temperature: a GPU without `DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS` uses current + `DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS` (distance to the nearest slowdown threshold) as its slowdown temperature, so `GpuTemperature` and the panel keep their 80/90% levels.
+- `GpuFabricManagerDown`: a GPU whose Fabric Manager status is neither 0 (not supported, PCIe cards) nor 3 (success) for 15 minutes. Without the NVLink fabric, B300 GPUs lose peer-to-peer.
+- XIDs: 137 (NVLink privilege error, an illegal peer access) is the application's. 144-150 (NVLink5 errors, which replace 74 on Blackwell), 154 and 155 stay hardware or driver, like every other code.
+- MIG with the single strategy keeps the resource `nvidia.com/gpu`; `GpuResourceNotCounted` now also fires on DCGM series with a `GPU_I_ID` label.
+- 8 GPUs per node and multi-GPU pods: allocation joins on GPU UUID, one share per GPU, and a GPU missing from DCGM shows in `pod:gpu_uncounted:count` and `GpuNodeWithoutMetrics`.
+- Thresholds are shares of each GPU's own limits (memory, power, temperature), not L4 numbers. The "Idle allocated" stat on the GPU fleet dashboard turns orange at 0.5 GPUs for the whole fleet.
+
+Only the hardware can confirm: the exact `modelName` strings; which profiling fields each card reports (and whether GR_ENGINE on B300 counts all of both dies); whether the slowdown field or the margin is reported, and whether the margin counts to the same threshold as the slowdown field (the two may differ by a few degrees); the Fabric Manager status values on B300; the XID series labels in dcgm-exporter 4.9; and per-instance labels in MIG mode.
+
+### Day-one checklist (about 10 minutes, read-only)
+
+Run on the target after installing the package and the overlay. All queries go to Prometheus A:
+
+```bash
+q() { oc -n ai-infra-monitoring exec prometheus-raw-0 -- promtool query instant http://localhost:9090 "$1"; }
+```
+
+1. The exporter runs with the overlay: `oc -n nvidia-gpu-operator get pods -l app=nvidia-dcgm-exporter` (Running, no restarts), then `oc -n nvidia-gpu-operator logs -l app=nvidia-dcgm-exporter --tail=300 | grep -i -E "profil|dcp|not supported|error"`.
+2. Models and GPU counts: `q 'count by (modelName) (DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter"})'`. The total must equal `q 'sum(kube_node_status_capacity{resource="nvidia_com_gpu"})'`. Write the real `modelName` strings into the table above.
+3. Every field per model. Each count must equal that model's GPU count from step 2:
+   ```bash
+   q 'count by (modelName, __name__) ({job="dcgm-exporter", __name__=~"DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO|DCGM_FI_PROF_SM_UTIL_RATIO|DCGM_FI_DEV_FB_USED_BYTES|DCGM_FI_DEV_FB_CAPACITY_BYTES|DCGM_FI_DEV_BOARD_POWER_WATTS|DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS|DCGM_FI_DEV_GPU_TEMP_CELSIUS|DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS|DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS|DCGM_FI_DEV_CLOCKS_EVENT_REASONS|DCGM_FI_DEV_FABRIC_MANAGER_STATUS"})'
+   ```
+   GR_ENGINE missing: busy for that model is `degraded="true"` (approximate). Slowdown and margin: at least one per GPU. Fabric Manager status: B300 only. `DCGM_FI_DEV_XID_ERROR` has no series until a first XID.
+4. Derived series cover every GPU: `q 'count by (modelName, degraded) (gpu:busy:ratio)'` and `q 'count by (modelName) (gpu:temperature_to_slowdown:ratio)'`. A model missing from the second query has neither slowdown nor margin, and `GpuTemperature` is blind for it.
+5. Limits look right: `q 'max by (modelName) (DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS)'` (B300 about 1100, RTX PRO 450 or 600, L40 and RTX 6000 Ada 300) and `q 'max by (modelName) (DCGM_FI_DEV_FB_CAPACITY_BYTES)'`.
+6. Profiling is real: while a GPU job runs, `q 'max by (modelName) (DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO)'` is above 0 and below `q 'max by (modelName) (DCGM_FI_DEV_GPU_UTIL_RATIO)'`.
+7. B300 joins: `q 'count by (hostname, modelName) (DCGM_FI_DEV_GPU_UTIL_RATIO)'` is 8 per B300 node. With a multi-GPU pod running, `q 'pod:gpu_uncounted:count > 0'` and `q 'gpu:allocated:share < 1'` are empty, and `q 'count by (namespace, pod) (gpu:allocated:share)'` equals its GPU request.
+8. Fabric: `q 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS != 0'` is 3 on every B300 GPU. On a B300 node, `oc -n nvidia-gpu-operator logs <driver pod> | grep -i -E "fabric|nvlsm"` shows both started.
+9. MIG is off: `q 'count by (node) ({job="dcgm-exporter", GPU_I_ID!=""})'` is empty.
+10. Pods are attached: `q 'count(DCGM_FI_DEV_GPU_UTIL_RATIO{pod!=""})'` equals `q 'sum(pod:gpu_requested:count)'`.
+
+Sources: DCGM field identifiers and feature overview (docs.nvidia.com/datacenter/dcgm/latest), `dcgm_structs.h` in github.com/NVIDIA/DCGM (Fabric Manager status values), NVIDIA XID catalog (docs.nvidia.com/deploy/xid-errors), GPU Operator platform support and 26.7 release notes, Fabric Manager user guide, NVIDIA product pages, Oracle OCI B300 quick start (nvidia-smi output), NVIDIA cluster-readiness-engine ADR 094 (B300 node label), DigitalOcean monitoring limits (RTX 6000 Ada profiling).
 
 ## GPU Operator: driver upgrades on KServe clusters
 

@@ -1325,7 +1325,7 @@
     {
       "type": "timeseries",
       "title": "Temperature (% of slowdown temperature)",
-      "description": "How close each GPU is to the temperature where it slows itself down to cool off. Yellow and red are the GpuTemperature alert levels; hot under load is normal while it stays green. Current temperature divided by the slowdown temperature the GPU reports (recorded series gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "How close each GPU is to the temperature where it slows itself down to cool off. Yellow and red are the GpuTemperature alert levels; hot under load is normal while it stays green. Current temperature divided by the slowdown temperature the GPU reports (recorded series gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS; a GPU that leaves it blank uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (thermal margin). n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
