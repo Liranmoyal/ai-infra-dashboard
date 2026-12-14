@@ -144,7 +144,7 @@
     {
       "type": "stat",
       "title": "GPUs",
-      "description": "GPUs reporting DCGM data (selected model, node, GPU).",
+      "description": "How many GPUs send metrics right now. Should match the GPUs you own; fewer means a GPU or its exporter is missing. GPUs reporting DCGM data (selected model, node, GPU). Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -156,7 +156,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "count(group by (UUID) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}))",
+          "expr": "count(group by (UUID) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -202,7 +202,7 @@
     {
       "type": "stat",
       "title": "GPUs allocated",
-      "description": "GPU requests of running pods, joined to the GPU by UUID (a shared GPU counts once).",
+      "description": "How many GPUs are held by running pods right now. Close to 'GPUs' means the fleet is fully handed out. GPU requests of running pods, joined to the GPU by UUID (a shared GPU counts once). Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -214,7 +214,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "(sum(gpu:allocated:share{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})) or 0 * count(group by (UUID) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}))",
+          "expr": "  (sum(gpu:allocated:share{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))\nor\n  0 * count(group by (UUID) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -260,7 +260,7 @@
     {
       "type": "stat",
       "title": "Busy (avg over GPUs)",
-      "description": "Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line).",
+      "description": "On average, how much of the time the GPUs are actually working. High is good use; low means GPUs sit idle. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -272,7 +272,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "avg(max by (UUID) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}))",
+          "expr": "avg(max by (UUID) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -319,7 +319,7 @@
     {
       "type": "stat",
       "title": "Idle allocated (GPU equivalents)",
-      "description": "Allocated GPUs times (1 - busy): the allocated capacity that is not busy now.",
+      "description": "GPUs that are handed out but not working, added up. For example 1.5 = one and a half GPUs wasted right now. Lower is better. Allocated GPUs times (1 - busy): the allocated capacity that is not busy now. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -331,7 +331,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "(sum((1 - gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}) * ignoring (degraded, client, workload_type) gpu:allocated:share{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})) or 0 * count(group by (UUID) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}))",
+          "expr": "  (\n    sum(\n        (1 - gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})\n      * ignoring (degraded, client, workload_type)\n        gpu:allocated:share{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n    )\n  )\nor\n  0 * count(group by (UUID) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -381,7 +381,7 @@
     {
       "type": "stat",
       "title": "Power draw",
-      "description": "Sum of DCGM_FI_DEV_BOARD_POWER_WATTS.",
+      "description": "Total electrical power the selected GPUs draw right now. Sum of DCGM_FI_DEV_BOARD_POWER_WATTS. Unit: watts. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -393,7 +393,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "sum(DCGM_FI_DEV_BOARD_POWER_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "sum(DCGM_FI_DEV_BOARD_POWER_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -440,7 +440,7 @@
     {
       "type": "stat",
       "title": "GPUs with an XID",
-      "description": "GPUs whose last reported XID code is non-zero. The DCGM XID series exists only after a first XID since driver load, so 'none reported' is the normal state. Kernel log XIDs: Serving and platform dashboard, kernel errors row.",
+      "description": "GPUs that reported a driver error (XID). 'none reported' is the normal, healthy state. Any number here needs a look at the kernel log. GPUs whose last reported XID code is non-zero. The DCGM XID series exists only after a first XID since driver load, so 'none reported' is the normal state. Kernel log XIDs: Serving and platform dashboard, kernel errors row. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -452,7 +452,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "count(DCGM_FI_DEV_XID_ERROR{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"} > 0)",
+          "expr": "count(DCGM_FI_DEV_XID_ERROR{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"} > 0)",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -503,7 +503,7 @@
     {
       "type": "table",
       "title": "GPU assignments (who uses each GPU)",
-      "description": "Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. A GPU with no pod has empty user, namespace and pod. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line).",
+      "description": "One row per GPU: who uses it, which pod and which model, and how busy it is now. Empty user = the GPU is free. Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. A GPU with no pod has empty user, namespace and pod. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -515,7 +515,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "gpu:assignment_info{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "expr": "gpu:assignment_info{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -527,7 +527,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (UUID) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (UUID) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -539,7 +539,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (UUID) (gpu:fb_used:bytes{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (UUID) (gpu:fb_used:bytes{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -651,7 +651,7 @@
     {
       "type": "table",
       "title": "GPU models",
-      "description": "One row per GPU model found in the data. Degraded = busy falls back to GPU_UTIL. Limits = highest value reported by any GPU of the model. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters).",
+      "description": "One row per GPU model: how many GPUs, how many handed out, how busy, and the limits the GPUs report. 'Degraded GPUs' above 0 means busy is measured roughly for those GPUs. One row per GPU model found in the data. Degraded = busy falls back to GPU_UTIL. Limits = highest value reported by any GPU of the model. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -663,7 +663,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "count by (modelName) (group by (UUID, modelName) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}))",
+          "expr": "count by (modelName) (\n  group by (UUID, modelName) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})\n)",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -675,7 +675,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "sum by (modelName) (gpu:allocated:share{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "sum by (modelName) (gpu:allocated:share{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -687,7 +687,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "avg by (modelName) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "avg by (modelName) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -699,7 +699,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "avg by (modelName) (gpu:efficiency:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "avg by (modelName) (gpu:efficiency:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -711,7 +711,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "count by (modelName) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\", degraded=\"true\"})",
+          "expr": "count by (modelName) (\n  gpu:busy:ratio{UUID=~\"$gpu\",degraded=\"true\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -723,7 +723,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (modelName) (DCGM_FI_DEV_FB_CAPACITY_BYTES{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (modelName) (\n  DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -735,7 +735,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (modelName) (DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (modelName) (\n  DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -747,7 +747,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (modelName) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (modelName) (\n  DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -872,7 +872,7 @@
     {
       "type": "timeseries",
       "title": "Busy by model (avg)",
-      "description": "Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line).",
+      "description": "How busy each GPU model is over time, on average. Low lines on a model nobody can get means it is held but not used. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -884,7 +884,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "avg by (modelName) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "avg by (modelName) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "{{modelName}}",
           "range": true,
           "instant": false
@@ -929,7 +929,7 @@
     {
       "type": "timeseries",
       "title": "Allocated GPUs by model",
-      "description": "GPU requests of running pods.",
+      "description": "How many GPUs of each model are held by pods over time. GPU requests of running pods. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -941,7 +941,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "sum by (modelName) (gpu:allocated:share{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "sum by (modelName) (gpu:allocated:share{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "{{modelName}}",
           "range": true,
           "instant": false
@@ -999,7 +999,7 @@
     {
       "type": "timeseries",
       "title": "Busy per GPU",
-      "description": "Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line).",
+      "description": "How busy each GPU is over time. A dashed orange line means the number is a rough fallback (no profiling data). Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1011,7 +1011,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "max by (hostname, UUID, gpu, degraded) (gpu:busy:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+          "expr": "max by (hostname, UUID, gpu, degraded) (\n  gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
           "legendFormat": "{{hostname}} GPU {{gpu}} degraded={{degraded}}",
           "range": true,
           "instant": false
@@ -1082,7 +1082,7 @@
     {
       "type": "timeseries",
       "title": "Efficiency per GPU (SM active)",
-      "description": "Efficiency = DCGM_FI_PROF_SM_UTIL_RATIO (formerly SM_ACTIVE), exported only with the dcgm-profiling overlay. Shown for depth only: a low value on a busy GPU (for example memory-bound LLM decoding) is not waste.",
+      "description": "How much of each GPU's compute cores are active. For depth only: low here is not waste by itself. Efficiency = DCGM_FI_PROF_SM_UTIL_RATIO (formerly SM_ACTIVE), exported only with the dcgm-profiling overlay. Shown for depth only: a low value on a busy GPU (for example memory-bound LLM decoding) is not waste. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1094,7 +1094,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "gpu:efficiency:ratio{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "expr": "gpu:efficiency:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
           "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
@@ -1139,7 +1139,7 @@
     {
       "type": "timeseries",
       "title": "Framebuffer used (% of capacity)",
-      "description": "",
+      "description": "How full each GPU's memory is. Near 100% risks out-of-memory errors; vLLM reserves most memory on purpose, so high is normal for model servers. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1151,7 +1151,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "gpu:fb_used:bytes{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"} / DCGM_FI_DEV_FB_CAPACITY_BYTES{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "expr": "  gpu:fb_used:bytes{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n/\n  DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
           "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
@@ -1196,7 +1196,7 @@
     {
       "type": "timeseries",
       "title": "Power draw (% of power limit)",
-      "description": "Needs DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters).",
+      "description": "Power draw compared with each GPU's power limit. Near or above 100% means the GPU is power-capped and slows down. Needs DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1208,7 +1208,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_BOARD_POWER_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"} / DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "expr": "  DCGM_FI_DEV_BOARD_POWER_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n/\n  DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
           "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
@@ -1253,7 +1253,7 @@
     {
       "type": "timeseries",
       "title": "Temperature headroom to slowdown",
-      "description": "Slowdown temperature reported by the GPU minus current temperature. Near zero means thermal throttling. Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters).",
+      "description": "Degrees left before the GPU slows itself down to cool off. Bigger is better; near 0 means thermal throttling. Slowdown temperature reported by the GPU minus current temperature. Near zero means thermal throttling. Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: degrees Celsius. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1265,7 +1265,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"} - DCGM_FI_DEV_GPU_TEMP_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "expr": "  DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n-\n  DCGM_FI_DEV_GPU_TEMP_CELSIUS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
           "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
@@ -1308,7 +1308,7 @@
     {
       "type": "timeseries",
       "title": "GPU temperature",
-      "description": "",
+      "description": "Temperature of each GPU over time. Compare with the headroom panel; a steady climb means cooling trouble. Unit: degrees Celsius. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1320,7 +1320,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "DCGM_FI_DEV_GPU_TEMP_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"}",
+          "expr": "DCGM_FI_DEV_GPU_TEMP_CELSIUS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
           "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
           "range": true,
           "instant": false
@@ -1367,8 +1367,8 @@
       "panels": [
         {
           "type": "stat",
-          "title": "GPU nodes",
-          "description": "Nodes labelled with GPUs by GPU feature discovery (all nodes, not filtered by the variables).",
+          "title": "GPU nodes (count)",
+          "description": "How many nodes the cluster labels as having GPUs, whatever the filters above. Nodes labelled with GPUs by GPU feature discovery (all nodes, not filtered by the variables). Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1426,7 +1426,7 @@
         {
           "type": "stat",
           "title": "GPUs (node capacity)",
-          "description": "",
+          "description": "How many GPUs the nodes announce to Kubernetes. Should match 'GPUs' at the top; a gap means GPUs without metrics. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1484,7 +1484,7 @@
         {
           "type": "stat",
           "title": "GPU nodes without DCGM data",
-          "description": "Nodes labelled with GPUs that have no DCGM series.",
+          "description": "GPU nodes that send no GPU metrics. 0 is good; anything else means usage on that node is not counted. Nodes labelled with GPUs that have no DCGM series. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1496,7 +1496,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "(count(kube_node_labels{label_nvidia_com_gpu_count!=\"\"} unless on (node) label_replace(group by (UUID, hostname) (gpu:busy:ratio), \"node\", \"$1\", \"hostname\", \"(.*)\"))) or 0 * count(kube_node_labels{label_nvidia_com_gpu_count!=\"\"})",
+              "expr": "  (\n    count(\n        kube_node_labels{label_nvidia_com_gpu_count!=\"\"}\n      unless on (node)\n        label_replace(group by (UUID, hostname) (gpu:busy:ratio), \"node\", \"$1\", \"hostname\", \"(.*)\")\n    )\n  )\nor\n  0 * count(kube_node_labels{label_nvidia_com_gpu_count!=\"\"})",
               "legendFormat": "__auto",
               "range": false,
               "instant": true
@@ -1546,7 +1546,7 @@
         {
           "type": "table",
           "title": "GPU nodes",
-          "description": "Every node labelled by GPU feature discovery. 'NO DCGM DATA' = GPUs present but no DCGM series.",
+          "description": "Every GPU node with its model, instance type, CPU, memory and GPU counts. 'NO DCGM DATA' in red means that node's GPU usage is not counted. Every node labelled by GPU feature discovery. 'NO DCGM DATA' = GPUs present but no DCGM series. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1558,7 +1558,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "max by (node, label_nvidia_com_gpu_product, label_nvidia_com_gpu_count, label_nvidia_com_gpu_memory, label_node_kubernetes_io_instance_type) (kube_node_labels{label_nvidia_com_gpu_count!=\"\"})",
+              "expr": "max by (node, label_nvidia_com_gpu_product, label_nvidia_com_gpu_count, label_nvidia_com_gpu_memory, label_node_kubernetes_io_instance_type) (\n  kube_node_labels{label_nvidia_com_gpu_count!=\"\"}\n)",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
@@ -1570,7 +1570,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count by (node) (label_replace(group by (UUID, hostname) (gpu:busy:ratio), \"node\", \"$1\", \"hostname\", \"(.*)\"))",
+              "expr": "count by (node) (\n  label_replace(group by (UUID, hostname) (gpu:busy:ratio), \"node\", \"$1\", \"hostname\", \"(.*)\")\n)",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
@@ -1707,7 +1707,7 @@
         {
           "type": "table",
           "title": "GPU list and limits (from DCGM, per GPU)",
-          "description": "Limits come from each GPU's own DCGM fields. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters).",
+          "description": "Every GPU with its memory size, power limit and slowdown temperature, as the GPU itself reports them. Limits come from each GPU's own DCGM fields. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1719,7 +1719,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_FB_CAPACITY_BYTES{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+              "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (\n  DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
@@ -1731,7 +1731,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+              "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (\n  DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
@@ -1743,7 +1743,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{modelName=~\"$model\", hostname=~\"$node\", UUID=~\"$gpu\"})",
+              "expr": "max by (hostname, modelName, UUID, pci_bus_id, gpu) (\n  DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,

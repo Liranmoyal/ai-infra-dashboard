@@ -84,3 +84,31 @@ scrape_configs:
           - role: pod
             label: app.kubernetes.io/part-of=llminferenceservice
     relabel_configs: *model_pod_relabel
+
+  # Kueue quota metrics (optional). No Kueue installed = no endpoints found = no target, no up series,
+  # so nothing fires. HTTPS with our service account token (ClusterRole: nonResourceURLs /metrics).
+  # The metrics certificate is self-signed by Kueue's own cert-manager Issuer, whose CA lives only in the
+  # Kueue namespace, so it cannot be verified from here; targets come only from that namespace's
+  # endpoint slices of the metrics service.
+  - job_name: kueue
+    scheme: https
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tls_config:
+      insecure_skip_verify: true
+    kubernetes_sd_configs:
+      - role: endpointslice
+        namespaces:
+          names: [openshift-kueue-operator] # PARAM Kueue namespace
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_name, __meta_kubernetes_endpointslice_port_name]
+        regex: kueue-controller-manager-metrics-service;https
+        action: keep
+    metric_relabel_configs:
+      # Only the series the rules use. Both controller replicas report; the follower's copy is dropped.
+      - source_labels: [__name__]
+        regex: kueue_(cluster_queue_nominal_quota|cluster_queue_resource_reservation|cluster_queue_resource_usage|pending_workloads)
+        action: keep
+      - source_labels: [replica_role]
+        regex: follower
+        action: drop

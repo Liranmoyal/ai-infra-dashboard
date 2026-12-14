@@ -52,6 +52,7 @@ for name in prometheus-raw prometheus-agg; do
   if [ ! -s "$tmp/$name.yml" ]; then
     echo "check-manifests: no prometheus.yml in ConfigMap $name-config" >&2; exit 1
   fi
-  promtool check config "$tmp/$name.yml"
+  # --syntax-only: the service account token file exists only inside the pod.
+  promtool check config --syntax-only "$tmp/$name.yml"
 done
 echo "manifests/base renders, Prometheus configs valid, images pinned"

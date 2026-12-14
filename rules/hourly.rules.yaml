@@ -25,80 +25,132 @@ groups:
   - name: gpu-hourly-v1
     interval: 1m
     rules:
+      # Did GPU metrics and namespace ownership both arrive this minute (1 = yes)?
       # Heartbeat: 1 for each minute in which GPU metrics and namespace
       # ownership data both reached Prometheus A.
       - record: gpu:collection:up
-        expr: vector(1) and on () count(gpu:busy:ratio) and on () count(namespace:client:info)
+        expr: |2
+              vector(1)
+            and on ()
+              count(gpu:busy:ratio)
+          and on ()
+            count(namespace:client:info)
 
+      # Efficiency summed over each client's allocated GPUs, this minute (numerator of the hourly average).
       # Efficiency averaged over allocated GPU time that has SM_UTIL_RATIO data
       # (degraded GPUs have none and are left out, not counted as zero).
       - record: client:gpu_efficiency_weighted:sum
         expr: |
           sum by (client, workload_type) (
-            gpu:efficiency:ratio
+              gpu:efficiency:ratio
             * ignoring (client, workload_type) group_left (client, workload_type)
-            gpu:allocated:share
+              gpu:allocated:share
           )
+      # Allocated GPUs that report efficiency, per client, this minute (denominator of the hourly average).
       - record: client:gpu_efficiency_allocated:sum
         expr: |
           sum by (client, workload_type) (
-            gpu:allocated:share and ignoring (client, workload_type) gpu:efficiency:ratio
+              gpu:allocated:share
+            and ignoring (client, workload_type)
+              gpu:efficiency:ratio
           )
 
+      # How many GPU-hours did each client hold in the past UTC hour?
       - record: client:gpu_allocated_hours_v1:1h
-        expr: sum_over_time(client:gpu_allocated:count[1h] offset 1m) / 60 and on () (minute() == 0)
+        expr: |2
+              sum_over_time(client:gpu_allocated:count[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
 
+      # How many of those GPU-hours were busy?
       - record: client:gpu_busy_hours_v1:1h
-        expr: sum_over_time(client:gpu_busy:sum[1h] offset 1m) / 60 and on () (minute() == 0)
+        expr: |2
+              sum_over_time(client:gpu_busy:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
 
+      # How many busy GPU-hours were measured with the GPU_UTIL fallback?
       # The part of busy hours measured with the GPU_UTIL fallback (degraded).
       - record: client:gpu_busy_hours_degraded_v1:1h
-        expr: sum_over_time(client:gpu_busy_degraded:sum[1h] offset 1m) / 60 and on () (minute() == 0)
+        expr: |2
+              sum_over_time(client:gpu_busy_degraded:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
 
+      # How many allocated GPU-hours were idle (allocated minus busy)?
       - record: client:gpu_idle_hours_v1:1h
-        expr: (client:gpu_allocated_hours_v1:1h - client:gpu_busy_hours_v1:1h) and on () (minute() == 0)
+        expr: |2
+              (client:gpu_allocated_hours_v1:1h - client:gpu_busy_hours_v1:1h)
+            and on ()
+              (minute() == 0)
 
+      # What was each client's average efficiency in the past hour?
       - record: client:gpu_efficiency_v1:1h
-        expr: |
-          sum_over_time(client:gpu_efficiency_weighted:sum[1h] offset 1m)
-            / sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m)
-          and on () (minute() == 0)
+        expr: |2
+              sum_over_time(client:gpu_efficiency_weighted:sum[1h] offset 1m)
+            /
+              sum_over_time(client:gpu_efficiency_allocated:sum[1h] offset 1m)
+          and on ()
+            (minute() == 0)
 
+      # What share of the past hour did collection work, cluster-wide (0..1)?
       # Share of the hour's 60 minutes in which collection worked (0..1),
       # cluster-wide, and per client seen in the hour.
       - record: client:gpu_hour_heartbeat_v1:1h
-        expr: |
-          (count_over_time(gpu:collection:up[1h] offset 1m) / 60 or on () vector(0))
-          and on () (minute() == 0)
+        expr: |2
+              (
+                  count_over_time(gpu:collection:up[1h] offset 1m) / 60
+                or on ()
+                  vector(0)
+              )
+            and on ()
+              (minute() == 0)
+      # The same share, per client seen in the hour.
       - record: client:gpu_hour_coverage_v1:1h
-        expr: |
-          group by (client) (count_over_time(client:gpu_allocated:count[1h] offset 1m))
+        expr: |2
+              group by (client) (count_over_time(client:gpu_allocated:count[1h] offset 1m))
             * on () group_left ()
-          client:gpu_hour_heartbeat_v1:1h
-          and on () (minute() == 0)
+              client:gpu_hour_heartbeat_v1:1h
+          and on ()
+            (minute() == 0)
 
+      # How many vLLM tokens did each client use in the past UTC hour, per model?
       # vLLM tokens in the hour per client, namespace and model (type = prompt |
       # generation). increase() on the raw counters handles pod restarts. The
       # client is the attribution at the hour boundary (namespace:client:info
       # now); a namespace unknown to kube-state-metrics is unattributed. Not
       # gated on coverage: read it with client:gpu_hour_heartbeat_v1:1h.
       - record: client:vllm_tokens_v1:1h
-        expr: |
-          sum by (client, namespace, model_name, type) (
-            (
-                label_replace(increase(vllm:prompt_tokens_total[1h] offset 1m), "type", "prompt", "", "")
-              or
-                label_replace(increase(vllm:generation_tokens_total[1h] offset 1m), "type", "generation", "", "")
+        expr: |2
+            sum by (client, namespace, model_name, type) (
+                (
+                    label_replace(increase(vllm:prompt_tokens_total[1h] offset 1m), "type", "prompt", "", "")
+                  or
+                    label_replace(increase(vllm:generation_tokens_total[1h] offset 1m), "type", "generation", "", "")
+                )
+              * on (namespace) group_left (client)
+                (
+                    namespace:client:info
+                  or on (namespace)
+                    label_replace(
+                      group by (namespace) (last_over_time(vllm:prompt_tokens_total[1h] offset 1m)),
+                      "client", "unattributed", "", ""
+                    )
+                )
             )
-            * on (namespace) group_left (client) (
-                namespace:client:info
-              or on (namespace)
-                label_replace(group by (namespace) (last_over_time(vllm:prompt_tokens_total[1h] offset 1m)),
-                  "client", "unattributed", "", "")
-            )
-          )
-          and on () (minute() == 0)
+          and on ()
+            (minute() == 0)
 
+      # How many GPU-hours of Kueue quota was each client promised in the past UTC hour, per flavor?
+      # Same pattern as client:gpu_allocated_hours_v1:1h. No sample for clients without Kueue quota.
+      - record: client:gpu_quota_hours_v1:1h
+        expr: |2
+              sum_over_time(client:kueue_gpu_quota:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
+      # Is the past hour complete enough to publish for this client (1 = yes, 0 = no)?
       # 1 only when at most one minute of the hour is missing, else 0.
       - record: client:gpu_hour_complete_v1:1h
-        expr: (client:gpu_hour_coverage_v1:1h >= bool 59 / 60) and on () (minute() == 0)
+        expr: |
+          (client:gpu_hour_coverage_v1:1h >= bool 59 / 60) and on () (minute() == 0)

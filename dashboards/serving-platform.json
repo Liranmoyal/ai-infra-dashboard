@@ -493,7 +493,7 @@
         {
           "type": "timeseries",
           "title": "Requests by finished reason (requests/s)",
-          "description": "stop = normal end. repetition = the model looped (agent loop signal); length = hit max tokens (truncation or runaway output); abort and error = failed requests.",
+          "description": "Finished requests per second, split by why they ended. Mostly 'stop' is healthy. 'repetition' or 'length' (orange) hint at loops or runaway answers; 'abort' and 'error' (red) are failures. stop = normal end. repetition = the model looped (agent loop signal); length = hit max tokens (truncation or runaway output); abort and error = failed requests. Unit: requests per second. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -505,7 +505,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (model_name, finished_reason) (rate(vllm:request_success_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval]))",
+              "expr": "sum by (model_name, finished_reason) (\n  rate(\n    vllm:request_success_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
               "legendFormat": "{{model_name}} {{finished_reason}}",
               "range": true,
               "instant": false
@@ -579,7 +579,7 @@
         {
           "type": "timeseries",
           "title": "Running vs waiting requests",
-          "description": "",
+          "description": "Requests being processed and requests waiting in line. Waiting above 0 for long means the model server is saturated. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -591,7 +591,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (model_name) (vllm:num_requests_running{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"})",
+              "expr": "sum by (model_name) (\n  vllm:num_requests_running{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
               "legendFormat": "{{model_name}} running",
               "range": true,
               "instant": false
@@ -602,7 +602,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (model_name) (vllm:num_requests_waiting{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"})",
+              "expr": "sum by (model_name) (\n  vllm:num_requests_waiting{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
               "legendFormat": "{{model_name}} waiting",
               "range": true,
               "instant": false
@@ -644,7 +644,7 @@
         {
           "type": "timeseries",
           "title": "Time to first token",
-          "description": "",
+          "description": "How long users wait for the first word of an answer (median, p95, p99). Lower is better. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -656,7 +656,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.5, sum by (le, model_name) (rate(vllm:time_to_first_token_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p50 {{model_name}}",
               "range": true,
               "instant": false
@@ -667,7 +667,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:time_to_first_token_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p95 {{model_name}}",
               "range": true,
               "instant": false
@@ -678,7 +678,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.99, sum by (le, model_name) (rate(vllm:time_to_first_token_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p99 {{model_name}}",
               "range": true,
               "instant": false
@@ -721,7 +721,7 @@
         {
           "type": "timeseries",
           "title": "Time between tokens",
-          "description": "",
+          "description": "Time between words while an answer streams. Lower is smoother; a rise means the server is overloaded. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -733,7 +733,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.5, sum by (le, model_name) (rate(vllm:inter_token_latency_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p50 {{model_name}}",
               "range": true,
               "instant": false
@@ -744,7 +744,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:inter_token_latency_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p95 {{model_name}}",
               "range": true,
               "instant": false
@@ -755,7 +755,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.99, sum by (le, model_name) (rate(vllm:inter_token_latency_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p99 {{model_name}}",
               "range": true,
               "instant": false
@@ -798,7 +798,7 @@
         {
           "type": "timeseries",
           "title": "End-to-end request latency",
-          "description": "",
+          "description": "Total time per request, from arrival to the last token (median, p95, p99). Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -810,7 +810,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.5, sum by (le, model_name) (rate(vllm:e2e_request_latency_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p50 {{model_name}}",
               "range": true,
               "instant": false
@@ -821,7 +821,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:e2e_request_latency_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p95 {{model_name}}",
               "range": true,
               "instant": false
@@ -832,7 +832,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.99, sum by (le, model_name) (rate(vllm:e2e_request_latency_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p99 {{model_name}}",
               "range": true,
               "instant": false
@@ -875,7 +875,7 @@
         {
           "type": "timeseries",
           "title": "Tokens per second",
-          "description": "",
+          "description": "Tokens read (prompt) and written (generation) per second per model. A drop while traffic stays the same means slowdown. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -887,7 +887,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (model_name) (rate(vllm:prompt_tokens_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval]))",
+              "expr": "sum by (model_name) (\n  rate(\n    vllm:prompt_tokens_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
               "legendFormat": "{{model_name}} prompt",
               "range": true,
               "instant": false
@@ -898,7 +898,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (model_name) (rate(vllm:generation_tokens_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval]))",
+              "expr": "sum by (model_name) (\n  rate(\n    vllm:generation_tokens_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
               "legendFormat": "{{model_name}} generation",
               "range": true,
               "instant": false
@@ -940,7 +940,7 @@
         {
           "type": "timeseries",
           "title": "Queue length per pod",
-          "description": "",
+          "description": "Requests waiting in each model pod. Above 0 for long means that pod needs more capacity. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -952,7 +952,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (pod) (vllm:num_requests_waiting{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"})",
+              "expr": "sum by (pod) (\n  vllm:num_requests_waiting{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
               "legendFormat": "{{pod}}",
               "range": true,
               "instant": false
@@ -994,7 +994,7 @@
         {
           "type": "timeseries",
           "title": "KV cache usage per pod",
-          "description": "",
+          "description": "How full the model's working memory for running requests is. Above 90% for long leads to preemptions and slow answers. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1006,7 +1006,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "max by (pod) (vllm:kv_cache_usage_perc{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"})",
+              "expr": "max by (pod) (\n  vllm:kv_cache_usage_perc{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
               "legendFormat": "{{pod}}",
               "range": true,
               "instant": false
@@ -1051,7 +1051,7 @@
         {
           "type": "timeseries",
           "title": "Queue time (waiting before scheduling)",
-          "description": "Time a request waits in the vLLM queue. Rises before time to first token does: a saturation signal.",
+          "description": "How long requests wait before the model starts on them (median, p95, p99). Rising queue time is an early sign of overload. Time a request waits in the vLLM queue. Rises before time to first token does: a saturation signal. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1063,7 +1063,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.5, sum by (le, model_name) (rate(vllm:request_queue_time_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:request_queue_time_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p50 {{model_name}}",
               "range": true,
               "instant": false
@@ -1074,7 +1074,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.95, sum by (le, model_name) (rate(vllm:request_queue_time_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:request_queue_time_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p95 {{model_name}}",
               "range": true,
               "instant": false
@@ -1085,7 +1085,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.99, sum by (le, model_name) (rate(vllm:request_queue_time_seconds_bucket{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:request_queue_time_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
               "legendFormat": "p99 {{model_name}}",
               "range": true,
               "instant": false
@@ -1128,7 +1128,7 @@
         {
           "type": "timeseries",
           "title": "Preemptions per second",
-          "description": "KV cache evictions that force recompute; non-zero means KV cache pressure and tail-latency spikes.",
+          "description": "Requests pushed out of memory and recomputed. 0 is good; above 0 means memory pressure and slow tail answers. KV cache evictions that force recompute; non-zero means KV cache pressure and tail-latency spikes. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1140,7 +1140,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (pod) (rate(vllm:num_preemptions_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval]))",
+              "expr": "sum by (pod) (\n  rate(\n    vllm:num_preemptions_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
               "legendFormat": "{{pod}}",
               "range": true,
               "instant": false
@@ -1182,7 +1182,7 @@
         {
           "type": "timeseries",
           "title": "Prefix cache hit rate",
-          "description": "Share of prompt tokens served from the prefix cache. No line = no prompt traffic in the interval.",
+          "description": "Share of prompt text the server could reuse from earlier requests. Higher is faster and cheaper; a sudden drop means prompts or routing changed. Share of prompt tokens served from the prefix cache. No line = no prompt traffic in the interval. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1194,7 +1194,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (model_name) (rate(vllm:prefix_cache_hits_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval])) / sum by (model_name) (rate(vllm:prefix_cache_queries_total{namespace=~\"$serving_ns\", model_name=~\"$vllm_model\", pod=~\"$vllm_pod\"}[$__rate_interval]))",
+              "expr": "  sum by (model_name) (\n    rate(\n      vllm:prefix_cache_hits_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n/\n  sum by (model_name) (\n    rate(\n      vllm:prefix_cache_queries_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )",
               "legendFormat": "{{model_name}}",
               "range": true,
               "instant": false
@@ -1253,7 +1253,7 @@
         {
           "type": "timeseries",
           "title": "Router request rate and errors",
-          "description": "llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live. ",
+          "description": "Requests per second through the llm-d router, and router errors. Errors should be 0. llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live.  Unit: requests per second. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1319,7 +1319,7 @@
         {
           "type": "timeseries",
           "title": "Router request latency (end to end)",
-          "description": "llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live. ",
+          "description": "Time per request through the llm-d router (median, p95, p99). llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live.  Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1331,7 +1331,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.5, sum by (le, target_model_name) (rate(llm_d_epp_request_duration_seconds_bucket{namespace=~\"$llmd_ns\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.5,\n  sum by (le, target_model_name) (\n    rate(llm_d_epp_request_duration_seconds_bucket{namespace=~\"$llmd_ns\"}[$__rate_interval])\n  )\n)",
               "legendFormat": "p50 {{target_model_name}}",
               "range": true,
               "instant": false
@@ -1342,7 +1342,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.95, sum by (le, target_model_name) (rate(llm_d_epp_request_duration_seconds_bucket{namespace=~\"$llmd_ns\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.95,\n  sum by (le, target_model_name) (\n    rate(llm_d_epp_request_duration_seconds_bucket{namespace=~\"$llmd_ns\"}[$__rate_interval])\n  )\n)",
               "legendFormat": "p95 {{target_model_name}}",
               "range": true,
               "instant": false
@@ -1353,7 +1353,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "histogram_quantile(0.99, sum by (le, target_model_name) (rate(llm_d_epp_request_duration_seconds_bucket{namespace=~\"$llmd_ns\"}[$__rate_interval])))",
+              "expr": "histogram_quantile(\n  0.99,\n  sum by (le, target_model_name) (\n    rate(llm_d_epp_request_duration_seconds_bucket{namespace=~\"$llmd_ns\"}[$__rate_interval])\n  )\n)",
               "legendFormat": "p99 {{target_model_name}}",
               "range": true,
               "instant": false
@@ -1396,7 +1396,7 @@
         {
           "type": "stat",
           "title": "Ready endpoints",
-          "description": "llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live. ",
+          "description": "Model server endpoints the llm-d router can send traffic to. 0 means no traffic can be served. llm-d is not deployed on the sandbox: metric names come from a fixture and are not verified live.  Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1469,7 +1469,7 @@
         {
           "type": "stat",
           "title": "GPU Operator",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for this component. Both numbers equal is healthy. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1481,7 +1481,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"gpu-operator-.*\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"gpu-operator-.*\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -1492,7 +1492,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"gpu-operator-.*\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"gpu-operator-.*\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -1540,7 +1540,7 @@
         {
           "type": "stat",
           "title": "NVIDIA driver",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for this component. Both numbers equal is healthy. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1552,7 +1552,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-driver-daemonset-.*\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"nvidia-driver-daemonset-.*\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -1563,7 +1563,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-driver-daemonset-.*\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"nvidia-driver-daemonset-.*\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -1611,7 +1611,7 @@
         {
           "type": "stat",
           "title": "Device plugin",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for this component. Both numbers equal is healthy. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1623,7 +1623,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-device-plugin-daemonset-.*\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"nvidia-device-plugin-daemonset-.*\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -1634,7 +1634,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-device-plugin-daemonset-.*\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"nvidia-device-plugin-daemonset-.*\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -1682,7 +1682,7 @@
         {
           "type": "stat",
           "title": "DCGM exporter",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for this component. Both numbers equal is healthy; a gap means GPU metrics may be missing. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1694,7 +1694,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-dcgm-exporter-.*\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"nvidia-dcgm-exporter-.*\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -1705,7 +1705,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-dcgm-exporter-.*\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"nvidia-dcgm-exporter-.*\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -1753,7 +1753,7 @@
         {
           "type": "stat",
           "title": "Operator validator",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for this component. Both numbers equal is healthy. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1765,7 +1765,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-operator-validator-.*\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"nvidia-operator-validator-.*\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -1776,7 +1776,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\", pod=~\"nvidia-operator-validator-.*\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"$gpu_operator_ns\",pod=~\"nvidia-operator-validator-.*\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -1824,7 +1824,7 @@
         {
           "type": "stat",
           "title": "Node Feature Discovery",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for this component. Both numbers equal is healthy. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1836,7 +1836,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$nfd_ns\", pod=~\".*\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"$nfd_ns\",pod=~\".*\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -1847,7 +1847,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$nfd_ns\", pod=~\".*\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"$nfd_ns\",pod=~\".*\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -1895,7 +1895,7 @@
         {
           "type": "stat",
           "title": "OpenShift AI operator",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for this component. Both numbers equal is healthy. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1907,7 +1907,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$rhoai_operator_ns\", pod=~\".*\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"$rhoai_operator_ns\",pod=~\".*\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -1918,7 +1918,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$rhoai_operator_ns\", pod=~\".*\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"$rhoai_operator_ns\",pod=~\".*\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -1966,7 +1966,7 @@
         {
           "type": "stat",
           "title": "KServe controller",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for this component. Both numbers equal is healthy. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1978,7 +1978,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$rhoai_apps_ns\", pod=~\"kserve-controller-manager-.*\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"$rhoai_apps_ns\",pod=~\"kserve-controller-manager-.*\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -1989,7 +1989,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$rhoai_apps_ns\", pod=~\"kserve-controller-manager-.*\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"$rhoai_apps_ns\",pod=~\"kserve-controller-manager-.*\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -2037,7 +2037,7 @@
         {
           "type": "stat",
           "title": "llm-d scheduler",
-          "description": "Ready pods / pods (completed pods left out).",
+          "description": "Ready pods out of all pods for the llm-d scheduler. 'no pods found' is normal when llm-d is not installed. Ready pods / pods (completed pods left out). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2049,7 +2049,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"${llmd_ns:pipe}\", pod=~\"$llmd_pod_regex\"})",
+              "expr": "sum(pod:status_ready:bool{namespace=~\"${llmd_ns:pipe}\",pod=~\"$llmd_pod_regex\"})",
               "legendFormat": "ready",
               "range": false,
               "instant": true
@@ -2060,7 +2060,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "count(pod:status_ready:bool{namespace=~\"${llmd_ns:pipe}\", pod=~\"$llmd_pod_regex\"})",
+              "expr": "count(pod:status_ready:bool{namespace=~\"${llmd_ns:pipe}\",pod=~\"$llmd_pod_regex\"})",
               "legendFormat": "pods",
               "range": false,
               "instant": true
@@ -2108,7 +2108,7 @@
         {
           "type": "stat",
           "title": "Scrape targets down (prometheus-raw)",
-          "description": "",
+          "description": "Metric sources Prometheus A cannot reach. 0 is good. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2170,7 +2170,7 @@
         {
           "type": "stat",
           "title": "Scrape targets down (prometheus-agg)",
-          "description": "",
+          "description": "Metric sources Prometheus B cannot reach. 0 is good. Data source: Prometheus B (finalized hourly numbers, 180 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-agg"
@@ -2232,7 +2232,7 @@
         {
           "type": "stat",
           "title": "Hours without complete data (last 24h)",
-          "description": "Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero.",
+          "description": "Hours of the last day whose hourly numbers are missing or incomplete. 0 is good. Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Data source: Prometheus B (finalized hourly numbers, 180 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-agg"
@@ -2244,7 +2244,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-agg"
               },
-              "expr": "count_over_time(vector(1)[1d:1h]) - (count_over_time((max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[1d:1h]) or vector(0))",
+              "expr": "  count_over_time(vector(1)[1d:1h])\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[1d:1h]\n      )\n    or\n      vector(0)\n  )",
               "legendFormat": "__auto",
               "range": false,
               "instant": true
@@ -2294,7 +2294,7 @@
         {
           "type": "table",
           "title": "Problems: targets down, pods not ready",
-          "description": "Empty = all scrape targets up and all component pods ready.",
+          "description": "Metric sources that are down and component pods that are not ready. Empty is good. Empty = all scrape targets up and all component pods ready. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2318,7 +2318,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "pod:status_ready:bool{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"} == 0",
+              "expr": "  pod:status_ready:bool{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"}\n==\n  0",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
@@ -2371,7 +2371,7 @@
         {
           "type": "table",
           "title": "Container restarts in the time range",
-          "description": "Empty = no restarts.",
+          "description": "Component pods that restarted in the selected range, with the count. Empty is good. Empty = no restarts. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2383,7 +2383,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"}[$__range])) > 0",
+              "expr": "  sum by (namespace, pod) (\n    increase(\n      kube_pod_container_status_restarts_total{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"}[$__range]\n    )\n  )\n>\n  0",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
@@ -2443,7 +2443,7 @@
         {
           "type": "stat",
           "title": "Node log lines (journal, kernel), selected nodes",
-          "description": "All node log lines from the selected nodes in the time range. NO LOGS FOUND means log forwarding is missing or the label names or tenant are wrong, not that the node is healthy.",
+          "description": "How many node log lines arrived. 'NO LOGS FOUND' means logs are not forwarded, not that the node is healthy. All node log lines from the selected nodes in the time range. NO LOGS FOUND means log forwarding is missing or the label names or tenant are wrong, not that the node is healthy. Unit: count. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2499,7 +2499,7 @@
         {
           "type": "stat",
           "title": "Kernel and node error lines",
-          "description": "Lines matching any error pattern. 0 = logs arrive and none match. NO LOGS FOUND = nothing arrives.",
+          "description": "Node log lines that look like GPU, memory, PCIe, thermal or disk errors. 0 with logs arriving is good. Lines matching any error pattern. 0 = logs arrive and none match. NO LOGS FOUND = nothing arrives. Unit: count. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2544,7 +2544,7 @@
         {
           "type": "table",
           "title": "Log lines per node",
-          "description": "A selected node that is missing here sends no node (journal) logs.",
+          "description": "Node log lines per node. A node missing here sends no logs. A selected node that is missing here sends no node (journal) logs. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2592,7 +2592,7 @@
         {
           "type": "timeseries",
           "title": "Error lines by type",
-          "description": "Case-insensitive line filters on node logs (journal, kernel). Patterns are a starting set.",
+          "description": "Error-looking node log lines over time, by kind of error. Case-insensitive line filters on node logs (journal, kernel). Patterns are a starting set. Unit: count. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2709,7 +2709,7 @@
         {
           "type": "timeseries",
           "title": "Error lines by node",
-          "description": "All error patterns together, per node.",
+          "description": "Error-looking node log lines over time, per node. All error patterns together, per node. Unit: count. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2756,7 +2756,7 @@
         {
           "type": "table",
           "title": "Latest errors (node, Xid, GPU PCI address)",
-          "description": "Newest first. pci_bus_id is rebuilt from the PCI address in the line into the DCGM format (to be verified); click it to filter the GPU table to that GPU. The Xid column shows a short meaning (to be verified, not complete).",
+          "description": "The newest error-looking node log lines, with the XID code and the GPU address when the line has them. Newest first. pci_bus_id is rebuilt from the PCI address in the line into the DCGM format (to be verified); click it to filter the GPU table to that GPU. The Xid column shows a short meaning (to be verified, not complete). Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2912,7 +2912,7 @@
         {
           "type": "table",
           "title": "GPUs on the selected nodes (PCI address map from DCGM)",
-          "description": "Links a kernel error to a GPU through pci_bus_id (to be verified).",
+          "description": "Maps a GPU address in a log line to the GPU and node. Links a kernel error to a GPU through pci_bus_id (to be verified). Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2924,7 +2924,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-raw"
               },
-              "expr": "max by (hostname, gpu, UUID, modelName, pci_bus_id) (DCGM_FI_DEV_GPU_UTIL_RATIO{hostname=~\"$node\", pci_bus_id=~\"(?i)$pci_bus_id\"})",
+              "expr": "max by (hostname, gpu, UUID, modelName, pci_bus_id) (\n  DCGM_FI_DEV_GPU_UTIL_RATIO{hostname=~\"$node\",pci_bus_id=~\"(?i)$pci_bus_id\"}\n)",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
@@ -2975,7 +2975,7 @@
         {
           "type": "table",
           "title": "Xid codes seen in the time range",
-          "description": "Count per Xid code with a short meaning (to be verified, not complete). GPU health alerts come from DCGM metrics, not from this panel.",
+          "description": "How often each XID (driver error) code appeared in node logs. Empty is good. Count per Xid code with a short meaning (to be verified, not complete). GPU health alerts come from DCGM metrics, not from this panel. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -3093,6 +3093,7 @@
         {
           "type": "text",
           "title": "Xid lookup (to be verified, not complete)",
+          "description": "Short meaning of common XID codes.",
           "options": {
             "mode": "markdown",
             "content": "Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not complete.**\n\n| Xid | Meaning |\n|---|---|\n| 13 | Graphics engine exception |\n| 31 | GPU memory page fault |\n| 32 | Invalid or corrupted push buffer stream |\n| 43 | GPU stopped processing (often an application fault) |\n| 45 | Preemptive cleanup after earlier errors |\n| 48 | Double-bit ECC error |\n| 61 | Internal micro-controller breakpoint or warning |\n| 62 | Internal micro-controller halt |\n| 63 | ECC page retirement or row remapping event |\n| 64 | ECC page retirement or row remapping failure |\n| 74 | NVLink error |\n| 79 | GPU has fallen off the bus |\n| 92 | High single-bit ECC error rate |\n| 94 | Contained ECC error |\n| 95 | Uncontained ECC error |\n| 119 | GSP RPC timeout |\n| 120 | GSP error |\n"
@@ -3108,7 +3109,7 @@
         {
           "type": "stat",
           "title": "Operator log lines, application tenant",
-          "description": "All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive.",
+          "description": "Log lines from the operator and serving namespaces in this tenant. 'NO LOGS FOUND' means none arrive. All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive. Unit: count. Data source: Loki, application tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_app}"
@@ -3164,7 +3165,7 @@
         {
           "type": "stat",
           "title": "Operator log lines, infrastructure tenant",
-          "description": "All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive.",
+          "description": "Log lines from the operator and serving namespaces in this tenant. 'NO LOGS FOUND' means none arrive. All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive. Unit: count. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -3220,7 +3221,7 @@
         {
           "type": "timeseries",
           "title": "Operator lines matching severity, by namespace and pod",
-          "description": "Lines containing the selected severity words (severity variable).",
+          "description": "Operator log lines with the chosen severity words, per namespace and pod. Spikes point at the failing component. Lines containing the selected severity words (severity variable). Unit: count. Data source: Loki, application and infrastructure tenants.",
           "datasource": {
             "type": "datasource",
             "uid": "-- Mixed --"
@@ -3273,7 +3274,7 @@
         {
           "type": "logs",
           "title": "Operator and component logs (severity filter)",
-          "description": "GPU Operator, NFD, OpenShift AI operator, KServe and serving namespaces (vLLM, llm-d scheduler), both tenants, filtered by the severity variable.",
+          "description": "The operator and serving log lines with the chosen severity words, newest first. GPU Operator, NFD, OpenShift AI operator, KServe and serving namespaces (vLLM, llm-d scheduler), both tenants, filtered by the severity variable. Data source: Loki, application and infrastructure tenants.",
           "datasource": {
             "type": "datasource",
             "uid": "-- Mixed --"
