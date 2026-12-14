@@ -75,6 +75,7 @@ Use `manifests/overlays/my-site` instead of `manifests/base` in the commands bel
 ## Install
 
 ```bash
+shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256      # or sha256sum -c
 tar -xzf ai-infra-dashboard-<version>.tar.gz && cd ai-infra-dashboard-<version>
 # edit manifests/base/params.env and the PARAM lines first (next section)
 kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/base | oc apply --server-side -f -
