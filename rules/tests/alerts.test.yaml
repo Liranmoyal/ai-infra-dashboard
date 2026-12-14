@@ -123,11 +123,14 @@ tests:
               summary: More than one pod is reported on GPU GPU-1
               description: Pod ns-a/p2 shares GPU GPU-1 with other pods. The design assumes one GPU per pod; usage of this GPU is split evenly between the pods and its attribution is not valid.
 
+  # The XID gauge appears at 5m with code 79 and changes to 13 at 25m. The
+  # alert fires for 10 minutes after each new code, then clears even though
+  # the last code stays non-zero.
   - name: test_xid_alerts
     interval: 1m
     input_series:
       - series: 'DCGM_FI_DEV_XID_ERROR{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a"}'
-        values: '0x5 79x10'
+        values: '_x5 79x19 13x20'
     alert_rule_test:
       - eval_time: 4m
         alertname: GpuXidError
@@ -144,6 +147,24 @@ tests:
             exp_annotations:
               summary: GPU GPU-1 reported XID error 79
               description: GPU GPU-1 reported XID error 79. Check the node kernel log and the NVIDIA XID catalogue.
+      - eval_time: 20m
+        alertname: GpuXidError
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: GpuXidError
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              UUID: GPU-1
+              gpu: "0"
+              modelName: NVIDIA L4
+              hostname: node-a
+            exp_annotations:
+              summary: GPU GPU-1 reported XID error 13
+              description: GPU GPU-1 reported XID error 13. Check the node kernel log and the NVIDIA XID catalogue.
+      - eval_time: 40m
+        alertname: GpuXidError
+        exp_alerts: []
 
   - name: test_dcgm_exporter_down_alerts
     interval: 1m
@@ -227,3 +248,27 @@ tests:
             exp_annotations:
               summary: Namespace ns-c uses GPUs but has no owner
               description: Namespace ns-c has neither a client label nor an openshift.io/requester annotation, so its GPU usage is reported as unattributed. Run the attribution helper or label the namespace.
+
+  # The hourly rules are not loaded in this file, so the heartbeat is given as
+  # input: written at 1h, then the 2h sample is missing.
+  - name: test_finalized_hour_missing_alerts
+    interval: 1m
+    input_series:
+      - series: 'client:gpu_hour_heartbeat_v1:1h'
+        values: '_x60 1 _x100'
+    alert_rule_test:
+      # Fresh install, no heartbeat written yet: quiet.
+      - eval_time: 30m
+        alertname: FinalizedHourMissing
+        exp_alerts: []
+      - eval_time: 1h30m
+        alertname: FinalizedHourMissing
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: FinalizedHourMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The finalized hourly GPU usage sample was not written
+              description: No client:gpu_hour_heartbeat_v1:1h sample in the last 65 minutes, so the last hour has no finalized numbers. Treat that hour as incomplete; check that Prometheus A evaluates the gpu-hourly-v1 group.

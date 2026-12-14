@@ -178,3 +178,29 @@ tests:
         exp_samples:
           - labels: 'client:gpu_busy:sum{client="team-x", workload_type="other"}'
             value: 0.6
+
+  # ns-z has no kube_namespace_labels series and its pod no kube_pod_labels
+  # (e.g. kube-state-metrics lagging): the GPU is still counted, as
+  # unattributed / other, never dropped.
+  - name: test_namespace_missing_from_ksm_is_unattributed
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="ns-a", label_client="team-x"}'
+        values: '1x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{UUID="GPU-1", gpu="0", modelName="NVIDIA L4", hostname="node-a", namespace="ns-z", pod="p1"}'
+        values: '0.4x10'
+      - series: 'kube_pod_container_resource_requests{namespace="ns-z", pod="p1", container="c", node="node-a", resource="nvidia_com_gpu", unit="integer"}'
+        values: '1x10'
+      - series: 'kube_pod_status_phase{namespace="ns-z", pod="p1", phase="Running"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: client:gpu_allocated:count
+        eval_time: 5m
+        exp_samples:
+          - labels: 'client:gpu_allocated:count{client="unattributed", workload_type="other"}'
+            value: 1
+      - expr: client:gpu_busy:sum
+        eval_time: 5m
+        exp_samples:
+          - labels: 'client:gpu_busy:sum{client="unattributed", workload_type="other"}'
+            value: 0.4

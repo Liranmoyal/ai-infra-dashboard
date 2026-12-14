@@ -9,6 +9,7 @@
 #   DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, DCGM_FI_DEV_GPU_UTIL_RATIO -> gpu:busy:ratio
 #   DCGM_FI_PROF_SM_UTIL_RATIO                           -> gpu:efficiency:ratio
 #   DCGM labels UUID, namespace, pod                     -> gpu:allocated:share
+#     (UUID also in gpu:busy:ratio)
 #   kube_namespace_labels{label_client},
 #   kube_namespace_annotations{annotation_openshift_io_requester}
 #                                                        -> namespace:client:info
@@ -59,14 +60,13 @@ groups:
 
       # Busy = graphics engine active (GR_ENGINE_UTIL_RATIO is the former
       # GR_ENGINE_ACTIVE field); without profiling fields fall back to
-      # GPU_UTIL_RATIO (already 0..1) and mark the series degraded. `unless` matches on the full
-      # label set, as both fields come from the same exporter series.
+      # GPU_UTIL_RATIO (already 0..1) and mark the series degraded.
       - record: gpu:busy:ratio
         expr: |
           (
               label_replace(DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, "degraded", "false", "", "")
             or
-              label_replace(DCGM_FI_DEV_GPU_UTIL_RATIO unless DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO,
+              label_replace(DCGM_FI_DEV_GPU_UTIL_RATIO unless on (UUID) DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO,
                 "degraded", "true", "", "")
           )
 
@@ -75,7 +75,9 @@ groups:
 
       # Share of a GPU held by each running GPU-requesting pod: 1, or 1/n when
       # n pods are reported on one UUID (sharing, alerted separately), so a GPU
-      # is never counted twice. Carries client and workload_type.
+      # is never counted twice. Carries client and workload_type; a namespace or
+      # pod missing from kube-state-metrics falls back to unattributed / other,
+      # built from the GPU side, so usage is never dropped.
       - record: gpu:allocated:share
         expr: |
           (
@@ -87,8 +89,16 @@ groups:
               group without (degraded) (gpu:busy:ratio{pod!=""})
             and on (namespace, pod) pod:gpu_requested:count
           )
-          * on (namespace) group_left (client) namespace:client:info
-          * on (namespace, pod) group_left (workload_type) pod:workload_type:info
+          * on (namespace) group_left (client) (
+              namespace:client:info
+            or on (namespace)
+              label_replace(group by (namespace) (gpu:busy:ratio{pod!=""}), "client", "unattributed", "", "")
+          )
+          * on (namespace, pod) group_left (workload_type) (
+              pod:workload_type:info
+            or on (namespace, pod)
+              label_replace(group by (namespace, pod) (gpu:busy:ratio{pod!=""}), "workload_type", "other", "", "")
+          )
 
       - record: client:gpu_allocated:count
         expr: sum by (client, workload_type) (gpu:allocated:share)
@@ -100,4 +110,18 @@ groups:
             gpu:busy:ratio
             * ignoring (degraded, client, workload_type) group_left (client, workload_type)
             gpu:allocated:share
+          )
+
+      # The part of client:gpu_busy:sum measured with the GPU_UTIL fallback
+      # (degraded="true"); 0 for clients with no degraded GPU.
+      - record: client:gpu_busy_degraded:sum
+        expr: |
+          (
+            sum by (client, workload_type) (
+              gpu:busy:ratio{degraded="true"}
+              * ignoring (degraded, client, workload_type) group_left (client, workload_type)
+              gpu:allocated:share
+            )
+          or
+            client:gpu_busy:sum * 0
           )
