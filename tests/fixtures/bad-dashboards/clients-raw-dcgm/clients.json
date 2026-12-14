@@ -1,0 +1,5 @@
+{"uid": "clients-dcgm", "title": "Clients with raw DCGM", "panels": [
+  {"type": "row", "title": "r", "collapsed": true, "panels": [
+    {"type": "stat", "title": "bad", "targets": [{"refId": "A", "expr": "avg(DCGM_FI_DEV_GPU_UTIL{modelName=~\"$model\"} offset 1h)"}]}
+  ]}
+]}

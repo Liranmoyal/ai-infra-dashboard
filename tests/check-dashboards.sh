@@ -12,6 +12,19 @@ shopt -s nullglob
 # dashboard. Hardware must come from metrics through label_values() variables.
 MODELS='L4|L20|L40|L40S|A2|A10|A10G|A16|A30|A40|A100|A800|H20|H100|H200|H800|GH200|B100|B200|B300|GB200|GB300|T4|V100|P100|P40|K80|RTX|Tesla|Quadro'
 
+# jq: metric names in a PromQL string. Drops strings, label matchers, ranges,
+# variables, by/on(...) clauses, function calls, numbers/durations and keywords.
+# shortcut: regex scan, not a PromQL parser; enough for our own queries, swap for a
+# real parser if dashboards start using unusual syntax.
+METRIC_NAMES='def metric_names:
+  gsub("\"(\\\\.|[^\"\\\\])*\""; "") | gsub("\\{[^}]*\\}"; "") | gsub("\\[[^\\]]*\\]"; "")
+  | gsub("\\$\\{[^}]*\\}|\\$[A-Za-z0-9_]+"; "")
+  | gsub("\\b(by|without|on|ignoring|group_left|group_right)\\s*\\([^)]*\\)"; "")
+  | gsub("[A-Za-z_]+\\s*\\("; "(") | gsub("(?<![A-Za-z0-9_:])[0-9][0-9A-Za-z.]*"; "")
+  | [scan("[A-Za-z_:][A-Za-z0-9_:]*")]
+  | map(select(IN("by","without","on","ignoring","group_left","group_right","offset",
+                  "bool","and","or","unless","atan2","inf","nan","Inf","NaN") | not));'
+
 check_dir() {
   local dir=${1%/} fail=0 f out
   for f in "$dir"/*.json; do
@@ -27,6 +40,12 @@ check_dir() {
     out=$(jq -r '.. | objects | select(has("targets")) | .title as $t | .targets[]?
       | (.expr // "") | select(test("DCGM_") and (test("\\$\\{?[A-Za-z]") | not)) | "\($t): \(.)"' "$f")
     if [ -n "$out" ]; then echo "FAIL $f: GPU panel without a variable:"; echo "$out"; fail=1; fi
+    if [ "$(basename "$f")" = clients.json ]; then
+      out=$(jq -r "$METRIC_NAMES"'
+        .. | objects | select(has("targets")) | .title as $t | .targets[]? | (.expr // "")
+        | metric_names[] | select(test("^(client|gpu|namespace):|_v1(:|$)") | not) | "\($t): \(.)"' "$f")
+      if [ -n "$out" ]; then echo "FAIL $f: clients.json may only query client:, gpu:, namespace: or _v1 names:"; echo "$out"; fail=1; fi
+    fi
   done
   return "$fail"
 }
