@@ -1,0 +1,98 @@
+# Attribution and per-GPU series (evaluated on Prometheus A).
+#
+# Input names not yet confirmed on a live cluster. Each one is read in exactly
+# one rule below, so a rename is a one-line edit there:
+#   DCGM_FI_PROF_GR_ENGINE_ACTIVE, DCGM_FI_DEV_GPU_UTIL  -> gpu:busy:ratio
+#   DCGM_FI_PROF_SM_ACTIVE                               -> gpu:efficiency:ratio
+#   DCGM labels UUID, namespace, pod                     -> gpu:allocated:share
+#   kube_namespace_labels{label_client},
+#   kube_namespace_annotations{annotation_openshift_io_requester}
+#                                                        -> namespace:client:info
+#   kube_pod_labels{label_serving_kserve_io_inferenceservice, label_notebook_name}
+#                                                        -> pod:workload_type:info
+#   kube_pod_container_resource_requests{resource="nvidia_com_gpu"},
+#   kube_pod_status_phase                                -> pod:gpu_requested:count
+# Every other DCGM label (hostname in either case, modelName, pci_bus_id, gpu,
+# container) is passed through untouched and never used in rule logic.
+groups:
+  - name: gpu-attribution
+    # The hourly rules count samples of these series: keep this at 1m.
+    interval: 1m
+    rules:
+      # Attribution chain: namespace label `client`, else the requester
+      # annotation (may hold any username, e.g. a@b.com), else unattributed.
+      - record: namespace:client:info
+        expr: |
+          group by (namespace, client, attribution_source) (
+              label_replace(label_replace(kube_namespace_labels{label_client!=""},
+                "client", "$1", "label_client", "(.+)"), "attribution_source", "label", "", "")
+            or on (namespace)
+              label_replace(label_replace(kube_namespace_annotations{annotation_openshift_io_requester!=""},
+                "client", "$1", "annotation_openshift_io_requester", "(.+)"), "attribution_source", "requester", "", "")
+            or on (namespace)
+              label_replace(label_replace(kube_namespace_labels,
+                "client", "unattributed", "", ""), "attribution_source", "none", "", "")
+          )
+
+      - record: pod:workload_type:info
+        expr: |
+          (
+              label_replace(group by (namespace, pod) (kube_pod_labels{label_serving_kserve_io_inferenceservice!=""}),
+                "workload_type", "inference", "", "")
+            or on (namespace, pod)
+              label_replace(group by (namespace, pod) (kube_pod_labels{label_notebook_name!=""}),
+                "workload_type", "workbench", "", "")
+            or on (namespace, pod)
+              label_replace(group by (namespace, pod) (kube_pod_labels),
+                "workload_type", "other", "", "")
+          )
+
+      # GPUs requested by running pods, per pod.
+      - record: pod:gpu_requested:count
+        expr: |
+          sum by (namespace, pod, node) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)
+            and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)
+
+      # Busy = graphics engine active; without profiling fields fall back to
+      # GPU_UTIL and mark the series degraded. `unless` matches on the full
+      # label set, as both fields come from the same exporter series.
+      - record: gpu:busy:ratio
+        expr: |
+          (
+              label_replace(DCGM_FI_PROF_GR_ENGINE_ACTIVE, "degraded", "false", "", "")
+            or
+              label_replace(DCGM_FI_DEV_GPU_UTIL / 100 unless DCGM_FI_PROF_GR_ENGINE_ACTIVE,
+                "degraded", "true", "", "")
+          )
+
+      - record: gpu:efficiency:ratio
+        expr: DCGM_FI_PROF_SM_ACTIVE
+
+      # Share of a GPU held by each running GPU-requesting pod: 1, or 1/n when
+      # n pods are reported on one UUID (sharing, alerted separately), so a GPU
+      # is never counted twice. Carries client and workload_type.
+      - record: gpu:allocated:share
+        expr: |
+          (
+              group without (degraded) (gpu:busy:ratio{pod!=""})
+            and on (namespace, pod) pod:gpu_requested:count
+          )
+          / on (UUID) group_left ()
+          count by (UUID) (
+              group without (degraded) (gpu:busy:ratio{pod!=""})
+            and on (namespace, pod) pod:gpu_requested:count
+          )
+          * on (namespace) group_left (client) namespace:client:info
+          * on (namespace, pod) group_left (workload_type) pod:workload_type:info
+
+      - record: client:gpu_allocated:count
+        expr: sum by (client, workload_type) (gpu:allocated:share)
+
+      # Busy GPUs per client: busy ratio weighted by the allocated share.
+      - record: client:gpu_busy:sum
+        expr: |
+          sum by (client, workload_type) (
+            gpu:busy:ratio
+            * ignoring (degraded, client, workload_type) group_left (client, workload_type)
+            gpu:allocated:share
+          )
