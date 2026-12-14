@@ -204,7 +204,7 @@ groups:
                     kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
                 )
               * on (cluster_queue) group_left (client)
-                cluster_queue:client:info
+                topk by (cluster_queue) (1, cluster_queue:client:info)
             and on ()
               count(gpu:non_kueue_holder:info)
         for: 15m

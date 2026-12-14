@@ -252,3 +252,101 @@ tests:
         exp_samples:
           - labels: 'pod:gpu_requested:count{namespace="ns-a", pod="p1", node="node-a"}'
             value: 1
+
+  # A pod that matches two classes (InferenceService label and notebook label)
+  # gets exactly one pod:workload_type:info series, the higher class; the
+  # attribution of it and of another client's plain pod still works.
+  - name: test_pod_matching_two_classes_has_one_type
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x10'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-b", label_client="team-y"}'
+        values: '1x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", namespace="ns-a", pod="p1"}'
+        values: '0.4x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-2", gpu="1", namespace="ns-b", pod="p2"}'
+        values: '0.6x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", node="n", resource="nvidia_com_gpu"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-b", pod="p2", node="n", resource="nvidia_com_gpu"}'
+        values: '1x10'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x10'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-b", pod="p2", phase="Running"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p1", label_serving_kserve_io_inferenceservice="m", label_notebook_name="nb", label_app_kubernetes_io_part_of="llminferenceservice"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-b", pod="p2"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: pod:workload_type:info
+        eval_time: 5m
+        exp_samples:
+          - labels: 'pod:workload_type:info{namespace="ns-a", pod="p1", workload_type="inference"}'
+            value: 1
+          - labels: 'pod:workload_type:info{namespace="ns-b", pod="p2", workload_type="other"}'
+            value: 1
+      - expr: gpu:allocated:share
+        eval_time: 5m
+        exp_samples:
+          - labels: 'gpu:allocated:share{job="dcgm-exporter", UUID="GPU-1", gpu="0", namespace="ns-a", pod="p1", client="team-x", workload_type="inference"}'
+            value: 1
+          - labels: 'gpu:allocated:share{job="dcgm-exporter", UUID="GPU-2", gpu="1", namespace="ns-b", pod="p2", client="team-y", workload_type="other"}'
+            value: 1
+
+  # After a Prometheus restart the previous process's recorded series stay
+  # visible for 5 minutes (no staleness marker). Here p1 was "other" with a
+  # requester attribution before the restart, and a stale gpu:allocated:share
+  # of p2 has an old workload_type. The rules must not fail (an ambiguous
+  # join drops the result for every client) and must not count a GPU twice.
+  - name: test_stale_info_series_after_restart_change_nothing
+    interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-a", label_client="team-x"}'
+        values: '1x10'
+      - series: 'kube_namespace_labels{job="kube-state-metrics", namespace="ns-b", label_client="team-y"}'
+        values: '1x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-1", gpu="0", namespace="ns-a", pod="p1"}'
+        values: '0.4x10'
+      - series: 'DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{job="dcgm-exporter", UUID="GPU-2", gpu="1", namespace="ns-b", pod="p2"}'
+        values: '0.6x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="p1", node="n", resource="nvidia_com_gpu"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-b", pod="p2", node="n", resource="nvidia_com_gpu"}'
+        values: '1x10'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-a", pod="p1", phase="Running"}'
+        values: '1x10'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics", namespace="ns-b", pod="p2", phase="Running"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="p1", label_app_kubernetes_io_part_of="llminferenceservice"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-b", pod="p2"}'
+        values: '1x10'
+      # stale, from the previous Prometheus process
+      - series: 'pod:workload_type:info{namespace="ns-a", pod="p1", workload_type="other"}'
+        values: '1x10'
+      - series: 'namespace:client:info{namespace="ns-a", client="team-x", attribution_source="requester"}'
+        values: '1x10'
+      - series: 'gpu:allocated:share{job="dcgm-exporter", UUID="GPU-2", gpu="1", namespace="ns-b", pod="p2", client="team-y", workload_type="training"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: gpu:allocated:share{pod="p1"}
+        eval_time: 5m
+        exp_samples:
+          - labels: 'gpu:allocated:share{job="dcgm-exporter", UUID="GPU-1", gpu="0", namespace="ns-a", pod="p1", client="team-x", workload_type="inference"}'
+            value: 1
+      - expr: sum by (client) (client:gpu_allocated:count)
+        eval_time: 5m
+        exp_samples:
+          - labels: '{client="team-x"}'
+            value: 1
+          - labels: '{client="team-y"}'
+            value: 1
+      - expr: sum by (client) (client:gpu_busy:sum)
+        eval_time: 5m
+        exp_samples:
+          - labels: '{client="team-x"}'
+            value: 0.4
+          - labels: '{client="team-y"}'
+            value: 0.6

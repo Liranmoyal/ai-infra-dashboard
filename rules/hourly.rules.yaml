@@ -56,13 +56,13 @@ groups:
           sum by (client, workload_type) (
               gpu:efficiency:ratio
             * ignoring (client, workload_type) group_left (client, workload_type)
-              gpu:allocated:share
+              topk by (UUID, namespace, pod) (1, gpu:allocated:share)
           )
       # Allocated GPUs that report efficiency, per client, this minute (denominator of the hourly average).
       - record: client:gpu_efficiency_allocated:sum
         expr: |
           sum by (client, workload_type) (
-              gpu:allocated:share
+              topk by (UUID, namespace, pod) (1, gpu:allocated:share)
             and ignoring (client, workload_type)
               gpu:efficiency:ratio
           )
@@ -158,7 +158,7 @@ groups:
                 )
               * on (namespace) group_left (client)
                 (
-                    namespace:client:info
+                    topk by (namespace) (1, namespace:client:info)
                   or on (namespace)
                     label_replace(
                       group by (namespace) (last_over_time(vllm:prompt_tokens_total[1h] offset 1m)),

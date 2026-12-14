@@ -32,22 +32,26 @@ groups:
       # (vllm and llm-d jobs), else "-".
       # A GPU with no allocated pod keeps only its GPU labels and model="-".
       # topk keeps one served name per pod, so a pod serving several names
-      # cannot break the join. model_source = KServe storageUri of the
+      # cannot break the join; model, model_source and attribution_source are
+      # read one per pod or namespace the same way (stale series after a
+      # Prometheus restart, see gpu:allocated:share). model_source = KServe storageUri of the
       # predictor (pod annotation); absent when the model has none.
       - record: gpu:assignment_info
         expr: |2
             (
                       group by (UUID, gpu, modelName, hostname, namespace, pod, client, workload_type) (
-                        gpu:allocated:share
+                        topk by (UUID, namespace, pod) (1, gpu:allocated:share)
                       )
                     * on (namespace) group_left (attribution_source)
                       (
-                          group by (namespace, attribution_source) (namespace:client:info)
+                          group by (namespace, attribution_source) (topk by (namespace) (1, namespace:client:info))
                         or on (namespace)
                           label_replace(group by (namespace) (gpu:allocated:share), "attribution_source", "none", "", "")
                       )
                   * on (namespace, pod) group_left (model)
                     (
+                        topk by (namespace, pod) (
+                          1,
                           group by (namespace, pod, model) (
                             label_replace(
                               kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""},
@@ -68,6 +72,7 @@ groups:
                               "model", "$1", "label_notebook_name", "(.+)"
                             )
                           )
+                        )
                       or on (namespace, pod)
                         label_replace(group by (namespace, pod) (gpu:allocated:share), "model", "-", "", "")
                     )
@@ -84,12 +89,12 @@ groups:
                   )
               * on (namespace, pod) group_left (model_source)
                 (
-                    group by (namespace, pod, model_source) (
+                    topk by (namespace, pod) (1, group by (namespace, pod, model_source) (
                       label_replace(
                         kube_pod_annotations{job="kube-state-metrics", annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
                         "model_source", "$1", "annotation_serving_kserve_io_storage_initializer_sourceuri", "(.+)"
                       )
-                    )
+                    ))
                   or on (namespace, pod)
                     group by (namespace, pod) (gpu:allocated:share)
                 )
@@ -119,7 +124,7 @@ groups:
               )
             * on (namespace) group_left (client)
               (
-                  namespace:client:info
+                  topk by (namespace) (1, namespace:client:info)
                 or on (namespace)
                   label_replace(group by (namespace) (vllm:prompt_tokens_total), "client", "unattributed", "", "")
               )
@@ -131,7 +136,7 @@ groups:
           sum by (client, flavor) (
               max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
             * on (cluster_queue) group_left (client)
-              cluster_queue:client:info
+              topk by (cluster_queue) (1, cluster_queue:client:info)
           )
 
       # How many GPUs does Kueue count as used by the client's admitted workloads (admitted, not necessarily running)?
@@ -140,7 +145,7 @@ groups:
           sum by (client, flavor) (
               max by (cluster_queue, flavor) (kueue_cluster_queue_resource_usage{job="kueue", resource="nvidia.com/gpu"})
             * on (cluster_queue) group_left (client)
-              cluster_queue:client:info
+              topk by (cluster_queue) (1, cluster_queue:client:info)
           )
 
       # How many Kueue workloads wait for quota, per client (status active or inadmissible)?
@@ -149,7 +154,7 @@ groups:
           sum by (client, status) (
               max by (cluster_queue, status) (kueue_pending_workloads{job="kueue"})
             * on (cluster_queue) group_left (client)
-              cluster_queue:client:info
+              topk by (cluster_queue) (1, cluster_queue:client:info)
           )
 
       # GPUs a client has reserved in Kueue but does not keep busy (reserved minus busy, at least 0).
@@ -168,7 +173,7 @@ groups:
                       sum by (namespace, pod) (
                           gpu:busy:ratio
                         * ignoring (degraded, client, workload_type) group_left ()
-                          gpu:allocated:share
+                          topk by (UUID, namespace, pod) (1, gpu:allocated:share)
                       )
                     * on (namespace, pod) group_left (client)
                       (
@@ -179,7 +184,7 @@ groups:
                             )
                           )
                         * on (cluster_queue) group_left (client)
-                          cluster_queue:client:info
+                          topk by (cluster_queue) (1, cluster_queue:client:info)
                       )
                   )
                 or

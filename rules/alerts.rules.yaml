@@ -161,7 +161,7 @@ groups:
                   gpu:xid_new:code == 137
               )
             * on (UUID) group_left (client, workload_type, model)
-              gpu:owner:info
+              topk by (UUID) (1, gpu:owner:info)
         labels:
           severity: warning
           layer: workload

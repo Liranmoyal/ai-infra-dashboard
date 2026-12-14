@@ -189,12 +189,16 @@ Recording rule. Which pod holds each GPU, for which client and workload type?
       )
   * on (namespace) group_left (client)
     (
-        namespace:client:info
+        topk by (namespace) (1, namespace:client:info)
       or on (namespace)
         label_replace(group by (namespace) (gpu:busy:ratio{pod!=""}), "client", "unattributed", "", "")
     )
 * on (namespace, pod) group_left (workload_type)
   (
+      pod:workload_type:info{workload_type="inference"}
+    or on (namespace, pod)
+      pod:workload_type:info{workload_type="workbench"}
+    or on (namespace, pod)
       pod:workload_type:info
     or on (namespace, pod)
       label_replace(group by (namespace, pod) (gpu:busy:ratio{pod!=""}), "workload_type", "other", "", "")
@@ -218,7 +222,7 @@ Pitfalls: Below 1 means sharing, which breaks the one-GPU-one-pod assumption (al
 Recording rule. How many GPUs does each client hold right now, by workload type?
 
 ```promql
-sum by (client, workload_type) (gpu:allocated:share)
+sum by (client, workload_type) (topk by (UUID, namespace, pod) (1, gpu:allocated:share))
 ```
 
 How it works:
@@ -264,7 +268,7 @@ sum by (client) (
     pod:gpu_uncounted:count
   * on (namespace) group_left (client)
     (
-        namespace:client:info
+        topk by (namespace) (1, namespace:client:info)
       or on (namespace)
         label_replace(group by (namespace) (pod:gpu_uncounted:count), "client", "unattributed", "", "")
     )
@@ -303,7 +307,7 @@ Recording rule. How many GPUs' worth of busy time does each client use right now
 sum by (client, workload_type) (
     gpu:busy:ratio
   * ignoring (degraded, client, workload_type) group_left (client, workload_type)
-    gpu:allocated:share
+    topk by (UUID, namespace, pod) (1, gpu:allocated:share)
 )
 ```
 
@@ -325,7 +329,7 @@ Recording rule. How much of that busy number comes from the coarse GPU_UTIL fall
     sum by (client, workload_type) (
         gpu:busy:ratio{degraded="true"}
       * ignoring (degraded, client, workload_type) group_left (client, workload_type)
-        gpu:allocated:share
+        topk by (UUID, namespace, pod) (1, gpu:allocated:share)
     )
   or
     client:gpu_busy:sum * 0
@@ -349,7 +353,7 @@ Recording rule. Which client owns each Kueue ClusterQueue?
     group by (cluster_queue, client) (
         max by (namespace, cluster_queue) (ocpai_localqueue_info{job="kube-state-metrics"})
       * on (namespace) group_left (client)
-        namespace:client:info
+        topk by (namespace) (1, namespace:client:info)
     )
   and on (cluster_queue)
     (
@@ -357,7 +361,7 @@ Recording rule. Which client owns each Kueue ClusterQueue?
         group by (cluster_queue, client) (
             max by (namespace, cluster_queue) (ocpai_localqueue_info{job="kube-state-metrics"})
           * on (namespace) group_left (client)
-            namespace:client:info
+            topk by (namespace) (1, namespace:client:info)
         )
       ) == 1
     )
@@ -387,7 +391,7 @@ Recording rule. How many GPUs is each client promised by Kueue (nominal quota), 
 sum by (client, flavor) (
     max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu"})
   * on (cluster_queue) group_left (client)
-    cluster_queue:client:info
+    topk by (cluster_queue) (1, cluster_queue:client:info)
 )
 ```
 
@@ -455,7 +459,7 @@ Recording rule. Efficiency summed over each client's allocated GPUs, this minute
 sum by (client, workload_type) (
     gpu:efficiency:ratio
   * ignoring (client, workload_type) group_left (client, workload_type)
-    gpu:allocated:share
+    topk by (UUID, namespace, pod) (1, gpu:allocated:share)
 )
 ```
 
@@ -473,7 +477,7 @@ Recording rule. Allocated GPUs that report efficiency, per client, this minute (
 
 ```promql
 sum by (client, workload_type) (
-    gpu:allocated:share
+    topk by (UUID, namespace, pod) (1, gpu:allocated:share)
   and ignoring (client, workload_type)
     gpu:efficiency:ratio
 )
@@ -681,7 +685,7 @@ Recording rule. How many vLLM tokens did each client use in the past UTC hour, p
       )
     * on (namespace) group_left (client)
       (
-          namespace:client:info
+          topk by (namespace) (1, namespace:client:info)
         or on (namespace)
           label_replace(
             group by (namespace) (last_over_time(vllm:prompt_tokens_total[1h] offset 1m)),
@@ -774,16 +778,18 @@ Recording rule. For each GPU: which user, namespace, pod and model use it right 
 ```promql
   (
             group by (UUID, gpu, modelName, hostname, namespace, pod, client, workload_type) (
-              gpu:allocated:share
+              topk by (UUID, namespace, pod) (1, gpu:allocated:share)
             )
           * on (namespace) group_left (attribution_source)
             (
-                group by (namespace, attribution_source) (namespace:client:info)
+                group by (namespace, attribution_source) (topk by (namespace) (1, namespace:client:info))
               or on (namespace)
                 label_replace(group by (namespace) (gpu:allocated:share), "attribution_source", "none", "", "")
             )
         * on (namespace, pod) group_left (model)
           (
+              topk by (namespace, pod) (
+                1,
                 group by (namespace, pod, model) (
                   label_replace(
                     kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""},
@@ -804,6 +810,7 @@ Recording rule. For each GPU: which user, namespace, pod and model use it right 
                     "model", "$1", "label_notebook_name", "(.+)"
                   )
                 )
+              )
             or on (namespace, pod)
               label_replace(group by (namespace, pod) (gpu:allocated:share), "model", "-", "", "")
           )
@@ -820,12 +827,12 @@ Recording rule. For each GPU: which user, namespace, pod and model use it right 
         )
     * on (namespace, pod) group_left (model_source)
       (
-          group by (namespace, pod, model_source) (
+          topk by (namespace, pod) (1, group by (namespace, pod, model_source) (
             label_replace(
               kube_pod_annotations{job="kube-state-metrics", annotation_serving_kserve_io_storage_initializer_sourceuri!=""},
               "model_source", "$1", "annotation_serving_kserve_io_storage_initializer_sourceuri", "(.+)"
             )
-          )
+          ))
         or on (namespace, pod)
           group by (namespace, pod) (gpu:allocated:share)
       )
@@ -879,7 +886,7 @@ sum by (client, namespace, model_name, type) (
     )
   * on (namespace) group_left (client)
     (
-        namespace:client:info
+        topk by (namespace) (1, namespace:client:info)
       or on (namespace)
         label_replace(group by (namespace) (vllm:prompt_tokens_total), "client", "unattributed", "", "")
     )
@@ -905,7 +912,7 @@ Recording rule. How many of those GPUs has Kueue reserved for admitted or admitt
 sum by (client, flavor) (
     max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
   * on (cluster_queue) group_left (client)
-    cluster_queue:client:info
+    topk by (cluster_queue) (1, cluster_queue:client:info)
 )
 ```
 
@@ -925,7 +932,7 @@ Recording rule. How many GPUs does Kueue count as used by the client's admitted 
 sum by (client, flavor) (
     max by (cluster_queue, flavor) (kueue_cluster_queue_resource_usage{job="kueue", resource="nvidia.com/gpu"})
   * on (cluster_queue) group_left (client)
-    cluster_queue:client:info
+    topk by (cluster_queue) (1, cluster_queue:client:info)
 )
 ```
 
@@ -945,7 +952,7 @@ Recording rule. How many Kueue workloads wait for quota, per client (status acti
 sum by (client, status) (
     max by (cluster_queue, status) (kueue_pending_workloads{job="kueue"})
   * on (cluster_queue) group_left (client)
-    cluster_queue:client:info
+    topk by (cluster_queue) (1, cluster_queue:client:info)
 )
 ```
 
@@ -971,7 +978,7 @@ clamp_min(
             sum by (namespace, pod) (
                 gpu:busy:ratio
               * ignoring (degraded, client, workload_type) group_left ()
-                gpu:allocated:share
+                topk by (UUID, namespace, pod) (1, gpu:allocated:share)
             )
           * on (namespace, pod) group_left (client)
             (
@@ -982,7 +989,7 @@ clamp_min(
                   )
                 )
               * on (cluster_queue) group_left (client)
-                cluster_queue:client:info
+                topk by (cluster_queue) (1, cluster_queue:client:info)
             )
         )
       or
@@ -1082,13 +1089,13 @@ Recording rule. Are a client's busy numbers approximate?
 
 ```promql
   group by (client, workload_type, degraded) (
-      gpu:allocated:share
+      topk by (UUID, namespace, pod) (1, gpu:allocated:share)
     * on (UUID) group_left (degraded)
       group by (UUID, degraded) (gpu:busy:ratio{degraded="true"})
   )
 or on (client, workload_type)
   group by (client, workload_type, degraded) (
-      gpu:allocated:share
+      topk by (UUID, namespace, pod) (1, gpu:allocated:share)
     * on (UUID) group_left (degraded)
       group by (UUID, degraded) (gpu:busy:ratio)
   )
@@ -1108,7 +1115,7 @@ Pitfalls: Value is always 1; only the label matters.
 Recording rule. What share of each GPU model's GPUs is allocated to pods?
 
 ```promql
-  sum by (modelName) (gpu:allocated:share)
+  sum by (modelName) (topk by (UUID, namespace, pod) (1, gpu:allocated:share))
 /
   count by (modelName) (group by (UUID, modelName) (gpu:busy:ratio))
 ```
@@ -1156,7 +1163,7 @@ Recording rule. What share of its GPU quota has each ClusterQueue reserved, per 
       (max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu"}) > 0)
   )
 * on (cluster_queue) group_left (client)
-  cluster_queue:client:info
+  topk by (cluster_queue) (1, cluster_queue:client:info)
 ```
 
 How it works:
@@ -1194,7 +1201,7 @@ Recording rule. How full is each vLLM pod's KV cache (0 to 1), and whose pod is 
   max by (namespace, pod, model_name) (vllm:kv_cache_usage_perc)
 * on (namespace) group_left (client)
   (
-      namespace:client:info
+      topk by (namespace) (1, namespace:client:info)
     or on (namespace)
       label_replace(group by (namespace) (vllm:kv_cache_usage_perc), "client", "unattributed", "", "")
   )
@@ -1444,7 +1451,7 @@ Alert (critical). Alert: a GPU's memory is almost full (vLLM model pods and work
 ```promql
       (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
     * on (UUID) group_left (namespace, pod, client, workload_type, model)
-      gpu:owner:info{workload_type!="workbench"}
+      topk by (UUID) (1, gpu:owner:info{workload_type!="workbench"})
 unless on (namespace, pod)
   up{job=~"vllm|llm-d"}
 ```
@@ -1468,11 +1475,11 @@ Alert (warning). Alert: a GPU's memory is mostly full, or a workbench's GPU memo
 ```promql
       (gpu:fb_used:ratio >= on () group_left () capacity:warning:ratio)
     * on (UUID) group_left (namespace, pod, client, workload_type, model)
-      gpu:owner:info
+      topk by (UUID) (1, gpu:owner:info)
   unless on (UUID)
       (gpu:fb_used:ratio >= on () group_left () capacity:critical:ratio)
     * on (UUID) group_left ()
-      gpu:owner:info{workload_type!="workbench"}
+      topk by (UUID) (1, gpu:owner:info{workload_type!="workbench"})
 unless on (namespace, pod)
   up{job=~"vllm|llm-d"}
 ```
@@ -1516,7 +1523,7 @@ Alert (critical). Alert: a GPU slows its clocks because of a hardware fault or p
 ```promql
   gpu:clocks_event_fault:info{reason=~"hw_slowdown|hw_power_brake"}
 * on (UUID) group_left (namespace, pod, client, workload_type, model)
-  gpu:owner:info
+  topk by (UUID) (1, gpu:owner:info)
 ```
 
 Fires after the condition holds for 5m.
@@ -1541,7 +1548,7 @@ Alert (warning). Alert: a GPU slows its clocks because it is too hot.
       gpu:clocks_event_fault:info{reason=~"hw_slowdown|hw_power_brake"}
   )
 * on (UUID) group_left (namespace, pod, client, workload_type, model)
-  gpu:owner:info
+  topk by (UUID) (1, gpu:owner:info)
 ```
 
 Fires after the condition holds for 5m.
@@ -1562,7 +1569,7 @@ Alert (critical). Alert: a GPU is very close to its slowdown temperature.
 ```promql
   (gpu:temperature_to_slowdown:ratio >= on () group_left () capacity:critical:ratio)
 * on (UUID) group_left (namespace, pod, client, workload_type, model)
-  gpu:owner:info
+  topk by (UUID) (1, gpu:owner:info)
 ```
 
 Fires after the condition holds for 5m.
@@ -1587,7 +1594,7 @@ Alert (warning). Alert: a GPU runs hot (quiet when the GPU already reports a thr
         gpu:temperature_to_slowdown:ratio >= on () group_left () capacity:critical:ratio
     )
   * on (UUID) group_left (namespace, pod, client, workload_type, model)
-    gpu:owner:info
+    topk by (UUID) (1, gpu:owner:info)
 unless on (UUID)
   ALERTS{alertname="GpuClockThrottle",alertstate="firing"}
 ```
@@ -1891,7 +1898,7 @@ Alert (warning). Alert: Kueue admitted a GPU pod, but the scheduler finds no fre
         kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
     )
   * on (cluster_queue) group_left (client)
-    cluster_queue:client:info
+    topk by (cluster_queue) (1, cluster_queue:client:info)
 and on ()
   count(gpu:non_kueue_holder:info)
 ```
@@ -2094,7 +2101,7 @@ Alert (warning). Alert: a GPU reported an XID caused by the application (13, 31,
       gpu:xid_new:code == 137
   )
 * on (UUID) group_left (client, workload_type, model)
-  gpu:owner:info
+  topk by (UUID) (1, gpu:owner:info)
 ```
 
 How it works:
