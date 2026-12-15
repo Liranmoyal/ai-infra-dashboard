@@ -184,80 +184,116 @@
         ]
       },
       {
-        "type": "textbox",
+        "type": "query",
         "name": "gpu_operator_ns",
         "label": "GPU Operator namespace",
-        "query": "nvidia-gpu-operator",
-        "description": "",
-        "hide": 2,
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "definition": "query_result(count by (namespace) (kube_pod_info{pod=~\"nvidia-(dcgm-exporter|device-plugin-daemonset|operator-validator)-.*\"}) or on() label_replace(vector(1), \"namespace\", \"nvidia-gpu-operator\", \"\", \"\"))",
+        "query": {
+          "qryType": 3,
+          "query": "query_result(count by (namespace) (kube_pod_info{pod=~\"nvidia-(dcgm-exporter|device-plugin-daemonset|operator-validator)-.*\"}) or on() label_replace(vector(1), \"namespace\", \"nvidia-gpu-operator\", \"\", \"\"))",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
         "current": {
+          "selected": true,
           "text": "nvidia-gpu-operator",
           "value": "nvidia-gpu-operator"
         },
-        "options": [
-          {
-            "selected": true,
-            "text": "nvidia-gpu-operator",
-            "value": "nvidia-gpu-operator"
-          }
-        ]
+        "options": [],
+        "regex": "/namespace=\"([^\"]+)\"/",
+        "hide": 2,
+        "description": "Detected from the pods nvidia-(dcgm-exporter|device-plugin-daemonset|operator-validator)-.*; nvidia-gpu-operator when none run."
       },
       {
-        "type": "textbox",
+        "type": "query",
         "name": "nfd_ns",
         "label": "NFD namespace",
-        "query": "openshift-nfd",
-        "description": "",
-        "hide": 2,
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "definition": "query_result(count by (namespace) (kube_pod_info{pod=~\"nfd-(master|worker|controller-manager)-.*|.*node-feature-discovery-(master|worker)-.*\"}) or on() label_replace(vector(1), \"namespace\", \"openshift-nfd\", \"\", \"\"))",
+        "query": {
+          "qryType": 3,
+          "query": "query_result(count by (namespace) (kube_pod_info{pod=~\"nfd-(master|worker|controller-manager)-.*|.*node-feature-discovery-(master|worker)-.*\"}) or on() label_replace(vector(1), \"namespace\", \"openshift-nfd\", \"\", \"\"))",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
         "current": {
+          "selected": true,
           "text": "openshift-nfd",
           "value": "openshift-nfd"
         },
-        "options": [
-          {
-            "selected": true,
-            "text": "openshift-nfd",
-            "value": "openshift-nfd"
-          }
-        ]
+        "options": [],
+        "regex": "/namespace=\"([^\"]+)\"/",
+        "hide": 2,
+        "description": "Detected from the pods nfd-(master|worker|controller-manager)-.*|.*node-feature-discovery-(master|worker)-.*; openshift-nfd when none run."
       },
       {
-        "type": "textbox",
+        "type": "query",
         "name": "rhoai_operator_ns",
         "label": "OpenShift AI operator namespace",
-        "query": "redhat-ods-operator",
-        "description": "",
-        "hide": 2,
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "definition": "query_result(count by (namespace) (kube_pod_info{pod=~\"rhods-operator-.*|opendatahub-operator-controller-manager-.*\"}) or on() label_replace(vector(1), \"namespace\", \"redhat-ods-operator\", \"\", \"\"))",
+        "query": {
+          "qryType": 3,
+          "query": "query_result(count by (namespace) (kube_pod_info{pod=~\"rhods-operator-.*|opendatahub-operator-controller-manager-.*\"}) or on() label_replace(vector(1), \"namespace\", \"redhat-ods-operator\", \"\", \"\"))",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
         "current": {
+          "selected": true,
           "text": "redhat-ods-operator",
           "value": "redhat-ods-operator"
         },
-        "options": [
-          {
-            "selected": true,
-            "text": "redhat-ods-operator",
-            "value": "redhat-ods-operator"
-          }
-        ]
+        "options": [],
+        "regex": "/namespace=\"([^\"]+)\"/",
+        "hide": 2,
+        "description": "Detected from the pods rhods-operator-.*|opendatahub-operator-controller-manager-.*; redhat-ods-operator when none run."
       },
       {
-        "type": "textbox",
+        "type": "query",
         "name": "rhoai_apps_ns",
         "label": "OpenShift AI applications namespace",
-        "query": "redhat-ods-applications",
-        "description": "",
-        "hide": 2,
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "definition": "query_result(count by (namespace) (kube_pod_info{pod=~\"kserve-controller-manager-.*\"}) or on() label_replace(vector(1), \"namespace\", \"redhat-ods-applications\", \"\", \"\"))",
+        "query": {
+          "qryType": 3,
+          "query": "query_result(count by (namespace) (kube_pod_info{pod=~\"kserve-controller-manager-.*\"}) or on() label_replace(vector(1), \"namespace\", \"redhat-ods-applications\", \"\", \"\"))",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
         "current": {
+          "selected": true,
           "text": "redhat-ods-applications",
           "value": "redhat-ods-applications"
         },
-        "options": [
-          {
-            "selected": true,
-            "text": "redhat-ods-applications",
-            "value": "redhat-ods-applications"
-          }
-        ]
+        "options": [],
+        "regex": "/namespace=\"([^\"]+)\"/",
+        "hide": 2,
+        "description": "Detected from the pods kserve-controller-manager-.*; redhat-ods-applications when none run."
       },
       {
         "type": "query",

@@ -363,6 +363,18 @@ def qvar(name, label, query, ds=RAW, all_value=None):
     return v
 
 
+def nsvar(name, label, pod_regex, fallback):
+    """Hidden namespace setting: where pods named pod_regex run (kube-state-metrics), else fallback (OpenShift name)."""
+    q = (f'query_result(count by (namespace) (kube_pod_info{{pod=~"{pod_regex}"}})'
+         f' or on() label_replace(vector(1), "namespace", "{fallback}", "", ""))')
+    v = qvar(name, label, q)
+    v["query"]["qryType"] = 3
+    v.update(multi=False, includeAll=False, regex='/namespace="([^"]+)"/', hide=2,
+             current={"selected": True, "text": fallback, "value": fallback},
+             description=f"Detected from the pods {pod_regex}; {fallback} when none run.")
+    return v
+
+
 def textvar(name, label, value, desc=""):
     return {"type": "textbox", "name": name, "label": label, "query": value, "description": desc, "hide": 0,
             "current": {"text": value, "value": value}, "options": [{"selected": True, "text": value, "value": value}]}
@@ -1130,10 +1142,14 @@ def serving_platform():
         textvar("llmd_pod_regex", "llm-d scheduler pod regex", ".*-(epp|router-scheduler).*",
                 "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it "
                 "<LLMInferenceService>-kserve-router-scheduler-<hash>."),
-        textvar("gpu_operator_ns", "GPU Operator namespace", "nvidia-gpu-operator"),
-        textvar("nfd_ns", "NFD namespace", "openshift-nfd"),
-        textvar("rhoai_operator_ns", "OpenShift AI operator namespace", "redhat-ods-operator"),
-        textvar("rhoai_apps_ns", "OpenShift AI applications namespace", "redhat-ods-applications"),
+        nsvar("gpu_operator_ns", "GPU Operator namespace",
+              "nvidia-(dcgm-exporter|device-plugin-daemonset|operator-validator)-.*", "nvidia-gpu-operator"),
+        nsvar("nfd_ns", "NFD namespace",
+              "nfd-(master|worker|controller-manager)-.*|.*node-feature-discovery-(master|worker)-.*", "openshift-nfd"),
+        nsvar("rhoai_operator_ns", "OpenShift AI operator namespace",
+              "rhods-operator-.*|opendatahub-operator-controller-manager-.*", "redhat-ods-operator"),
+        nsvar("rhoai_apps_ns", "OpenShift AI applications namespace", "kserve-controller-manager-.*",
+              "redhat-ods-applications"),
         qvar("node", "Node", f"label_values({M_UTIL}, {HOST})", all_value=".+"),
         dict(loki_var, name="loki_infra", label="Loki tenant: infrastructure"),
         dict(loki_var, name="loki_app", label="Loki tenant: application",
