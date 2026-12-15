@@ -26,12 +26,23 @@ jobs:
           curl -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
           sudo install -m 0755 kubectl /usr/local/bin/kubectl && rm kubectl
           promtool --version | head -1; kubectl version --client
-      - run: make check
+      - name: Install helm (pinned, checksum verified)
+        env:
+          HELM_VERSION: "v3.19.0"
+          HELM_SHA256: "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496"  # get.helm.sh/helm-<v>-linux-amd64.tar.gz.sha256sum
+        run: |
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tar.gz" | sha256sum -c -
+          sudo tar -xzf helm.tar.gz -C /usr/local/bin --strip-components=1 linux-amd64/helm && rm helm.tar.gz
+          helm version
+      - run: make check  # includes helm lint and helm template of both platforms (tests/check-chart.sh)
       - run: make package && make test-package
       - uses: actions/upload-artifact@v4
         with:
           name: package
-          path: ai-infra-dashboard-*.tar.gz*
+          path: |
+            ai-infra-dashboard-*.tar.gz*
+            ai-infra-dashboard-*.tgz*
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -43,7 +54,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: package
-      - name: Publish the tarball and checksum on the release
+      - name: Publish the tarball, the Helm chart and their checksums on the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" ai-infra-dashboard-*.tar.gz* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" ai-infra-dashboard-*.tar.gz* ai-infra-dashboard-*.tgz* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag

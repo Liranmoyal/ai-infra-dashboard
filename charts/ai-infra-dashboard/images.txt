@@ -1,0 +1,5 @@
+docker.io/grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438
+registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
+registry.redhat.io/openshift4/ose-cli-rhel9:v4.20@sha256:fa63882c54702ea3fd613e34a613122b31de965b119d6baa5f762fe31a0489f4
+registry.redhat.io/openshift4/ose-oauth-proxy-rhel9:v4.20@sha256:0462eef0152a565795caa0a8e883bc0d0a0d8cbf04a0fafed7f930dddee1331c

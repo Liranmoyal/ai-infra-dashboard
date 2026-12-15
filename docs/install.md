@@ -1,10 +1,26 @@
-# Install
+# Deploy
 
-[Prerequisites](#prerequisites) · [Platforms](#platforms) · [Mirror](#mirror) · [install.sh](#installsh) · [Manual install](#manual-install) ·
-[Parameters](#parameters) · [Alertmanager](#alertmanager) · [Overlays](#overlays) · [Grafana](#grafana) ·
-[Upgrade](#upgrade-and-re-apply) · [Uninstall](#uninstall)
+[Choose your path](#choose-your-path) · [OpenShift](#openshift) · [Kubernetes](#kubernetes) · [Air-gapped](#air-gapped) ·
+[Build and publish](#build-and-publish) · [Upgrade and remove](#upgrade-and-remove) · Reference: [install.sh](#installsh),
+[Helm values](#helm-values), [Manual install](#manual-install), [Parameters](#parameters), [Alertmanager](#alertmanager),
+[Overlays](#overlays), [Grafana](#grafana)
 
-## Prerequisites
+## Choose your path
+
+| Platform | Method | Command | Details |
+| --- | --- | --- | --- |
+| OpenShift | install.sh | `./install.sh` | [OpenShift](#openshift-with-installsh) |
+| OpenShift | Helm | `helm install aid ai-infra-dashboard-<chart-version>.tgz -n ai-infra-monitoring --create-namespace` | [OpenShift](#openshift-with-helm) |
+| OpenShift air-gapped | either | add `--registry REG` (install.sh) or `--set global.imageRegistry=REG` (Helm) | [Air-gapped](#air-gapped) |
+| Kubernetes | install.sh | `./install.sh --platform kubernetes` | [Kubernetes](#kubernetes-with-installsh) |
+| Kubernetes | Helm | `helm install ... --set platform=kubernetes` | [Kubernetes](#kubernetes-with-helm) |
+| Kubernetes air-gapped | either | as above, plus `imagePullSecrets` if the registry needs one | [Air-gapped](#air-gapped) |
+
+`install.sh` detects the platform, storage class, GPU Operator, Kueue and LokiStack, then runs a health check. The Helm
+chart detects nothing: its defaults fit a typical OpenShift AI cluster, and you set the rest in
+[values](#helm-values). Both deploy the same objects (`make check` compares them). Use one method per namespace.
+
+### Prerequisites
 
 - OpenShift 4.20 and OpenShift AI 3.x, or any Kubernetes ([Platforms](#platforms)); cluster-admin for the install.
 - NVIDIA GPU Operator with the DCGM exporter running (the source of all GPU metrics).
@@ -13,17 +29,9 @@
 - Optional: Loki (log panels), an Alertmanager (alert delivery), Red Hat build of Kueue (quota panels), a CSI
   snapshot driver (backup).
 - Workstation: `oc` (OpenShift), `kubectl` (for `kubectl kustomize`, and the cluster CLI on Kubernetes), `jq`.
+- Helm path: Helm 3.8 or newer.
 
-The tarball `ai-infra-dashboard-<version>.tar.gz` (`<version>` is the commit, for example `f7f620c`) holds
-`manifests/`, `dashboards/`, `rules/`, `tools/`, the docs, `images.txt` and the README, built by `make package` from
-the committed state of the repository. Check it before you carry it in:
-
-```bash
-shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256      # or sha256sum -c
-tar -xzf ai-infra-dashboard-<version>.tar.gz && cd ai-infra-dashboard-<version>
-```
-
-## Platforms
+### Platforms
 
 `manifests/base` is the same everywhere; a platform overlay adds the sign-in. `install.sh` picks OpenShift when the
 `route.openshift.io` API exists, else Kubernetes (`--platform` overrides), and uses `oc` or `kubectl` accordingly.
@@ -39,10 +47,54 @@ Both detect the GPU Operator namespace (`nvidia-gpu-operator` on OpenShift, usua
 Kueue namespace from where the dcgm-exporter and the Kueue controller run. The backup and profiling overlays work on
 both; on Kubernetes the backup image (`ose-cli` from `registry.redhat.io`) needs a pull secret or `--registry`.
 
-<a id="mirror"></a>
-## Mirror the images
+## OpenShift
 
-`images.txt` lists every image the manifests use, pinned by digest. The tarball does not contain the images.
+### OpenShift with install.sh
+
+```bash
+./install.sh --registry registry.internal.example:5000 --alertmanager <host:port>
+```
+
+Flags: [install.sh](#installsh). Recommended extras: `--with-profiling` ([DCGM profiling](#dcgm-profiling-recommended))
+and `--with-backup` ([backup](#back-up-prometheus-b)).
+
+### OpenShift with Helm
+
+```bash
+helm install aid ai-infra-dashboard-<chart-version>.tgz -n ai-infra-monitoring --create-namespace \
+  --set alertmanager=<host:port>          # optional: --set backup.enabled=true --set backup.snapshotClass=<class>
+```
+
+The `helm install` output lists the checks that `install.sh` runs (targets up, rule errors, unlabelled GPU
+namespaces) as commands to paste. DCGM profiling is not in the chart (it patches the GPU Operator): apply its
+[overlay](#dcgm-profiling-recommended) separately.
+
+## Kubernetes
+
+### Kubernetes with install.sh
+
+```bash
+./install.sh --platform kubernetes --ingress-host grafana.example.com   # without --ingress-host: port-forward
+```
+
+### Kubernetes with Helm
+
+```bash
+helm install aid ai-infra-dashboard-<chart-version>.tgz -n ai-infra-monitoring --create-namespace \
+  --set platform=kubernetes --set gpuOperatorNamespace=gpu-operator --set ingress.host=grafana.example.com
+```
+
+The chart makes Secret `grafana-admin` with a random password (or set `grafana.adminSecret` to your own Secret).
+The Loki defaults point at OpenShift Logging: set `loki.url` and `loki.appUrl`, or ignore the empty log panels.
+
+## Air-gapped
+
+Three steps: mirror the images, carry the package in, install from your registry.
+
+<a id="mirror"></a>
+### Mirror the images
+
+`images.txt` lists every image the manifests use, pinned by digest. Neither package contains the images.
 `ose-oauth-proxy` and `ose-cli` (used only by the backup overlay) come from `registry.redhat.io` and need a pull
 secret on the connected side. Neither option below has been run yet; both follow the documentation.
 
@@ -68,6 +120,85 @@ done < images.txt
 ```
 
 If the registry needs a pull secret, link it to the service accounts in `ai-infra-monitoring`.
+
+`images.txt` is also in the chart (`tar -xzOf ai-infra-dashboard-<chart-version>.tgz ai-infra-dashboard/images.txt`),
+and the repository has the oc-mirror file ready: [examples/airgap/imageset-config.yaml](../examples/airgap/imageset-config.yaml)
+(generated by `make chart`). `oc image mirror` works against any registry, no OpenShift cluster needed.
+
+### Carry the package in
+
+Copy the tarball (install.sh) or the chart `.tgz` with their `.sha256` files and [verify them](#build-and-publish).
+For the chart you can also use an OCI registry inside the network:
+
+```bash
+helm push ai-infra-dashboard-<chart-version>.tgz oci://registry.internal.example:5000/charts
+helm install aid oci://registry.internal.example:5000/charts/ai-infra-dashboard --version <chart-version> ...
+```
+
+### Install from the mirror
+
+```bash
+./install.sh --registry registry.internal.example:5000                               # install.sh
+helm install aid ai-infra-dashboard-<chart-version>.tgz -n ai-infra-monitoring --create-namespace \
+  --set global.imageRegistry=registry.internal.example:5000                            # Helm
+```
+
+Both map `quay.io/prometheus/prometheus` to `REGISTRY/prometheus/prometheus` and keep the digests. Helm: add
+`--set 'imagePullSecrets[0].name=<secret>'` if the registry needs a pull secret. With the oc-mirror
+ImageDigestMirrorSet applied, neither option is needed. Nothing in the stack calls the internet at run time: Grafana
+has update checks, news, analytics, plugin downloads, external snapshots and Gravatar turned off, and Prometheus
+scrapes only in-cluster targets.
+
+## Build and publish
+
+`make package` builds, from the committed state of the repository and without network calls:
+
+- `ai-infra-dashboard-<version>.tar.gz`: `install.sh`, `manifests/`, `dashboards/`, `rules/`, `tools/`, the docs and
+  `images.txt`. `<version>` is `git describe --tags --always`, for example `f7f620c`.
+- `ai-infra-dashboard-<chart-version>.tgz`: the Helm chart. The chart version is `<version>` without the `v`
+  (`v1.2.0` gives `1.2.0`; an untagged commit `f7f620c` gives `0.0.0-gf7f620c`).
+
+Each comes with a `.sha256`. On a `v*` tag, CI attaches all four files to the GitHub release. Check them before you
+carry them in:
+
+```bash
+shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256      # or sha256sum -c
+shasum -a 256 -c ai-infra-dashboard-<chart-version>.tgz.sha256
+tar -xzf ai-infra-dashboard-<version>.tar.gz && cd ai-infra-dashboard-<version>
+```
+
+The chart in `charts/ai-infra-dashboard` is generated from `manifests/`, `rules/` and `dashboards/` by
+`tools/gen-chart.py`: after changing them, run `make chart`. `make check` fails while the chart is out of date.
+
+## Upgrade and remove
+
+### Upgrade and re-apply
+
+Re-run `install.sh` (same flags) or the manual apply. A change to the rules or Prometheus A's config restarts
+`prometheus-raw-0`, which loses about a minute; an hour with more than one missing minute is published as incomplete,
+and a restart across hh:00 loses that hour. So apply such changes at most once an hour, and not near hh:00. Each such
+apply leaves the previous ConfigMaps (same name, other suffix); they are unused and safe to delete.
+
+Helm: `helm upgrade aid <chart> -n ai-infra-monitoring -f my-values.yaml` (pass the same values as at install). A changed
+value renames its ConfigMap, which restarts only the pods that use it, with the same timing rule as above.
+
+### Uninstall
+
+**This deletes Prometheus A and B with their volumes, and the backup VolumeSnapshots in the namespace: all GPU-hour
+history is lost.** Copy Prometheus B out of the cluster first ([operations.md](operations.md#back-up-and-restore-prometheus-b)).
+Use the overlay you installed (`manifests/overlays/site` from `install.sh`):
+
+```bash
+kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/overlays/site | oc delete --ignore-not-found -f -
+```
+
+This removes the namespace and the `ai-infra-monitoring-*` ClusterRoles and bindings. Revert the profiling overlay
+separately (command in its header).
+
+Helm: `helm uninstall aid -n ai-infra-monitoring` removes everything but the Prometheus volumes (claims from
+StatefulSets stay); `kubectl delete namespace ai-infra-monitoring` then deletes the history.
+
+# Reference
 
 ## install.sh
 
@@ -97,6 +228,13 @@ out are not updated.
 `install.sh` ends with the namespaces that run GPU pods but have no `client` label, one line each with the
 `label namespace <ns> client=<team>` command (on OpenShift the `openshift.io/requester` is shown and offered as the
 value). It never labels anything itself; run the commands you agree with.
+
+## Helm values
+
+All values, with defaults and one line each: [charts/ai-infra-dashboard/values.yaml](../charts/ai-infra-dashboard/values.yaml).
+The namespace is the release namespace (`-n`); the ClusterRoles are named `<namespace>-*`, so releases in different
+namespaces do not collide. The chart adds what `install.sh` creates by hand: Secret `loki-token` (a long-lived token
+of `loki-reader`, no renewal) and, on Kubernetes, `grafana-admin`.
 
 ## Manual install
 
@@ -261,23 +399,3 @@ from OpenShift Logging: `kubernetes_namespace_name`, `kubernetes_pod_name`, `kub
 llm-d scheduler pod regex are fixed values: for another log collector change them in `tools/gen-dashboards.py` and
 regenerate, or override one in the URL (`&var-ns_label=namespace`).
 Every Grafana restart signs users out.
-
-## Upgrade and re-apply
-
-Re-run `install.sh` (same flags) or the manual apply. A change to the rules or Prometheus A's config restarts
-`prometheus-raw-0`, which loses about a minute; an hour with more than one missing minute is published as incomplete,
-and a restart across hh:00 loses that hour. So apply such changes at most once an hour, and not near hh:00. Each such
-apply leaves the previous ConfigMaps (same name, other suffix); they are unused and safe to delete.
-
-## Uninstall
-
-**This deletes Prometheus A and B with their volumes, and the backup VolumeSnapshots in the namespace: all GPU-hour
-history is lost.** Copy Prometheus B out of the cluster first ([operations.md](operations.md#back-up-and-restore-prometheus-b)).
-Use the overlay you installed (`manifests/overlays/site` from `install.sh`):
-
-```bash
-kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/overlays/site | oc delete --ignore-not-found -f -
-```
-
-This removes the namespace and the `ai-infra-monitoring-*` ClusterRoles and bindings. Revert the profiling overlay
-separately (command in its header).

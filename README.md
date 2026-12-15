@@ -12,9 +12,9 @@ and whether the hardware, the serving stack and the scheduler are healthy.
 ![Prometheus](https://img.shields.io/badge/Prometheus-30d%20raw%20%2B%20180d%20hourly-E6522C?logo=prometheus&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-3%20dashboards-F46800?logo=grafana&logoColor=white)
 ![Alerts](https://img.shields.io/badge/alerts-68%20in%207%20layers-blue)
-![Air-gapped](https://img.shields.io/badge/install-air--gapped%20tarball-555)
+![Air-gapped](https://img.shields.io/badge/install-air--gapped%20tarball%20%7C%20Helm-555)
 
-[Install](docs/install.md) ·
+[Deploy](docs/install.md) ·
 [Operations](docs/operations.md) ·
 [Runbooks](docs/runbooks.md) ·
 [Architecture](docs/architecture.md) ·
@@ -77,22 +77,21 @@ flowchart LR
   promA & promB -->|alerts| am
 ```
 
-## Install
+## Deploy
 
-1. Verify and extract the tarball:
-   ```bash
-   shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256
-   tar -xzf ai-infra-dashboard-<version>.tar.gz && cd ai-infra-dashboard-<version>
-   ```
-2. Mirror the images in `images.txt` to your registry: [docs/install.md#mirror](docs/install.md#mirror).
-3. Install (as cluster-admin):
-   ```bash
-   ./install.sh --registry registry.internal.example:5000 --alertmanager <host:port>
-   ```
-   It detects OpenShift or plain Kubernetes ([platforms](docs/install.md#platforms)), the default storage class, the
-   GPU Operator, Kueue and the LokiStack gateway, waits for the pods, runs a health check and prints the Grafana URL. Recommended extras: `--with-profiling` (DCGM profiling fields; patches the GPU Operator
-   ClusterPolicy) and `--with-backup` (daily snapshots of the billing history). `--dry-run` applies nothing. Re-running
-   is safe. All flags and the manual kustomize path: [docs/install.md](docs/install.md#installsh).
+| Platform | Method | Command (as cluster-admin) | Details |
+|----------|--------|----------------------------|---------|
+| OpenShift | install.sh | `./install.sh --alertmanager <host:port>` | [OpenShift](docs/install.md#openshift) |
+| OpenShift | Helm | `helm install aid ai-infra-dashboard-<chart-version>.tgz -n ai-infra-monitoring --create-namespace` | [OpenShift](docs/install.md#openshift-with-helm) |
+| OpenShift air-gapped | either | mirror `images.txt`, then add `--registry REG` or `--set global.imageRegistry=REG` | [Air-gapped](docs/install.md#air-gapped) |
+| Kubernetes | install.sh | `./install.sh --platform kubernetes` | [Kubernetes](docs/install.md#kubernetes) |
+| Kubernetes | Helm | `helm install ... --set platform=kubernetes --set gpuOperatorNamespace=gpu-operator` | [Kubernetes](docs/install.md#kubernetes-with-helm) |
+| Kubernetes air-gapped | either | as OpenShift air-gapped | [Air-gapped](docs/install.md#air-gapped) |
+
+`install.sh` (in the release tarball) detects the platform, storage class, GPU Operator, Kueue and LokiStack, runs a
+health check and prints the Grafana URL. The Helm chart (release `.tgz`, or `charts/ai-infra-dashboard`) detects
+nothing: set its [values](charts/ai-infra-dashboard/values.yaml). Build, checksums, upgrade and removal:
+[docs/install.md](docs/install.md#build-and-publish).
 
 ## After install
 
@@ -106,7 +105,7 @@ flowchart LR
 
 ## Docs
 
-- [Install](docs/install.md): prerequisites, mirroring, flags, parameters, Alertmanager, overlays, upgrade, uninstall.
+- [Deploy](docs/install.md): OpenShift and Kubernetes with install.sh or Helm, air-gapped, build and publish, upgrade, removal.
 - [Operations](docs/operations.md): namespace labels, GPU models, driver upgrades, backup and re-sync, thresholds.
 - [Runbooks](docs/runbooks.md): one section per alert; every alert links to it.
 - [Architecture](docs/architecture.md): data flow, GPU-hour accounting, alert layers, repository layout.
