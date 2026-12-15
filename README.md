@@ -1,8 +1,131 @@
-# ai-infra-dashboard
+<div align="center">
 
-GPU usage per client on OpenShift AI. Two Prometheus instances (A: raw data, 30 days; B: finalized hourly per-client numbers, 180 days), kube-state-metrics, Grafana with three dashboards, recording and alert rules. It runs in namespace `ai-infra-monitoring`. It does not change cluster-wide monitoring settings.
+# AI Infra Dashboard
 
-How it works, with diagrams, and what was tested: [docs/architecture.md](docs/architecture.md).
+**GPU usage per client on OpenShift AI.**<br/>
+Who holds each GPU, how much of it they really use, what it costs in GPU-hours,<br/>
+and whether the hardware, the serving stack and the scheduler are healthy.
+
+![OpenShift 4.20](https://img.shields.io/badge/OpenShift-4.20-EE0000?logo=redhatopenshift&logoColor=white)
+![OpenShift AI 3.x](https://img.shields.io/badge/OpenShift%20AI-3.x-EE0000?logo=redhat&logoColor=white)
+![NVIDIA DCGM](https://img.shields.io/badge/NVIDIA-DCGM-76B900?logo=nvidia&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-30d%20raw%20%2B%20180d%20hourly-E6522C?logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-3%20dashboards-F46800?logo=grafana&logoColor=white)
+![Alerts](https://img.shields.io/badge/alerts-56%20in%207%20layers-blue)
+![Air-gapped](https://img.shields.io/badge/install-air--gapped%20tarball-555)
+
+[Architecture](docs/architecture.md) ·
+[PromQL guide](docs/promql-guide.md) ·
+[Install](#install) ·
+[Parameters](#parameters) ·
+[What is not verified](#unverified)
+
+</div>
+
+---
+
+Two Prometheus instances (A: raw data, 30 days; B: finalized hourly per-client numbers, 180 days), kube-state-metrics, Grafana with three dashboards, recording and alert rules. It runs in namespace `ai-infra-monitoring` and does not change cluster-wide monitoring settings. Target hardware: L40, RTX 6000 and B300 with the NVIDIA GPU Operator, vLLM (KServe) and llm-d, Kueue and Loki.
+
+## What it answers
+
+| Question | Where |
+|----------|-------|
+| Which user, namespace and model is on each GPU right now, and is it busy? | **GPU fleet** dashboard |
+| How many GPU-hours did each client hold, use and waste this month? | **GPU clients** dashboard (finalized hours, 180 days) |
+| Who holds GPUs without using them? | `ClientGpuIdle` alert and the idle ranking |
+| Is the fleet, a GPU model or a Kueue quota at 80% / 90%? | `GpuModelCapacity`, `KueueQuotaUsage` alerts |
+| Are models answering in time (TTFT, inter-token latency, errors)? | **Serving and platform** dashboard, SLO burn-rate alerts |
+| Is a GPU failing (Xid, ECC, row remap, PCIe, heat), or missing? | Hardware alerts with a link to the panel that explains each |
+
+## Dashboards
+
+**GPU fleet**: every GPU, who holds it (user, namespace, pod, served model), how busy it is, power, temperature and Xid.
+
+![GPU fleet dashboard](docs/images/gpu-fleet.png)
+
+<table>
+<tr>
+<td width="50%"><b>GPU clients</b>: finalized GPU-hours per client (allocated, busy, idle), coverage and the idle ranking.<br/><br/><img src="docs/images/gpu-clients.png" alt="GPU clients dashboard"/></td>
+<td width="50%"><b>Serving and platform</b>: vLLM and llm-d request rate, TTFT, inter-token latency, queue and KV cache, plus kernel and operator logs from Loki.<br/><br/><img src="docs/images/serving-platform.png" alt="Serving and platform dashboard"/></td>
+</tr>
+</table>
+
+<sub>Screenshots from the test sandbox: 9 GPUs (1x L4, 4x T4, 4x L4), five demo clients, a Qwen 2.5 0.5B model on KServe and on llm-d.</sub>
+
+## At a glance
+
+```mermaid
+flowchart LR
+  classDef src fill:#76B900,stroke:#4a7300,color:#fff
+  classDef prom fill:#E6522C,stroke:#a3381e,color:#fff
+  classDef graf fill:#F46800,stroke:#a84700,color:#fff
+  classDef out fill:#4a5568,stroke:#2d3748,color:#fff
+
+  dcgm["dcgm-exporter<br/>per-GPU metrics"]:::src
+  serve["vLLM / llm-d<br/>tokens, latency, queue"]:::src
+  kueue["Kueue<br/>quota, admission"]:::src
+  ksm["kube-state-metrics<br/>pod → namespace → client"]:::src
+  promA[("Prometheus A<br/>raw · 30 days<br/>all rules")]:::prom
+  promB[("Prometheus B<br/>finalized hourly · 180 days")]:::prom
+  graf["Grafana<br/>3 dashboards<br/>OpenShift sign-in"]:::graf
+  loki[("Loki<br/>kernel, Xid, operator logs")]:::out
+  am["Alertmanager"]:::out
+
+  dcgm & serve & kueue & ksm -->|scrape| promA
+  promA -->|"remote write<br/>client:*_v1:1h"| promB
+  promA & promB --> graf
+  loki --> graf
+  promA & promB -->|alerts| am
+```
+
+### How a GPU becomes a client's GPU-hour
+
+```mermaid
+flowchart LR
+  classDef step fill:#2b6cb0,stroke:#1a4971,color:#fff
+  classDef ok fill:#2f855a,stroke:#1c5236,color:#fff
+  classDef gap fill:#c05621,stroke:#7b341e,color:#fff
+
+  a["GPU UUID<br/>busy, power, memory"]:::step --> b["pod that requested it"]:::step
+  b --> c["namespace label client=<br/>or requester annotation"]:::step
+  c --> d["every minute:<br/>allocated, busy, idle per client"]:::step
+  d --> e{"hh:00 · counted in<br/>59 of 60 minutes?"}
+  e -->|yes| f["complete hour<br/>kept 180 days"]:::ok
+  e -->|no| g["incomplete hour<br/>shown as a gap, never as zero"]:::gap
+```
+
+### Alerts by layer
+
+```mermaid
+pie showData title 56 alerts
+  "hardware" : 13
+  "monitoring" : 13
+  "serving" : 9
+  "accounting" : 8
+  "scheduling" : 5
+  "platform" : 5
+  "workload" : 3
+```
+
+Every alert carries `layer`, `severity` and a `dashboard` link. Correlation is done only with Alertmanager inhibit rules on the same GPU, node or pod ([list below](#alertmanager-inhibit-rules)), so no rule hides another signal, and states that are normal by design (vLLM preallocating memory, a team inside its own Kueue quota, Xids NVIDIA marks IGNORE) never alert. Details and the full diagrams: [docs/architecture.md](docs/architecture.md).
+
+## Quick start
+
+```bash
+shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256
+tar -xzf ai-infra-dashboard-<version>.tar.gz && cd ai-infra-dashboard-<version>
+vi manifests/base/params.env        # storage class, retention, Loki, Alertmanager
+kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/base | oc apply --server-side -f -
+oc label namespace <ns> client=<team>   # who pays for the GPUs in <ns>
+```
+
+Read [Prerequisites](#prerequisites), [Mirror the images](#mirror-the-images) and [Parameters](#parameters) first on an air-gapped cluster. To change rules or dashboards: edit `rules/` or `tools/gen-dashboards.py`, then `make check` (promtool tests, kustomize, drift checks) and `make package`.
+
+## Contents
+
+- [Unverified](#unverified) · [Prerequisites](#prerequisites) · [Mirror the images](#mirror-the-images) · [Install](#install) · [Parameters](#parameters)
+- [Label namespaces by client](#label-namespaces-by-client) · [DCGM profiling overlay](#dcgm-profiling-overlay-recommended) · [GPU models](#gpu-models) · [GPU Operator driver upgrades](#gpu-operator-driver-upgrades-on-kserve-clusters)
+- [Back up Prometheus B](#back-up-prometheus-b) · [Grafana](#grafana) · [Alertmanager](#alertmanager) · [Inhibit rules](#alertmanager-inhibit-rules) · [PromQL guide](#promql-guide) · [Package contents](#package-contents)
 
 ## Unverified
 

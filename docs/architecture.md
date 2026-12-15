@@ -109,7 +109,7 @@ requester (dry run by default).
 
 ## 3. Alerts: layers and correlation
 
-57 alerts in 7 layers. Each alert carries `layer`, `severity` and a `dashboard` link to the panel that explains it.
+56 alerts in 7 layers (54 on Prometheus A, 2 on B). Each alert carries `layer`, `severity` and a `dashboard` link to the panel that explains it.
 
 ```mermaid
 flowchart TB
