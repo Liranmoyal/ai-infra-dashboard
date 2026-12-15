@@ -152,7 +152,7 @@
     {
       "type": "stat",
       "title": "GPUs",
-      "description": "How many GPUs send metrics right now. Should match the GPUs you own; fewer means a GPU or its exporter is missing. GPUs reporting DCGM data (selected model, node, GPU). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "GPUs sending DCGM metrics now. Fewer than you own means a GPU or its exporter is missing.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -216,7 +216,7 @@
     {
       "type": "stat",
       "title": "GPUs allocated",
-      "description": "How many GPUs are held by running pods right now. Close to 'GPUs' means the fleet is fully handed out. GPU requests of running pods, joined to the GPU by UUID (a shared GPU counts once). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "GPUs held by running pods now. A shared GPU counts once.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -280,7 +280,7 @@
     {
       "type": "stat",
       "title": "Busy (fleet average)",
-      "description": "On average, how much of the time the GPUs are actually working. High is good use; low means GPUs sit idle. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "Average share of time the GPUs are working. Source: GR_ENGINE_UTIL; GPUs without profiling fall back to GPU_UTIL (degraded, rough).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -344,7 +344,7 @@
     {
       "type": "stat",
       "title": "Idle allocated GPUs",
-      "description": "GPUs that are handed out but not working, added up. For example 1.5 = one and a half GPUs wasted right now. Lower is better. Allocated GPUs times (1 - busy): the allocated capacity that is not busy now. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "Allocated GPUs not working now, in GPU equivalents (allocated x (1 - busy)). Lower is better.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -412,7 +412,7 @@
     {
       "type": "stat",
       "title": "Power draw",
-      "description": "Total electrical power the selected GPUs draw right now. Sum of DCGM_FI_DEV_BOARD_POWER_WATTS. Unit: watts. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "Total power draw of the selected GPUs.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -476,7 +476,7 @@
     {
       "type": "stat",
       "title": "GPUs with an XID",
-      "description": "GPUs that reported a driver error (XID). 'none reported' is the normal, healthy state. Any number here needs a look at the kernel log. GPUs whose last reported XID code is non-zero. The DCGM XID series exists only after a first XID since driver load, so 'none reported' is the normal state. Kernel log XIDs: Serving and platform dashboard, Kernel and operator logs row. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "GPUs whose last DCGM XID code is non-zero. 'none reported' is normal: the series appears only after a first XID.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -557,7 +557,7 @@
     {
       "type": "timeseries",
       "title": "Busy by GPU model",
-      "description": "How busy each GPU model is over time, on average. Low lines on a model nobody can get means it is held but not used. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "Average busy per GPU model over time. Source: GR_ENGINE_UTIL; GPUs without profiling fall back to GPU_UTIL (degraded, rough).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -624,7 +624,7 @@
     {
       "type": "timeseries",
       "title": "Allocated GPUs by model",
-      "description": "How many GPUs of each model are held by pods over time. GPU requests of running pods. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "GPUs held by pods per model over time.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -704,7 +704,7 @@
     {
       "type": "timeseries",
       "title": "Allocated share of GPUs by model, 30-day projection",
-      "description": "How full each GPU model is (allocated GPUs out of all its GPUs), and, dashed, where the trend of the selected range puts it 30 days later. Amber and red are the 80% and 90% capacity levels. Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). Projection = predict_linear over the selected range, 30 days ahead: a straight line through the range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Shown between 0% and 200%, and only for models that report now. Filtered by GPU model only. A view, not an alert: nothing fires on the projection. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "Allocated share of each GPU model; dashed = 30-day projection. Amber and red = capacity alert levels. Projection = straight-line trend of the selected range. A view only: no alert fires on it.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -821,7 +821,7 @@
     {
       "type": "table",
       "title": "Capacity forecast by model",
-      "description": "One row per GPU model: its GPUs, how many are allocated, the allocated share now and in 30 days if the trend of the selected range goes on. Amber at 80%, red at 90%: time to plan more GPUs. Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). Projection = predict_linear over the selected range, 30 days ahead: a straight line through the range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Shown between 0% and 200%, and only for models that report now. Filtered by GPU model only. A view, not an alert: nothing fires on the projection. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "Per GPU model: GPUs, allocated, allocated share now and in 30 days. Projection = straight-line trend of the selected range. A view only: no alert fires on it.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1063,7 +1063,7 @@
     {
       "type": "table",
       "title": "Who uses each GPU",
-      "description": "One row per GPU: who uses it, which pod and which model, and how busy it is now. Empty user = the GPU is free. Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. A GPU with no pod shows '-' for user, namespace and pod. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "One row per GPU: user, pod, model and live busy; a free GPU shows '-'. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1279,7 +1279,7 @@
     {
       "type": "table",
       "title": "GPU models",
-      "description": "One row per GPU model: how many GPUs, how many handed out, how busy, and the limits the GPUs report. 'Degraded GPUs' above 0 means busy is measured roughly for those GPUs. One row per GPU model found in the data. Degraded = busy falls back to GPU_UTIL. Limits = highest value reported by any GPU of the model. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "Per GPU model: GPUs, allocated, busy, efficiency and reported limits. Degraded GPUs = busy is a rough GPU_UTIL fallback. n/a = counter not exported by default.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -1658,7 +1658,7 @@
         {
           "type": "timeseries",
           "title": "Busy per GPU",
-          "description": "How busy each GPU is over time. A dashed orange line means the number is a rough fallback (no profiling data). Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Busy per GPU over time; dashed orange = degraded. Source: GR_ENGINE_UTIL; GPUs without profiling fall back to GPU_UTIL (degraded, rough).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1751,7 +1751,7 @@
         {
           "type": "timeseries",
           "title": "Efficiency per GPU (SM active)",
-          "description": "How much of each GPU's compute cores are active. For depth only: low here is not waste by itself. Efficiency = DCGM_FI_PROF_SM_UTIL_RATIO (formerly SM_ACTIVE), exported only with the dcgm-profiling overlay. Shown for depth only: a low value on a busy GPU (for example memory-bound LLM decoding) is not waste. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Share of each GPU's compute cores (SMs) active. Needs the dcgm-profiling overlay. Low on a busy GPU is not waste.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1818,7 +1818,7 @@
         {
           "type": "timeseries",
           "title": "Memory used per GPU",
-          "description": "How full each GPU's memory is. Near 100% risks out-of-memory errors; vLLM reserves most memory on purpose, so high is normal for model servers. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "GPU memory used. vLLM reserves most memory on purpose, so high is normal for model servers.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1905,7 +1905,7 @@
         {
           "type": "timeseries",
           "title": "Power per GPU (% of limit)",
-          "description": "Power draw compared with each GPU's power limit. Near or above 100% means the GPU is power-capped and slows down. Needs DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Power draw as a share of each GPU's power limit. Near 100% = power-capped.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1972,7 +1972,7 @@
         {
           "type": "timeseries",
           "title": "Temperature (% of slowdown)",
-          "description": "How close each GPU is to the temperature where it slows itself down to cool off. Amber and red are the GpuTemperature alert levels; hot under load is normal while it stays green. Current temperature divided by the slowdown temperature the GPU reports (recorded series gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS; a GPU that leaves it blank uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (thermal margin). n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Temperature as a share of the GPU's slowdown temperature. Amber and red = GpuTemperature alert levels.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2059,7 +2059,7 @@
         {
           "type": "timeseries",
           "title": "Temperature per GPU",
-          "description": "Temperature of each GPU over time. Compare with 'Temperature (% of slowdown)'; a steady climb means cooling trouble. Unit: degrees Celsius. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Temperature per GPU. A steady climb points at cooling trouble.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2138,7 +2138,7 @@
         {
           "type": "timeseries",
           "title": "NVLink TX per GPU",
-          "description": "How fast each GPU sends data to the other GPUs over NVLink. Only GPUs with NVLink (HGX boards) show lines. Per-GPU sum over all NVLink links (DCGM_FI_DEV_NVLINK_TX_BYTES_TOTAL, NVLink5 only, from the dcgm-profiling overlay). PCIe GPUs have no NVLink and show no series. Not checked on hardware. Unit: bytes per second. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Bytes per second each GPU sends over NVLink. PCIe GPUs show no line. NVLink5 fields of the profiling overlay; not yet checked on hardware.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2160,7 +2160,7 @@
             "defaults": {
               "unit": "Bps",
               "decimals": 1,
-              "noValue": "No NVLink on these GPUs (PCIe cards), or the overlay's NVLink fields are off",
+              "noValue": "No NVLink data (PCIe GPUs, or overlay fields off)",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
@@ -2205,7 +2205,7 @@
         {
           "type": "timeseries",
           "title": "NVLink RX per GPU",
-          "description": "How fast each GPU receives data from the other GPUs over NVLink. Only GPUs with NVLink (HGX boards) show lines. Per-GPU sum over all NVLink links (DCGM_FI_DEV_NVLINK_RX_BYTES_TOTAL, NVLink5 only, from the dcgm-profiling overlay). PCIe GPUs have no NVLink and show no series. Not checked on hardware. Unit: bytes per second. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Bytes per second each GPU receives over NVLink. PCIe GPUs show no line. NVLink5 fields of the profiling overlay; not yet checked on hardware.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2227,7 +2227,7 @@
             "defaults": {
               "unit": "Bps",
               "decimals": 1,
-              "noValue": "No NVLink on these GPUs (PCIe cards), or the overlay's NVLink fields are off",
+              "noValue": "No NVLink data (PCIe GPUs, or overlay fields off)",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
@@ -2272,7 +2272,7 @@
         {
           "type": "timeseries",
           "title": "NVLink errors per GPU",
-          "description": "NVLink link errors per second on each GPU. Flat at 0 is healthy; a steady line or any failed recovery points at a bad link. Errors per second per GPU: data-link CRC errors, replays and recoveries (Hopper fields) and NVLink5 successful and failed recoveries (Blackwell). 0 is healthy. Alerts: GpuNvlinkErrors (steady rate), GpuNvlinkRecoveryFailed (a link did not come back). Not checked on hardware. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "NVLink errors and recoveries per second per GPU. 0 is healthy. Alerts: GpuNvlinkErrors, GpuNvlinkRecoveryFailed. Not yet checked on hardware.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2338,7 +2338,7 @@
             "defaults": {
               "unit": "short",
               "decimals": 2,
-              "noValue": "No NVLink on these GPUs (PCIe cards), or the overlay's NVLink fields are off",
+              "noValue": "No NVLink data (PCIe GPUs, or overlay fields off)",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
@@ -2397,7 +2397,7 @@
         {
           "type": "stat",
           "title": "GPU nodes (count)",
-          "description": "How many nodes the cluster labels as having GPUs, whatever the filters above. Nodes labelled with GPUs by GPU feature discovery (all nodes, not filtered by the variables). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Nodes labelled as having GPUs. Not filtered by the variables.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2461,7 +2461,7 @@
         {
           "type": "stat",
           "title": "GPUs (node capacity)",
-          "description": "How many GPUs the nodes announce to Kubernetes. Should match 'GPUs' at the top; a gap means GPUs without metrics. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "GPUs the nodes announce to Kubernetes. A gap to 'GPUs' = GPUs without metrics.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2525,7 +2525,7 @@
         {
           "type": "stat",
           "title": "GPU nodes without DCGM data",
-          "description": "GPU nodes that send no GPU metrics. 0 is good; anything else means usage on that node is not counted. Nodes labelled with GPUs that have no DCGM series. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "GPU nodes sending no DCGM metrics, so their usage is not counted. 0 is good.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2593,7 +2593,7 @@
         {
           "type": "table",
           "title": "GPU nodes",
-          "description": "Every GPU node with its model, instance type, CPU, memory and GPU counts. 'NO DCGM DATA' in red means that node's GPU usage is not counted. Every node labelled by GPU feature discovery. 'NO DCGM DATA' = GPUs present but no DCGM series. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Every GPU node with model, instance type, CPU, memory and GPU counts. Red 'NO DCGM DATA' = usage not counted.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2831,7 +2831,7 @@
         {
           "type": "table",
           "title": "GPU limits",
-          "description": "Every GPU with its memory size, power limit and slowdown temperature, as the GPU itself reports them. Limits come from each GPU's own DCGM fields. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Memory size, power limit and slowdown temperature as each GPU reports them. n/a = counter not exported by default.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
