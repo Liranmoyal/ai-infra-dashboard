@@ -30,7 +30,7 @@ Two Prometheus instances (A: raw, 30 days; B: finalized hourly GPU-hours per cli
 |----------|-------|
 | Which user, namespace and model is on each GPU right now, and is it busy? | **GPU fleet** dashboard |
 | How many GPU-hours did each client hold, use and waste this month? | **GPU clients** dashboard (finalized hours, 180 days) |
-| Who holds GPUs without using them? | `ClientGpuIdle` alert and the idle ranking |
+| Who holds GPUs without using them? | `ClientGpuIdle` alert and the "Teams wasting the most GPU time" ranking |
 | Is the fleet, a GPU model or a Kueue quota at 80% / 90%? | `GpuModelCapacity`, `KueueQuotaUsage` alerts |
 | When will a GPU model reach 80% / 90%? | **GPU fleet** dashboard, Capacity forecast row (30-day linear projection) |
 | Are models answering in time (TTFT, inter-token latency, errors)? | **Serving and platform** dashboard, SLO burn-rate alerts |
@@ -44,8 +44,8 @@ Two Prometheus instances (A: raw, 30 days; B: finalized hourly GPU-hours per cli
 
 <table>
 <tr>
-<td width="50%"><b>GPU clients</b>: finalized GPU-hours per client (allocated, busy, idle), also split by GPU model, coverage and the idle ranking.<br/><br/><img src="docs/images/gpu-clients.png" alt="GPU clients dashboard"/></td>
-<td width="50%"><b>Serving and platform</b>: vLLM and llm-d request rate, TTFT, inter-token latency, queue and KV cache, plus kernel and operator logs from Loki.<br/><br/><img src="docs/images/serving-platform.png" alt="Serving and platform dashboard"/></td>
+<td width="50%"><b>GPU clients</b>: finalized GPU-hours per client (allocated, busy, idle), also split by GPU model, coverage and a ranking of the teams wasting the most.<br/><br/><img src="docs/images/gpu-clients.png" alt="GPU clients dashboard"/></td>
+<td width="50%"><b>Serving and platform</b>: vLLM and llm-d request rate, TTFT, inter-token latency, queue and KV cache, plus GPU and operator errors from Loki.<br/><br/><img src="docs/images/serving-platform.png" alt="Serving and platform dashboard"/></td>
 </tr>
 </table>
 

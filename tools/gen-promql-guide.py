@@ -146,8 +146,8 @@ inhibit_rules:
 | Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle, GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuEccDoubleBit, GpuPcieReplays, GpuPcieLinkDegraded, GpuNvlinkErrors, GpuNvlinkRecoveryFailed | DcgmExporterDown, GpuMissingFromNode, GpuMissingFromMetrics | GpuFleetFullButIdle |
 | Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked, KueueAdmissionWaitHigh | KueueReservedNotAllocated, KueueWorkloadsEvicted | KueueMetricsMissing | KueueQuotaIdle |
-| Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
-| Serving | dashboard only: KV cache usage per pod | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
+| Workload / pod | GpuMemoryUsage | dashboard only: Busy, each GPU; Real work done, each GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
+| Serving | dashboard only: Model memory use per pod (KV cache) | VllmSaturated | dashboard only: Answers: finished, cut short, failed | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
 | Client / budget | KueueQuotaUsage | KueueClientBlocked | NamespaceWithoutOwner, GpuSharedByMultiplePods, GpuResourceNotCounted | FinalizedHourMissing, FinalizedHourMissingInAgg | ClientGpuIdle, KueueQuotaIdle |
 | Monitoring | PrometheusStorage | RemoteWriteToAggFailing (pending samples) | RemoteWriteToAggFailing (failed, retried, dropped samples), PrometheusRuleFailures, PrometheusNotificationsFailing | KubeStateMetricsDown, PrometheusBadConfig, PrometheusNotIngesting, PrometheusAggBackupStale, AiInfraWatchdog, AiInfraWatchdogAgg | gap: nothing to waste |
 
@@ -161,7 +161,7 @@ problem. Tests are in `rules/tests/`.
 | GPU memory ~90% full on a vLLM pod or a workbench | vLLM preallocates GPU memory for its KV cache; TensorFlow preallocates in workbenches | Requests waiting or preempted | GpuMemoryUsage skips vllm/llm-d scrape targets (also while the scrape fails) and only warns for workbenches; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (capacity) |
 | GPU at its power limit | SW power cap under load is normal | Clock event reasons HW slowdown, power brake, thermal | GpuClockThrottle; test `test_temperature_and_clock_throttle` (power cap stays quiet) |
 | GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature (a critical throttle inhibits it in Alertmanager); test `test_temperature_and_clock_throttle` |
-| Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
+| Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models at a glance (Degraded GPUs) |
 | KV cache usage high | vLLM fills the cache under concurrency | Requests waiting for capacity, or preemptions | VllmSaturated (queue) and VllmPreempting, each on its own; KV high alone: dashboard only; test `test_vllm_queue_and_preemption_are_independent_signals` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
 | XID error | XIDs 13, 31, 43, 45, 94, 109, 137 hit one application; 108 and 147 are IGNORE in NVIDIA's catalog | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); tests `test_xid_alerts_by_cause`, `test_xid_tiers_by_catalog` |
@@ -171,9 +171,9 @@ problem. Tests are in `rules/tests/`.
 | New vLLM pod: GPU allocated, busy 0, not Ready | The model is loading | Ready pod older than 15m without metrics; idle for 2h | VllmMetricsMissing, ClientGpuIdle (2h); test `test_vllm_metrics_missing_grace_and_maintenance` |
 | GPU briefly unattributed | GPU Operator validator pods run a few minutes in operator namespaces | A namespace without owner holding GPUs for 30m | NamespaceWithoutOwner; test `test_unowned_gpu_namespace_alerts` (alerts) |
 | Kueue team borrows from its cohort | Reserved above nominal quota is borrowing within the limit | Reserved at quota plus borrowing limit with workloads waiting, or a long admission wait | KueueClientBlocked, KueueAdmissionWaitHigh; test `test_kueue_quota_blocked_and_idle` (capacity), queue ccoh (limit +Inf) never alerts |
-| Suspended Kueue job at 0 GPUs | A suspended workload reserves nothing | Workloads pending with a full quota | KueueClientBlocked; panel Pending Kueue workloads |
-| Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours without complete data (last 24h) |
-| Uneven KV cache across llm-d pods | Prefix-aware routing sends similar prompts to the same pod on purpose | Saturation on one pod | VllmSaturated is per pod; panel KV cache usage per pod |
+| Suspended Kueue job at 0 GPUs | A suspended workload reserves nothing | Workloads pending with a full quota | KueueClientBlocked; panel Jobs waiting for a GPU |
+| Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours with gaps in billing data (24h) |
+| Uneven KV cache across llm-d pods | Prefix-aware routing sends similar prompts to the same pod on purpose | Saturation on one pod | VllmSaturated is per pod; panel Model memory use per pod (KV cache) |
 | Remote write sent timestamp lags | Only the hourly _v1 series are sent | Failed or pending samples, prometheus-agg down | RemoteWriteToAggFailing; test `test_remote_write_to_agg_failing` (health) |
 | Inference GPU memory full, no vLLM | Triton, TGI or a custom runtime does not preallocate like vLLM | The same memory alert as any pod | GpuMemoryUsage; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (ftriton) |
 """
@@ -830,7 +830,7 @@ EXPLAIN = {
                "`* on (cluster_queue) group_left (client) cluster_queue:client:info`: the queue's client.",
                "`and on () count(gpu:non_kueue_holder:info)`: only while some GPU is held outside Kueue. `for: 15m`."],
         labels="namespace, pod, cluster_queue, client",
-        pitfalls="It does not name the holders (there may be many); the description points to the GPU assignments "
+        pitfalls="It does not name the holders (there may be many); the description points to the \"Who is using which GPU\" "
                  "table on the GPU fleet dashboard."),
     "AiInfraWatchdog": dict(
         steps=["`vector(1)`: always fires."], labels="none",
