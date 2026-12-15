@@ -410,6 +410,12 @@ For one elsewhere, use `host:port` and add `scheme`, `path_prefix`, `tls_config`
 
 To try the delivery without a real Alertmanager, `examples/alertmanager/alertmanager.yaml` is a test Alertmanager (upstream image pinned by digest, the inhibit rules below, receivers that deliver nowhere): `oc -n ai-infra-monitoring apply -f examples/alertmanager/alertmanager.yaml`, then read `/api/v2/alerts` on port 9093. It is not part of `manifests/base`.
 
+Every alert has a `runbook_url` annotation that points to its section in [docs/runbooks.md](docs/runbooks.md) on GitHub. The file also ships in the tarball. On a closed network, point the links at an internal mirror with one command (GNU sed; on macOS `sed -i ''`), then apply as usual:
+
+```bash
+sed -i 's|https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md|https://git.example.internal/ai-infra-dashboard/docs/runbooks.md|' rules/*.rules.yaml rules/agg/*.rules.yaml rules/tests/*.test.yaml tools/check-alerts.py
+```
+
 ### Option: the OpenShift built-in Alertmanager
 
 `alertmanager-main` in `openshift-monitoring` can be the target, but it is not open to the namespace. It answers only on HTTPS (`alertmanager-main.openshift-monitoring.svc:9094`, a kube-rbac-proxy; plain HTTP gets 400, no token gets 401) and authorizes the caller's bearer token against `alertmanagers/api` named `main` in `openshift-monitoring`. The `prometheus` service account here has no such right. Needed:
@@ -450,4 +456,4 @@ Never inhibit `AiInfraWatchdog` (Prometheus A) or `AiInfraWatchdogAgg` (Promethe
 
 ## Package contents
 
-`manifests/`, `dashboards/`, `rules/`, `tools/`, `docs/promql-guide.md`, `images.txt`, this file, all from the committed state of the repository. `tools/` also holds the generators and checks (`gen-*.py`, `check-alerts.py`) that you only need to change rules or dashboards. Check the tarball with the `.sha256` file next to it before you carry it in: `shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256` (or `sha256sum -c`).
+`manifests/`, `dashboards/`, `rules/`, `tools/`, `docs/promql-guide.md`, `docs/runbooks.md`, `images.txt`, this file, all from the committed state of the repository. `tools/` also holds the generators and checks (`gen-*.py`, `check-alerts.py`) that you only need to change rules or dashboards. Check the tarball with the `.sha256` file next to it before you carry it in: `shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256` (or `sha256sum -c`).

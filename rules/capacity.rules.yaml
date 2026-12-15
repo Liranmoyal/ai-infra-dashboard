@@ -206,6 +206,7 @@ groups:
           summary: GPU model {{ $labels.modelName }} is {{ $value | humanizePercentage }} allocated
           description: '{{ $value | humanizePercentage }} of the {{ $labels.modelName }} GPUs are allocated, at or above the critical level. The allocated GPUs are {{ range query (printf "model:gpu_allocated_busy:ratio{modelName=%q}" $labels.modelName) }}{{ .Value | humanizePercentage }}{{ end }} busy. New GPU pods of this model will stay Pending. If busy is low, reclaim idle GPUs before adding nodes.'
           dashboard: /d/gpu-fleet/gpu-fleet?var-model={{ $labels.modelName }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumodelcapacity
 
       # Alert: most GPUs of a model are allocated.
       - alert: GpuModelCapacity
@@ -221,6 +222,7 @@ groups:
           summary: GPU model {{ $labels.modelName }} is {{ $value | humanizePercentage }} allocated
           description: '{{ $value | humanizePercentage }} of the {{ $labels.modelName }} GPUs are allocated, at or above the warning level. Plan capacity or reclaim idle GPUs.'
           dashboard: /d/gpu-fleet/gpu-fleet?var-model={{ $labels.modelName }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumodelcapacity
 
       # Alert: the GPUs of a model are almost all allocated, but they do little work.
       - alert: GpuFleetFullButIdle
@@ -236,6 +238,7 @@ groups:
           summary: GPU model {{ $labels.modelName }} is full but only {{ $value | humanizePercentage }} busy
           description: 'The {{ $labels.modelName }} GPUs are allocated at or above the critical level, but the allocated GPUs are only {{ $value | humanizePercentage }} busy{{ if eq $labels.degraded "true" }} (approximate, some GPUs have no profiling metrics and busy uses GPU_UTIL, which overstates use){{ end }}. Reclaim idle GPUs (see the idle clients) before buying more.'
           dashboard: /d/gpu-fleet/gpu-fleet?var-model={{ $labels.modelName }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpufleetfullbutidle
 
       # Alert: a team has reserved all its GPU quota, including what it may borrow, and its jobs wait.
       # Only a warning and only after 2 hours: a team at its quota with work queued is the quota
@@ -255,6 +258,7 @@ groups:
           summary: Client {{ $labels.client }} has used up its Kueue GPU quota and has jobs waiting
           description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU ceiling (quota plus the borrowing it may use) and has workloads waiting for more than 2 hours. This is the quota working as designed, but the team cannot start new GPU jobs. Raise the quota or the borrowing limit, lend through a cohort, or finish idle jobs.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueueclientblocked
 
       # Alert: workloads of a ClusterQueue wait long to be admitted.
       # p90 over the last 2 hours (cluster_queue:kueue_admission_wait_seconds:p90) above 30 minutes.
@@ -273,6 +277,7 @@ groups:
           summary: Client {{ $labels.client }} waits long for Kueue to admit its jobs
           description: The slowest tenth of the workloads admitted by ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}) waited {{ $value | humanizeDuration }} or more in the last 2 hours. Quota or the cohort has no free GPUs for them. Check the pending workloads of the queue, raise the quota or the borrowing limit, or reclaim idle GPUs.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueueadmissionwaithigh
 
       # Alert: Kueue evicted several workloads of a ClusterQueue in the last hour.
       # Evictions include preemption by a higher priority or by the owner of lent quota, which is
@@ -289,6 +294,7 @@ groups:
           summary: Kueue evicted workloads of client {{ $labels.client }} (reason {{ $labels.reason }})
           description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}) had about {{ $value | humanize }} workloads evicted in the last hour, reason {{ $labels.reason }}. Reason Preempted means higher priority work or the owner of lent quota took the GPUs; their jobs restart and lose progress without checkpoints. Check priorities and cohort lending.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueueworkloadsevicted
 
       # Alert: a team's Kueue GPU quota is mostly or fully reserved, and nothing waits yet.
       # Only a warning: a full quota is what a quota is for. Full with workloads
@@ -311,6 +317,7 @@ groups:
           summary: Client {{ $labels.client }} has reserved {{ $value | humanizePercentage }} of its Kueue GPU quota
           description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU ceiling (quota plus the borrowing it may use), at or above the warning level. Nothing waits yet; when a workload has to wait, KueueClientBlocked fires instead. Talk to the team about the quota.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueuequotausage
 
       # Alert: a team's quota is almost fully reserved, but the reserved GPUs do little work.
       # Idle share = client:kueue_gpu_reserved_not_busy:sum / client:kueue_gpu_reserved:sum
@@ -333,6 +340,7 @@ groups:
           summary: Client {{ $labels.client }} holds its full Kueue quota but its reserved GPUs are mostly idle
           description: Client {{ $labels.client }} has reserved at least the critical share of its Kueue GPU quota, but {{ $value | humanizePercentage }} of the reserved GPUs are not busy (this includes admitted workloads with no running pod). Ask the team to finish idle jobs before raising the quota.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueuequotaidle
 
       # Alert: a GPU's memory is almost full (vLLM model pods and workbenches are left out).
       # vLLM reserves most GPU memory on purpose. A pod counts as vLLM when it is
@@ -355,6 +363,7 @@ groups:
           summary: GPU {{ $labels.UUID }} memory is {{ $value | humanizePercentage }} full
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use. The next allocation may fail with out-of-memory. Ask the owner to lower batch size or move to a bigger GPU.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumemoryusage
 
       # Alert: a GPU's memory is mostly full, or a workbench's GPU memory is almost full (vLLM model pods are left out).
       - alert: GpuMemoryUsage
@@ -376,6 +385,7 @@ groups:
           summary: GPU {{ $labels.UUID }} memory is {{ $value | humanizePercentage }} full
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use, at or above the warning level.{{ if eq $labels.workload_type "workbench" }} Workbench frameworks such as TensorFlow reserve most GPU memory at start, so this alone is not a problem.{{ end }}
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumemoryusage
 
       # Alert: a GPU slows its clocks because of a hardware fault or power brake.
       # Quiet unless the dcgm-profiling overlay exports DCGM_FI_DEV_CLOCKS_EVENT_REASONS.
@@ -392,6 +402,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} is throttled ({{ $labels.reason }})
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), runs at reduced clocks because of {{ $labels.reason }}. This points to a power supply, cooling or board fault. Drain the node and open a hardware case. Needs DCGM_FI_DEV_CLOCKS_EVENT_REASONS from the dcgm-profiling overlay.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuclockthrottle
 
       # Alert: a GPU slows its clocks because it is too hot.
       - alert: GpuClockThrottle
@@ -411,6 +422,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} is throttled ({{ $labels.reason }})
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), runs at reduced clocks because of {{ $labels.reason }}. Check cooling and airflow of the node. Running at the power limit (SW power cap) is normal and does not alert. Needs DCGM_FI_DEV_CLOCKS_EVENT_REASONS from the dcgm-profiling overlay.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuclockthrottle
 
       # Alert: a GPU is very close to its slowdown temperature.
       - alert: GpuTemperature
@@ -426,6 +438,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} is at {{ $value | humanizePercentage }} of its slowdown temperature
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), is at {{ $value | humanizePercentage }} of the temperature where it slows down. Check cooling and airflow now.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gputemperature
 
       # Alert: a GPU runs hot. Never masked by another alert; a critical throttle on the
       # same GPU inhibits it in Alertmanager (README, inhibit rules).
@@ -446,6 +459,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} is at {{ $value | humanizePercentage }} of its slowdown temperature
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), is at {{ $value | humanizePercentage }} of the temperature where it slows down. Hot under load is normal; check airflow if it stays here.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gputemperature
 
       # Alert: a Prometheus disk is almost full.
       - alert: PrometheusStorage
@@ -459,6 +473,7 @@ groups:
           summary: '{{ $labels.job }} has used {{ $value | humanizePercentage }} of its disk'
           description: '{{ $labels.job }} has used {{ $value | humanizePercentage }} of its PVC. When it is full, Prometheus stops writing. Losing prometheus-agg means losing the finalized billing data (6 months). Grow the PVC (STORAGE_RAW / STORAGE_AGG in params.env) or shorten retention now.'
           dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusstorage
 
       # Alert: a Prometheus disk is mostly full.
       - alert: PrometheusStorage
@@ -474,3 +489,4 @@ groups:
           summary: '{{ $labels.job }} has used {{ $value | humanizePercentage }} of its disk'
           description: '{{ $labels.job }} has used {{ $value | humanizePercentage }} of its PVC. prometheus-agg holds the finalized billing data (6 months): losing it means losing billing history. Plan to grow the PVC (STORAGE_RAW / STORAGE_AGG in params.env).'
           dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusstorage

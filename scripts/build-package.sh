@@ -16,7 +16,7 @@ trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$name"
 
 # Sandbox-only developer scripts stay out (they target the sandbox cluster; the README does not use them).
-git archive --format=tar HEAD -- manifests dashboards rules tools README.md docs/promql-guide.md \
+git archive --format=tar HEAD -- manifests dashboards rules tools README.md docs/promql-guide.md docs/runbooks.md \
   ':(exclude)tools/sandbox.sh' ':(exclude)tools/operators.sh' ':(exclude)tools/capture-dcgm.sh' |
   tar -x -C "$stage/$name"
 

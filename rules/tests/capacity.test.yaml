@@ -57,6 +57,7 @@ tests:
               summary: GPU model M85 is 85% allocated
               description: 85% of the M85 GPUs are allocated, at or above the warning level. Plan capacity or reclaim idle GPUs.
               dashboard: /d/gpu-fleet/gpu-fleet?var-model=M85
+              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumodelcapacity
           - exp_labels:
               severity: critical
               layer: platform
@@ -65,6 +66,7 @@ tests:
               summary: GPU model M95 is 95% allocated
               description: 95% of the M95 GPUs are allocated, at or above the critical level. The allocated GPUs are 10% busy. New GPU pods of this model will stay Pending. If busy is low, reclaim idle GPUs before adding nodes.
               dashboard: /d/gpu-fleet/gpu-fleet?var-model=M95
+              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumodelcapacity
 
   - name: test_kueue_quota_blocked_and_idle
     interval: 1m
