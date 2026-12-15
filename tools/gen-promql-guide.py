@@ -832,6 +832,22 @@ EXPLAIN = {
         labels="namespace, pod, cluster_queue, client",
         pitfalls="It does not name the holders (there may be many); the description points to the GPU assignments "
                  "table on the GPU fleet dashboard."),
+    "GpuPodRestarting": dict(
+        steps=["`increase(kube_pod_container_status_restarts_total[30m]) >= 3`: three restarts in 30 minutes.",
+               "`or` a restart in 30 minutes (`> 0`) `and` `kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\"} == 1`.",
+               "`and on (namespace, pod, container)` requests of `nvidia_com_gpu` above 0: GPU pods only.",
+               "`* on (namespace) group_left (client) namespace:client:info`: the namespace's client. `for: 5m`."],
+        labels="namespace, pod, container, client",
+        pitfalls="A namespace without a client label drops out of the join (NamespaceWithoutOwner covers it). The "
+                 "OOMKilled reason stays after the restart, so only the 30m restart window ends the alert."),
+    "GpuPodUnschedulable": dict(
+        steps=["`kube_pod_status_unschedulable == 1`: PodScheduled false with reason Unschedulable.",
+               "`and on (namespace, pod)` requests of `nvidia_com_gpu` above 0: GPU pods only.",
+               "`unless on (namespace, pod)` the Kueue cluster-queue-name label: Kueue pods are left to "
+               "KueueReservedNotAllocated.",
+               "`* on (namespace) group_left (client) namespace:client:info`: the client. `for: 15m`."],
+        labels="namespace, pod, client",
+        pitfalls="A pod gated by Kueue (SchedulingGated) has no Unschedulable condition, so it never matches."),
     "AiInfraWatchdog": dict(
         steps=["`vector(1)`: always fires."], labels="none",
         pitfalls="Route to a dead man's switch; its silence means Prometheus A or the alert path is down. "

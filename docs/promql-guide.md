@@ -2350,6 +2350,72 @@ Labels out: namespace, pod, cluster_queue, client.
 
 Pitfalls: It does not name the holders (there may be many); the description points to the GPU assignments table on the GPU fleet dashboard.
 
+### `GpuPodRestarting`
+
+Alert (warning). Alert: a container of a GPU pod restarted 3+ times in 30m, or restarted in 30m and was last OOMKilled.
+
+```promql
+  group by (namespace, pod, container) (
+        (
+            (
+              max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[30m])) >= 3
+            )
+          or
+            (
+                max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[30m])) > 0
+              and
+                max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{job="kube-state-metrics", reason="OOMKilled"}) == 1
+            )
+        )
+      and on (namespace, pod, container)
+        kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+  )
+* on (namespace) group_left (client)
+  topk by (namespace) (1, namespace:client:info)
+```
+
+Fires after the condition holds for 5m.
+
+How it works:
+
+- `increase(kube_pod_container_status_restarts_total[30m]) >= 3`: three restarts in 30 minutes.
+- `or` a restart in 30 minutes (`> 0`) `and` `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1`.
+- `and on (namespace, pod, container)` requests of `nvidia_com_gpu` above 0: GPU pods only.
+- `* on (namespace) group_left (client) namespace:client:info`: the namespace's client. `for: 5m`.
+
+Labels out: namespace, pod, container, client.
+
+Pitfalls: A namespace without a client label drops out of the join (NamespaceWithoutOwner covers it). The OOMKilled reason stays after the restart, so only the 30m restart window ends the alert.
+
+### `GpuPodUnschedulable`
+
+Alert (warning). Alert: a pod that requests GPUs is Unschedulable for 15m. Kueue-managed pods are left to
+
+```promql
+  (
+        group by (namespace, pod) (kube_pod_status_unschedulable{job="kube-state-metrics"} == 1)
+      and on (namespace, pod)
+        kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+    unless on (namespace, pod)
+      kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""}
+  )
+* on (namespace) group_left (client)
+  topk by (namespace) (1, namespace:client:info)
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `kube_pod_status_unschedulable == 1`: PodScheduled false with reason Unschedulable.
+- `and on (namespace, pod)` requests of `nvidia_com_gpu` above 0: GPU pods only.
+- `unless on (namespace, pod)` the Kueue cluster-queue-name label: Kueue pods are left to KueueReservedNotAllocated.
+- `* on (namespace) group_left (client) namespace:client:info`: the client. `for: 15m`.
+
+Labels out: namespace, pod, client.
+
+Pitfalls: A pod gated by Kueue (SchedulingGated) has no Unschedulable condition, so it never matches.
+
 ### `PrometheusBadConfig`
 
 Alert (critical). Alert: Prometheus A cannot load its configuration or rule files.

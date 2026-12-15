@@ -156,7 +156,7 @@ Placeholders for the team to decide. After a rule change, run `make check` and a
 | --- | --- | --- |
 | `ClientGpuIdle` | `rules/alerts.rules.yaml` (and `rules/tests/alerts.test.yaml`) | `idle_threshold` 0.05, `idle_for` 2h |
 | Serving success SLO | `serving:slo:ratio`, top of `rules/serving.rules.yaml` | 99% |
-| Serving latency SLO | `serving:latency_slo:ratio`; the 2.5 s and 0.1 s limits are `le` literals in the two `*_good` records | 95% |
+| Serving latency SLO | `serving:latency_slo:ratio`; the 2.5 s and 0.1 s limits are `le` literals in the two `*_good` records | 95%. The limits (2.5 s time to first token, 0.1 s inter-token) and the 95% target are starting defaults: set them per workload |
 | `GpuNvlinkErrors` | `rules/alerts.rules.yaml` | 0.05 errors per second on one counter for 30 minutes |
 | `GpuPcieReplays` | `rules/alerts.rules.yaml` | 0.05 replays per second |
 | Capacity levels | `capacity:warning:ratio`, `capacity:critical:ratio` in `rules/capacity.rules.yaml` | 80%, 90% |

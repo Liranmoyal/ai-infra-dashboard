@@ -635,3 +635,82 @@ tests:
       - expr: count(ALERTS{alertname="Watchdog"})
         eval_time: 3m
         exp_samples: []
+
+  # gpu-a crash-loops (4 restarts in 30m). gpu-oom restarted once and was OOMKilled.
+  # gpu-calm restarted once, no OOM. cpu-loop restarts 4 times but asks for no GPU.
+  - name: test_gpu_pod_restarting
+    interval: 1m
+    input_series:
+      - series: 'namespace:client:info{namespace="aid-demo", client="demo-team"}'
+        values: '1x60'
+      - series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="aid-demo", pod="gpu-a", container="c"}'
+        values: '0+1x10 10+0x50'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="gpu-a", container="c", resource="nvidia_com_gpu"}'
+        values: '1x60'
+      - series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="aid-demo", pod="gpu-oom", container="c"}'
+        values: '0x9 1x51'
+      - series: 'kube_pod_container_status_last_terminated_reason{job="kube-state-metrics", namespace="aid-demo", pod="gpu-oom", container="c", reason="OOMKilled"}'
+        values: '1x60'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="gpu-oom", container="c", resource="nvidia_com_gpu"}'
+        values: '1x60'
+      - series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="aid-demo", pod="gpu-calm", container="c"}'
+        values: '0x9 1x51'
+      - series: 'kube_pod_container_status_last_terminated_reason{job="kube-state-metrics", namespace="aid-demo", pod="gpu-calm", container="c", reason="Error"}'
+        values: '1x60'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="gpu-calm", container="c", resource="nvidia_com_gpu"}'
+        values: '1x60'
+      - series: 'kube_pod_container_status_restarts_total{job="kube-state-metrics", namespace="aid-demo", pod="cpu-loop", container="c"}'
+        values: '0+1x10 10+0x50'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: GpuPodRestarting
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: workload, namespace: aid-demo, pod: gpu-a, container: c, client: demo-team}
+            exp_annotations:
+              summary: Container c of GPU pod aid-demo/gpu-a keeps restarting
+              description: Container c in aid-demo/gpu-a (client demo-team) restarted 3 or more times in 30 minutes, or restarted and was last OOMKilled.
+              dashboard: /d/gpu-clients/gpu-clients
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupodrestarting
+          - exp_labels: {severity: warning, layer: workload, namespace: aid-demo, pod: gpu-oom, container: c, client: demo-team}
+            exp_annotations:
+              summary: Container c of GPU pod aid-demo/gpu-oom keeps restarting
+              description: Container c in aid-demo/gpu-oom (client demo-team) restarted 3 or more times in 30 minutes, or restarted and was last OOMKilled.
+              dashboard: /d/gpu-clients/gpu-clients
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupodrestarting
+      # 50m: the restarts left the 30m window, quiet.
+      - eval_time: 55m
+        alertname: GpuPodRestarting
+        exp_alerts: []
+
+  # gpu-stuck is Unschedulable and asks for a GPU: fires. kueue-pod is the same but under
+  # Kueue (KueueReservedNotAllocated's): quiet. cpu-stuck asks for no GPU: quiet.
+  - name: test_gpu_pod_unschedulable
+    interval: 1m
+    input_series:
+      - series: 'namespace:client:info{namespace="aid-demo", client="demo-team"}'
+        values: '1x30'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="aid-demo", pod="gpu-stuck"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="gpu-stuck", container="c", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="aid-demo", pod="kueue-pod"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="aid-demo", pod="kueue-pod", container="c", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="aid-demo", pod="kueue-pod", label_kueue_x_k8s_io_cluster_queue_name="demo-team"}'
+        values: '1x30'
+      - series: 'kube_pod_status_unschedulable{job="kube-state-metrics", namespace="aid-demo", pod="cpu-stuck"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: GpuPodUnschedulable
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: GpuPodUnschedulable
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: scheduling, namespace: aid-demo, pod: gpu-stuck, client: demo-team}
+            exp_annotations:
+              summary: GPU pod aid-demo/gpu-stuck cannot be scheduled
+              description: Pod aid-demo/gpu-stuck (client demo-team) requests GPUs and has been Unschedulable for 15 minutes.
+              dashboard: /d/gpu-fleet/gpu-fleet
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupodunschedulable
