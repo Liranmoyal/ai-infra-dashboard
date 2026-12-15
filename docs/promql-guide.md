@@ -3363,7 +3363,7 @@ How it works:
 
 Labels out: none.
 
-Pitfalls: Fires alone when A evaluated the hour but it never reached B (B down at hh:00, then A restarted). Re-sync the hour from A while A still keeps it (README).
+Pitfalls: Fires alone when A evaluated the hour but it never reached B (B down at hh:00, then A restarted). Re-sync the hour from A while A still keeps it (docs/operations.md).
 
 ### `AiInfraWatchdogAgg`
 

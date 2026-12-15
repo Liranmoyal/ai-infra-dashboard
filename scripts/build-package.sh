@@ -2,7 +2,7 @@
 # Build ai-infra-dashboard-<version>.tar.gz (and .tar.gz.sha256) for the closed network. Makes no network calls.
 # The content is `git archive` of HEAD, never the working tree, so uncommitted or untracked files cannot ship.
 # images.txt = every image in the rendered base and overlays, pinned by digest; the build fails otherwise.
-# The image blobs themselves are not bundled: mirror images.txt (see README.md).
+# The image blobs themselves are not bundled: mirror images.txt (see docs/install.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,6 +17,7 @@ mkdir "$stage/$name"
 
 # Sandbox-only developer scripts stay out (they target the sandbox cluster; the README does not use them).
 git archive --format=tar HEAD -- manifests dashboards rules tools README.md docs/promql-guide.md docs/runbooks.md \
+  docs/install.md docs/operations.md docs/limitations.md docs/architecture.md \
   ':(exclude)tools/sandbox.sh' ':(exclude)tools/operators.sh' ':(exclude)tools/capture-dcgm.sh' |
   tar -x -C "$stage/$name"
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** kustomize, Prometheus (`promtool`), kube-state-metrics, Grafana, Loki (read-only), bash, `jq`, `oc`.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-gpu-usage-dashboard-design.md`
+**Spec:** `docs/dev/superpowers/specs/2026-12-14-gpu-usage-dashboard-design.md`
 
 ## Global Constraints
 
@@ -68,14 +68,14 @@ README.md
 
 ### Task 2: Sandbox access and operator update
 
-**Files:** Create `tools/sandbox.sh`, `tools/operators.sh`, `docs/sandbox-versions.md`.
+**Files:** Create `tools/sandbox.sh`, `tools/operators.sh`, `docs/dev/sandbox-versions.md`.
 
 **Interfaces:** Produces `tools/sandbox.sh <oc args...>`: runs `oc <args>` on the bastion over SSH with key auth (`BASTION` env, default `lab-user@bastion.22w5c.sandbox5154.opentlc.com`); exits non-zero if SSH or `oc` fails. Produces `tools/operators.sh list|update`.
 
 - [ ] **Step 1:** The user installs their SSH key once (`ssh-copy-id`); the agent never types the password. Write `sandbox.sh`; run `tools/sandbox.sh get nodes`; expected: the single node, `Ready`.
 - [ ] **Step 2:** `operators.sh list`, read-only: for every Subscription print current CSV, channel, and the default channel and head version from its PackageManifest. Run it; expected: a table the user can read.
 - [ ] **Step 3:** `operators.sh update`: for each Subscription move to the PackageManifest default channel when it differs, then approve pending InstallPlans. Ask for confirmation before it runs the first time. It may restart GPU driver pods on the single node; acceptable on the sandbox.
-- [ ] **Step 4:** Run `update`, wait, then `operators.sh list`; expected: every CSV `Succeeded` and at head version. Record versions in `docs/sandbox-versions.md` (note whether OpenShift AI still differs from the 3.4.2 target).
+- [ ] **Step 4:** Run `update`, wait, then `operators.sh list`; expected: every CSV `Succeeded` and at head version. Record versions in `docs/dev/sandbox-versions.md` (note whether OpenShift AI still differs from the 3.4.2 target).
 - [ ] **Step 5:** Commit.
 
 ### Task 3: Real metric fixtures from the sandbox

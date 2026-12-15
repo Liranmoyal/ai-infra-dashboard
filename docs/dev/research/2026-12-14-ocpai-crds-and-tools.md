@@ -1,7 +1,7 @@
 # OpenShift AI CRDs, operator metrics and external tools for the GPU dashboards (research, 2026-12-14)
 
 Scope: what OpenShift AI 3.x state can be brought into our stack (Prometheus A/B and the three Grafana dashboards)
-and which external tools are worth adding. This builds on `docs/research/2026-12-14-llm-agent-observability.md`
+and which external tools are worth adding. This builds on `docs/dev/research/2026-12-14-llm-agent-observability.md`
 (vLLM, llm-d, DCGM, MaaS, the user↔model options). That material is not repeated here.
 
 How claims are marked:
@@ -359,7 +359,7 @@ Open source vs Enterprise [S10][S11][S12]:
 ### 5.2 User identity
 
 - Virtual keys (`sk-...`, stored hashed in Postgres) belong to an internal user, a team and an organization. Budgets and rpm/tpm limits are enforced on each of them. `end_user` is the OpenAI `user` field or a header: client-asserted, not authenticated [S10]. It is off in Prometheus by default (`enable_end_user_cost_tracking_prometheus_only`) and capped at 10000 series per metric.
-- OIDC/JWT from Keycloak: possible, but Enterprise [S12]. The sandbox runs Red Hat build of Keycloak 26.6.9 (`docs/sandbox-versions.md`).
+- OIDC/JWT from Keycloak: possible, but Enterprise [S12]. The sandbox runs Red Hat build of Keycloak 26.6.9 (`docs/dev/sandbox-versions.md`).
 - The OpenShift OAuth server issues opaque `sha256~` tokens, not JWTs, so LiteLLM cannot validate them as JWTs. You would need Keycloak, or OpenShift 4.20 external OIDC **(uncertain for the target)**.
 - Without Enterprise, the open-source path is one virtual key per user or team, issued by an admin or a self-service UI. That is a second identity store next to OpenShift.
 
@@ -459,4 +459,4 @@ Alerts: `IsvcNotReady` (`isvc:not_ready:bool` for 15m), `NotebookGpuIdle` (feeds
 - [S14] LiteLLM Helm values: https://github.com/BerriAI/litellm/blob/main/litellm/deploy/helm/litellm/values.yaml ; offline cost map: https://github.com/BerriAI/litellm/blob/main/litellm/litellm_core_utils/get_model_cost_map.py
 - [S15] Langfuse self-hosting architecture (release v4.98.0, 2026-12-11): https://langfuse.com/self-hosting
 - [S16] OpenCost GPU allocation (`DCGM_FI_PROF_GR_ENGINE_ACTIVE`), release v1.121.5: https://github.com/opencost/opencost/blob/develop/pkg/costmodel/allocation_helpers.go , https://github.com/opencost/opencost/blob/develop/pkg/costmodel/metrics.go
-- MaaS, Kuadrant, Envoy AI Gateway, llm-d, vLLM, DCGM: see sources S11–S35 in `docs/research/2026-12-14-llm-agent-observability.md`.
+- MaaS, Kuadrant, Envoy AI Gateway, llm-d, vLLM, DCGM: see sources S11–S35 in `docs/dev/research/2026-12-14-llm-agent-observability.md`.

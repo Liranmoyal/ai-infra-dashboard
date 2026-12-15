@@ -183,7 +183,7 @@ vLLM ignores the OpenAI `user` field (source comment: "this will be ignored by v
 1. **Now (no new components):** option A. Client-level prompt/generation tokens per model, finalized hourly next to the GPU-hours, in the 180d Prometheus.
    Label it honestly: "tokens served by models owned by client X".
 2. **Per-user / per-key:** adopt **MaaS** (option C) for shared models. It is the Red Hat-supported path on RHOAI 3.4+ (the sandbox runs 3.5.6), is built on
-   Kuadrant/RHCL, which is already partly present (Authorino operator v1.4.5 in `docs/sandbox-versions.md`), and is fully mirrorable.
+   Kuadrant/RHCL, which is already partly present (Authorino operator v1.4.5 in `docs/dev/sandbox-versions.md`), and is fully mirrorable.
    Keep `metrics.captureUser: false` and put per-user detail in **Loki** via the usage access logs (`logs.captureUser` set by your privacy decision).
    Prometheus then keeps only `subscription`/`organization_id`/`model`. This matches Red Hat's own direction (metrics → structured access logs) [S20][S24].
 3. **llm-d models:** have the gateway inject `x-llm-d-inference-fairness-id = <client>` from verified claims. That gives tenant-level in/out token

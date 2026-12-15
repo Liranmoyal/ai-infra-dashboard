@@ -22,7 +22,7 @@ groups:
     interval: 1m
     rules:
       # Alert: a client holds GPUs that stay almost idle.
-      # PLACEHOLDER, team to decide (see README): idle_threshold = 0.05 (busy
+      # PLACEHOLDER, team to decide (see docs/operations.md): idle_threshold = 0.05 (busy
       # below 5% of allocated GPUs) and idle_for = 2h. Change
       # rules/tests/alerts.test.yaml with them.
       # The 2h duration also covers a vLLM pod loading its model (allocated,
