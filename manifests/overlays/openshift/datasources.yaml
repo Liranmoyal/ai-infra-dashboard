@@ -1,0 +1,51 @@
+# Grafana data sources. ${...} values come from the grafana container environment (params.env, Secret loki-token).
+apiVersion: 1
+datasources:
+  - name: prometheus-raw
+    uid: prometheus-raw
+    type: prometheus
+    access: proxy
+    url: http://prometheus-raw:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 30s
+  - name: prometheus-agg
+    uid: prometheus-agg
+    type: prometheus
+    access: proxy
+    url: http://prometheus-agg:9090
+    editable: false
+    jsonData:
+      timeInterval: 30s
+  - name: loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: ${LOKI_URL}
+    editable: false
+    jsonData:
+      # The OpenShift service CA signs the in-cluster LokiStack gateway; for another Loki, change this block.
+      tlsAuthWithCACert: true
+      httpHeaderName1: X-Scope-OrgID
+      httpHeaderName2: Authorization
+    secureJsonData:
+      tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
+      httpHeaderValue1: ${LOKI_TENANT}
+      httpHeaderValue2: Bearer ${LOKI_TOKEN}
+  # LokiStack serves each tenant on its own path, so the application tenant (vLLM, operators outside
+  # openshift-*) needs its own data source. Same token.
+  - name: loki-application
+    uid: loki-application
+    type: loki
+    access: proxy
+    url: ${LOKI_APP_URL}
+    editable: false
+    jsonData:
+      tlsAuthWithCACert: true
+      httpHeaderName1: X-Scope-OrgID
+      httpHeaderName2: Authorization
+    secureJsonData:
+      tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
+      httpHeaderValue1: ${LOKI_APP_TENANT}
+      httpHeaderValue2: Bearer ${LOKI_TOKEN}

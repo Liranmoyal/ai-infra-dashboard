@@ -17,6 +17,8 @@ otherwise.
 
 ## Platform versions and layouts
 
+- **Kubernetes other than OpenShift**: tested only on kind without GPUs (install, Grafana login, dashboards, rules
+  without errors). No GPU Operator, Kueue, Loki, Ingress or backup there, so GPU attribution was not seen live.
 - **llm-d on OpenShift AI 3.4.2**: checked on 3.5.6 (one replica, no prefill/decode split, so no routing sidecar;
   vLLM engine on HTTPS 8000, EPP checks a bearer token on 9090) and 3.6.0-ea.2 (two replicas on 4x L4: same jobs and
   names, even router split, tokens per client and per-GPU attribution correct). 3.4.2 may differ.

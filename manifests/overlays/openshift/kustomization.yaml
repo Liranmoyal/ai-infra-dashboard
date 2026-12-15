@@ -1,0 +1,21 @@
+# OpenShift: the base plus OpenShift sign-in for Grafana (oauth-proxy sidecar, Route, service-ca serving
+# certificate) and the service CA for the in-cluster LokiStack. No fixed UIDs: restricted-v2 assigns them.
+#   kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/overlays/openshift | oc apply --server-side -f -
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ai-infra-monitoring
+
+resources:
+  - ../../base
+  - route.yaml
+  - grafana-auth.yaml
+
+patches:
+  - path: grafana-patch.yaml
+
+configMapGenerator:
+  # The base data sources plus the OpenShift service CA (tests/check-manifests.sh keeps the two files in step).
+  - name: grafana-provisioning
+    behavior: merge
+    files:
+      - datasources.yaml

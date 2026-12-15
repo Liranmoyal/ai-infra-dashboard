@@ -1,0 +1,6 @@
+{"items": [
+  {"metadata": {"namespace": "team-a", "name": "train"}, "spec": {"containers": [{"resources": {"limits": {"nvidia.com/gpu": "1"}}}]}},
+  {"metadata": {"namespace": "team-b", "name": "serve"}, "spec": {"containers": [{"resources": {"requests": {"nvidia.com/gpu": "2"}, "limits": {"nvidia.com/gpu": "2"}}}]}},
+  {"metadata": {"namespace": "team-c", "name": "nb"}, "spec": {"initContainers": [{"resources": {"limits": {"nvidia.com/gpu": "1"}}}], "containers": [{}]}},
+  {"metadata": {"namespace": "web", "name": "cpu-only"}, "spec": {"containers": [{"resources": {"limits": {"cpu": "1"}}}]}}
+]}

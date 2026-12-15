@@ -1,0 +1,20 @@
+# Kubernetes (any distribution with the NVIDIA GPU Operator): the base plus Grafana's built-in login and pod
+# security contexts. Create Secret grafana-admin first (install.sh does), for example:
+#   kubectl -n ai-infra-monitoring create secret generic grafana-admin --from-literal=password="$(openssl rand -hex 16)"
+#   kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/overlays/kubernetes | kubectl apply --server-side -f -
+# Optional Ingress: ingress.yaml (not listed here; install.sh --ingress-host adds it).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ai-infra-monitoring
+
+resources:
+  - ../../base
+
+patches:
+  - path: grafana-patch.yaml
+  # Without an SCC to pick UIDs: run as nobody, and fsGroup makes the Prometheus volumes writable.
+  - target: {kind: Deployment|StatefulSet}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/securityContext
+        value: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534}

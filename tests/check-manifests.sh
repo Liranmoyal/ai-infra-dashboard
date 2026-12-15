@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Check the rendered kustomize base: both Prometheus configs pass promtool, every image is pinned.
-# Usage: tests/check-manifests.sh [rendered.yaml]   (default: render manifests/base)
+# Check the rendered platform overlays: both Prometheus configs pass promtool, every image is pinned, and each
+# platform gets only its own sign-in objects.
+# Usage: tests/check-manifests.sh [rendered.yaml]   (default: render manifests/overlays/openshift and kubernetes)
 set -euo pipefail
 
-if [ $# -gt 0 ]; then
-  render=$(cat "$1")
-else
+if [ $# -eq 0 ]; then
   if [ ! -f manifests/base/kustomization.yaml ]; then
     echo "check-manifests: manifests/base/kustomization.yaml missing" >&2; exit 1
   fi
@@ -16,8 +15,26 @@ else
     [ -e "$f" ] || continue
     grep -qxF "      - ../../../$f" "$content" || { echo "check-manifests: $f not listed in $content" >&2; exit 1; }
   done
-  render=$(kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/base)
+  # The OpenShift data sources are the base ones plus the service CA lines, nothing else.
+  ds_strip() { grep -v -e tlsAuthWithCACert -e tlsCACert -e '^ *# ' "$1"; }
+  diff <(ds_strip manifests/base/config/datasources.yaml) <(ds_strip manifests/overlays/openshift/datasources.yaml) >/dev/null ||
+    { echo "check-manifests: overlays/openshift/datasources.yaml drifted from base/config/datasources.yaml" >&2; exit 1; }
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  for p in openshift kubernetes; do
+    kubectl kustomize --load-restrictor=LoadRestrictionsNone "manifests/overlays/$p" >"$tmp/$p.yaml"
+  done
+  for want in 'name: oauth-proxy' 'kind: Route' 'service.beta.openshift.io/serving-cert-secret-name' 'openshift-service-ca.crt'; do
+    grep -q "$want" "$tmp/openshift.yaml" || { echo "check-manifests: openshift render has no '$want'" >&2; exit 1; }
+  done
+  if grep -nE 'route\.openshift\.io|service\.beta\.openshift\.io|serviceaccounts\.openshift\.io|oauth-proxy|service-ca' "$tmp/kubernetes.yaml" | grep -v '^[0-9]*: *#' >&2; then
+    echo "check-manifests: kubernetes render has OpenShift-only objects (above)" >&2; exit 1
+  fi
+  grep -q 'name: grafana-admin' "$tmp/kubernetes.yaml" || { echo "check-manifests: kubernetes Grafana does not read Secret grafana-admin" >&2; exit 1; }
+  for p in openshift kubernetes; do bash "$0" "$tmp/$p.yaml"; done
+  exit 0
 fi
+render=$(cat "$1")
 
 # Images: need a tag or a digest, and never the tag latest.
 bad=0
@@ -60,4 +77,4 @@ alerting() { sed -n '/^alerting:/,/^[a-z]/p' "$1" | grep -v -e '^[a-z_]*:$' -e '
 if ! diff <(alerting "$tmp/prometheus-raw.yml") <(alerting "$tmp/prometheus-agg.yml") >/dev/null; then
   echo "check-manifests: alerting blocks of prometheus-raw.yml and prometheus-agg.yml differ" >&2; exit 1
 fi
-echo "manifests/base renders, Prometheus configs valid, images pinned"
+echo "${1##*/}: Prometheus configs valid, images pinned"

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stub kubectl for tests/test-install.sh --platform kubernetes: the same cluster as the stub oc, without the
+# route.openshift.io API. `kubectl kustomize` runs the real kubectl ($REAL_KUBECTL).
+case "$1" in
+  kustomize) exec "${REAL_KUBECTL:?}" "$@" ;;
+  *) FAKE_K8S=1 exec "$(dirname "$0")/../bin/oc" "$@" ;;
+esac

@@ -1,6 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# Build: kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/base
+# Platform-neutral base. Deploy a platform overlay (manifests/overlays/openshift or kubernetes), not the base alone.
 namespace: ai-infra-monitoring
 
 resources:

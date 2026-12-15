@@ -25,12 +25,10 @@ datasources:
     url: ${LOKI_URL}
     editable: false
     jsonData:
-      # The OpenShift service CA signs the in-cluster LokiStack gateway; for another Loki, change this block.
-      tlsAuthWithCACert: true
+      # HTTPS Loki: the system CAs verify it (the OpenShift overlay adds the service CA). Plain http works too.
       httpHeaderName1: X-Scope-OrgID
       httpHeaderName2: Authorization
     secureJsonData:
-      tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
       httpHeaderValue1: ${LOKI_TENANT}
       httpHeaderValue2: Bearer ${LOKI_TOKEN}
   # LokiStack serves each tenant on its own path, so the application tenant (vLLM, operators outside
@@ -42,10 +40,8 @@ datasources:
     url: ${LOKI_APP_URL}
     editable: false
     jsonData:
-      tlsAuthWithCACert: true
       httpHeaderName1: X-Scope-OrgID
       httpHeaderName2: Authorization
     secureJsonData:
-      tlsCACert: $__file{/etc/grafana/service-ca/service-ca.crt}
       httpHeaderValue1: ${LOKI_APP_TENANT}
       httpHeaderValue2: Bearer ${LOKI_TOKEN}

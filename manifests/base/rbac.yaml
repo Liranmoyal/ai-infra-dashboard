@@ -12,9 +12,6 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: grafana
-  annotations:
-    # The service account is the OAuth client of the oauth-proxy sidecar; redirects go to the grafana Route.
-    serviceaccounts.openshift.io/oauth-redirectreference.grafana: '{"kind":"OAuthRedirectReference","apiVersion":"v1","reference":{"kind":"Route","name":"grafana"}}'
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -112,33 +109,6 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: metrics-reader
-    namespace: ai-infra-monitoring
----
-# oauth-proxy --openshift-delegate-urls (bearer tokens on the Grafana route) validates the caller's
-# token and checks its access: it needs tokenreviews and subjectaccessreviews.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: ai-infra-monitoring-grafana-auth
-rules:
-  - apiGroups: [authentication.k8s.io]
-    resources: [tokenreviews]
-    verbs: [create]
-  - apiGroups: [authorization.k8s.io]
-    resources: [subjectaccessreviews]
-    verbs: [create]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: ai-infra-monitoring-grafana-auth
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: ai-infra-monitoring-grafana-auth
-subjects:
-  - kind: ServiceAccount
-    name: grafana
     namespace: ai-infra-monitoring
 ---
 # Only the pods of this package may reach Prometheus and kube-state-metrics
