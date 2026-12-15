@@ -209,6 +209,12 @@ PANEL_HELP = {
     "Model servers behind the router": "Model server endpoints the llm-d router can use. 0 = nothing can be served.",
     "Router traffic and rejections": "Requests per second through the llm-d router, and router errors.",
     "Router delay": "End-to-end request time through the llm-d router (p50, p95, p99).",
+    "Gateway users (LiteLLM keys)": "Each LiteLLM key now: requests and tokens per second (5 min), share of 5xx errors "
+                                    "and of 429 refusals (rate limit), and LiteLLM's own cost of the last hour.",
+    "Gateway requests: served, refused, failed": "All requests through LiteLLM: answered (2xx), refused by a rate "
+                                                 "limit (429), and failed (any other code).",
+    "Gateway backend failures and fallbacks": "Failed calls from LiteLLM to each backend deployment (client "
+                                              "mistakes included), and requests moved to a fallback model.",
     "GPU Operator ready": READY_HELP,
     "GPU driver ready": READY_HELP,
     "GPU device plugin ready": READY_HELP,
@@ -999,6 +1005,39 @@ def serving_platform():
     L.add(ts("Router delay",
              quantiles("llm_d_epp_request_duration_seconds", "target_model_name", LSEL), "", "s",
              noValue=no_llmd), 9, 8)
+
+    L.row("Gateway (LiteLLM)", collapsed=True)
+    no_litellm = "LiteLLM not detected"
+    keys = table("Gateway users (LiteLLM keys)", [
+        t("gateway_key:requests:rate5m > 0", ref="A", instant=True, fmt="table"),
+        t("gateway_key:tokens:rate5m", ref="B", instant=True, fmt="table"),
+        t("gateway_key:errors:ratio_rate5m", ref="C", instant=True, fmt="table"),
+        t("gateway_key:rate_limited:ratio_rate5m", ref="D", instant=True, fmt="table"),
+        t("gateway_key:spend:increase1h", ref="E", instant=True, fmt="table")],
+        {"api_key_alias": "Key", "team_alias": "Team", "user": "User", "Value #A": "Requests/s", "Value #B": "Tokens/s",
+         "Value #C": "Errors", "Value #D": "Refused (429)", "Value #E": "Spend (1h)"},
+        "Alerts: LlmUserSpamming, LlmUserRateLimited.",
+        overrides=[unit_override("Requests/s", "reqps"), unit_override("Tokens/s", "short"),
+                   unit_override("Errors", "percentunit"), unit_override("Refused (429)", "percentunit"),
+                   money("Spend (1h)")], noValue=no_litellm)
+    keys["options"]["sortBy"] = [{"displayName": "Requests/s", "desc": True}]
+    L.add(keys, 24, 8)
+    req = "litellm_proxy_total_requests_metric_total"
+    L.add(ts("Gateway requests: served, refused, failed", [
+        t(f'sum(rate({req}{{status_code=~"2.."}}[$__rate_interval]))', "served", "A"),
+        t(f'sum(rate({req}{{status_code="429"}}[$__rate_interval]))', "refused (429)", "B"),
+        t(f'sum(rate({req}{{status_code!~"2..|429"}}[$__rate_interval]))', "failed", "C")],
+        unit="reqps", overrides=[fixed("refused.*", "orange", regex=True), fixed("failed", "red")],
+        noValue=no_litellm), 12, 8)
+    L.add(ts("Gateway backend failures and fallbacks", [
+        t("sum by (litellm_model_name, api_base) (rate(litellm_deployment_failure_responses_total[$__rate_interval]))",
+          "{{api_base}} failed", "A"),
+        t("sum by (requested_model, fallback_model) (rate(litellm_deployment_successful_fallbacks_total[$__rate_interval]))",
+          "{{requested_model}} -> {{fallback_model}}", "B"),
+        t("sum by (requested_model, fallback_model) (rate(litellm_deployment_failed_fallbacks_total[$__rate_interval]))",
+          "{{requested_model}} -> {{fallback_model}} failed too", "C")],
+        "Alert: LiteLLMDeploymentFailing.", "reqps", overrides=[fixed(".*failed.*", "red", regex=True)],
+        noValue=no_litellm), 12, 8)
 
     L.row("GPU and system errors (logs)", collapsed=True)
     log_stat = {"thresholds": {"mode": "absolute", "steps": TXT}, "color": {"mode": "thresholds"}}

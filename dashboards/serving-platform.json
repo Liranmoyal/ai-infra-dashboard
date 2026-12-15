@@ -3120,6 +3120,469 @@
     },
     {
       "type": "row",
+      "title": "Gateway (LiteLLM)",
+      "collapsed": true,
+      "panels": [
+        {
+          "type": "table",
+          "title": "Gateway users (LiteLLM keys)",
+          "description": "Each LiteLLM key now: requests and tokens per second (5 min), share of 5xx errors and of 429 refusals (rate limit), and LiteLLM's own cost of the last hour. Alerts: LlmUserSpamming, LlmUserRateLimited.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "gateway_key:requests:rate5m > 0",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "gateway_key:tokens:rate5m",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "gateway_key:errors:ratio_rate5m",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "D",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "gateway_key:rate_limited:ratio_rate5m",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "E",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "gateway_key:spend:increase1h",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "LiteLLM not detected",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Requests/s"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "reqps"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 2
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Tokens/s"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Errors"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "percentunit"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Refused (429)"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "percentunit"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Spend (1h)"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 2
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "sortBy": [
+              {
+                "displayName": "Requests/s",
+                "desc": true
+              }
+            ]
+          },
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "api_key_alias",
+                    "team_alias",
+                    "user",
+                    "Value #A",
+                    "Value #B",
+                    "Value #C",
+                    "Value #D",
+                    "Value #E"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "renameByName": {
+                  "api_key_alias": "Key",
+                  "team_alias": "Team",
+                  "user": "User",
+                  "Value #A": "Requests/s",
+                  "Value #B": "Tokens/s",
+                  "Value #C": "Errors",
+                  "Value #D": "Refused (429)",
+                  "Value #E": "Spend (1h)"
+                },
+                "indexByName": {
+                  "api_key_alias": 0,
+                  "team_alias": 1,
+                  "user": 2,
+                  "Value #A": 3,
+                  "Value #B": 4,
+                  "Value #C": 5,
+                  "Value #D": 6,
+                  "Value #E": 7
+                }
+              }
+            }
+          ],
+          "id": 40,
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 80
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Gateway requests: served, refused, failed",
+          "description": "All requests through LiteLLM: answered (2xx), refused by a rate limit (429), and failed (any other code).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum(rate(litellm_proxy_total_requests_metric_total{status_code=~\"2..\"}[$__rate_interval]))",
+              "legendFormat": "served",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum(rate(litellm_proxy_total_requests_metric_total{status_code=\"429\"}[$__rate_interval]))",
+              "legendFormat": "refused (429)",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum(rate(litellm_proxy_total_requests_metric_total{status_code!~\"2..|429\"}[$__rate_interval]))",
+              "legendFormat": "failed",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "decimals": 2,
+              "noValue": "LiteLLM not detected",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "refused.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "orange"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "failed"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "red"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 41,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 88
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Gateway backend failures and fallbacks",
+          "description": "Failed calls from LiteLLM to each backend deployment (client mistakes included), and requests moved to a fallback model. Alert: LiteLLMDeploymentFailing.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum by (litellm_model_name, api_base) (rate(litellm_deployment_failure_responses_total[$__rate_interval]))",
+              "legendFormat": "{{api_base}} failed",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum by (requested_model, fallback_model) (\n  rate(litellm_deployment_successful_fallbacks_total[$__rate_interval])\n)",
+              "legendFormat": "{{requested_model}} -> {{fallback_model}}",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum by (requested_model, fallback_model) (rate(litellm_deployment_failed_fallbacks_total[$__rate_interval]))",
+              "legendFormat": "{{requested_model}} -> {{fallback_model}} failed too",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "decimals": 2,
+              "noValue": "LiteLLM not detected",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*failed.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "red"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 42,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 88
+          }
+        }
+      ],
+      "id": 39,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 79
+      }
+    },
+    {
+      "type": "row",
       "title": "GPU and system errors (logs)",
       "collapsed": true,
       "panels": [
@@ -3182,12 +3645,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 40,
+          "id": 44,
           "gridPos": {
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 80
+            "y": 97
           }
         },
         {
@@ -3312,12 +3775,12 @@
               "sort": "desc"
             }
           },
-          "id": 41,
+          "id": 45,
           "gridPos": {
             "h": 8,
             "w": 9,
             "x": 6,
-            "y": 80
+            "y": 97
           }
         },
         {
@@ -3372,12 +3835,12 @@
               "sort": "desc"
             }
           },
-          "id": 42,
+          "id": 46,
           "gridPos": {
             "h": 8,
             "w": 9,
             "x": 15,
-            "y": 80
+            "y": 97
           }
         },
         {
@@ -3567,12 +4030,12 @@
               }
             }
           ],
-          "id": 43,
+          "id": 47,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 88
+            "y": 105
           }
         },
         {
@@ -3617,12 +4080,12 @@
             "wrapLogMessage": true,
             "enableLogDetails": true
           },
-          "id": 44,
+          "id": 48,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 96
+            "y": 113
           }
         },
         {
@@ -3710,12 +4173,12 @@
               }
             }
           ],
-          "id": 45,
+          "id": 49,
           "gridPos": {
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 106
+            "y": 123
           }
         },
         {
@@ -3726,21 +4189,21 @@
             "mode": "markdown",
             "content": "From the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors); unverified, not complete. Unlisted codes count as hardware or driver, as in the XID alerts.\n\n| Xid | Meaning | Cause |\n|---|---|---|\n| 13 | Graphics engine exception | application |\n| 31 | GPU memory page fault | application |\n| 32 | Invalid or corrupted push buffer stream | hardware or driver |\n| 43 | GPU stopped processing (often an application fault) | application |\n| 45 | Preemptive cleanup after earlier errors | application |\n| 48 | Double-bit ECC error | hardware or driver |\n| 61 | Internal micro-controller breakpoint or warning | hardware or driver |\n| 62 | Internal micro-controller halt | hardware or driver |\n| 63 | ECC page retirement or row remapping event | hardware or driver |\n| 64 | ECC page retirement or row remapping failure | hardware or driver |\n| 74 | NVLink error | hardware or driver |\n| 79 | GPU has fallen off the bus | hardware or driver |\n| 92 | High single-bit ECC error rate | hardware or driver |\n| 94 | Contained ECC error | application |\n| 95 | Uncontained ECC error | hardware or driver |\n| 108 | Ignored by NVIDIA (not fatal) | ignored, no alert |\n| 109 | Context switch timeout (read with 154) | application |\n| 119 | GSP RPC timeout | hardware or driver |\n| 120 | GSP error | hardware or driver |\n| 137 | NVLink privilege error (illegal peer access) | application |\n| 144 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 145 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 146 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 147 | Ignored by NVIDIA (not fatal) | ignored, no alert |\n| 148 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 149 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 150 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 154 | GPU recovery action changed | hardware or driver |\n| 155 | Hardware or driver error (Blackwell) | hardware or driver |\n"
           },
-          "id": 46,
+          "id": 50,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 113
+            "y": 130
           }
         }
       ],
-      "id": 39,
+      "id": 43,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 79
+        "y": 96
       }
     }
   ]

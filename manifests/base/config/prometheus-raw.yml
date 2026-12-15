@@ -190,3 +190,33 @@ scrape_configs:
       - source_labels: [replica_role]
         regex: follower
         action: drop
+
+  # LiteLLM gateway (optional). No LiteLLM pod in the namespace = no target, no up series, so nothing fires.
+  # Needs the prometheus callback in LiteLLM and, from LiteLLM v1.85.0, a LiteLLM API key in the Secret
+  # litellm-metrics-token (docs/operations.md, "LiteLLM gateway"). The key is sent only to pods of this namespace.
+  - job_name: litellm
+    # Hard cap against label explosion (end_user, user_agent and client_ip come from requests): above this
+    # many series after relabeling the scrape fails (LiteLLMDown fires) instead of filling Prometheus memory.
+    sample_limit: 20000
+    authorization:
+      credentials_file: /var/run/secrets/litellm/token
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [litellm] # PARAM LiteLLM namespace
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: Running
+        action: keep
+      # The proxy port serves /metrics (LiteLLM default 4000; with --prometheus_metrics_port, that port).
+      - source_labels: [__meta_kubernetes_pod_container_port_number]
+        regex: "4000"
+        action: keep
+      - *ns_label
+      - *pod_label
+      - *node_label
+    metric_relabel_configs:
+      # Only the series the gateway rules and panels read.
+      - source_labels: [__name__]
+        regex: litellm_(proxy_total_requests_metric|total_tokens_metric|spend_metric|deployment_failure_responses|deployment_(successful|failed)_fallbacks)_total|litellm_(remaining_team_budget|team_max_budget|remaining_api_key_budget|api_key_max_budget)_metric
+        action: keep

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stub oc for tests/test-install.sh: a logged-in cluster-admin on a cluster with a default storage class
-# fast-sc, Kueue in kueue-system (v1beta1 only), no LokiStack, GPU pods in pods.json. FAKE_NO_DEFAULT_SC=1 drops the
+# fast-sc, Kueue in kueue-system (v1beta1 only), no LokiStack, LiteLLM in litellm-gw, GPU pods in pods.json. FAKE_NO_DEFAULT_SC=1 drops the
 # default class, FAKE_K8S=1 drops the route.openshift.io API (plain Kubernetes), FAKE_ALL_LABELED=1 labels every namespace.
 case "$*" in
   whoami) echo admin ;;
@@ -17,6 +17,7 @@ case "$*" in
   "get namespaces -o json") if [ -n "${FAKE_ALL_LABELED:-}" ]; then sed 's/"labels": {}/"labels": {"client": "x"}/' "${0%/bin/*}/namespaces.json"
     else cat "${0%/bin/*}/namespaces.json"; fi ;;
   "-n openshift-logging get svc"*) ;;
+  "get deploy -A -l app.kubernetes.io/name=litellm"*) echo litellm-gw ;;
   "get volumesnapshotclass"*) echo example-vsc ;;
   "get clusterpolicy"*) echo gpu-cluster-policy ;;
   *) echo "stub oc: unexpected: $*" >&2; exit 9 ;;

@@ -45,12 +45,16 @@ spec:
             - {name: config, mountPath: /etc/prometheus/config}
             - {name: rules, mountPath: /etc/prometheus/rules}
             - {name: metrics-reader, mountPath: /var/run/secrets/metrics-reader, readOnly: true}
+            - {name: litellm, mountPath: /var/run/secrets/litellm, readOnly: true}
       volumes:
         - name: config
           configMap: {name: prometheus-raw-config}
         - name: metrics-reader
           # Token for the llm-d-epp scrape job (rbac.yaml).
           secret: {secretName: metrics-reader-token, items: [{key: token, path: token}]}
+        - name: litellm
+          # LiteLLM API key for the litellm scrape job; created by the operator only when LiteLLM is used.
+          secret: {secretName: litellm-metrics-token, optional: true, items: [{key: token, path: token}]}
         - name: rules
           # Created by the content component; optional so the base runs before the rule files exist.
           configMap: {name: prometheus-rules, optional: true}

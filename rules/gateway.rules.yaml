@@ -1,0 +1,146 @@
+# LiteLLM gateway (evaluated on Prometheus A): who sends how much through the LLM gateway, who
+# is rate-limited, which budgets are nearly used up, and which backend deployments fail.
+# Optional: without LiteLLM (or without its prometheus callback) nothing is recorded and nothing fires.
+# LiteLLM identities stay as their own labels (hashed_api_key, api_key_alias, team_alias, user):
+# a LiteLLM team is not the namespace `client` label, and nothing joins the two.
+# Raw inputs read here (job litellm, metric names from docs.litellm.ai/docs/proxy/prometheus):
+#   litellm_proxy_total_requests_metric_total, litellm_total_tokens_metric_total, litellm_spend_metric_total,
+#   litellm_remaining_team_budget_metric, litellm_team_max_budget_metric,
+#   litellm_remaining_api_key_budget_metric, litellm_api_key_max_budget_metric,
+#   litellm_deployment_failure_responses_total, up{job="litellm"}
+groups:
+  - name: gateway
+    interval: 1m
+    rules:
+      # How many requests per second does each LiteLLM virtual key send (5-minute rate)?
+      - record: gateway_key:requests:rate5m
+        expr: |
+          sum by (hashed_api_key, api_key_alias, team_alias, user) (rate(litellm_proxy_total_requests_metric_total[5m]))
+
+      # How many requests per second did each key send on average over the last day (its normal level)?
+      # rate() divides by the whole day, so a key first used today has a low baseline.
+      - record: gateway_key:requests:rate1d
+        expr: |
+          sum by (hashed_api_key, api_key_alias, team_alias, user) (rate(litellm_proxy_total_requests_metric_total[1d]))
+
+      # What share of each key's requests did LiteLLM refuse with 429 (rate limit) in the last 5 minutes?
+      # Keys without a 429 get 0, not nothing.
+      - record: gateway_key:rate_limited:ratio_rate5m
+        expr: |2
+              (
+                  sum by (hashed_api_key, api_key_alias, team_alias, user) (rate(litellm_proxy_total_requests_metric_total{status_code="429"}[5m]))
+                or
+                  gateway_key:requests:rate5m * 0
+              )
+            /
+              (gateway_key:requests:rate5m > 0)
+
+      # What share of each key's requests ended with a server error (5xx) in the last 5 minutes?
+      - record: gateway_key:errors:ratio_rate5m
+        expr: |2
+              (
+                  sum by (hashed_api_key, api_key_alias, team_alias, user) (rate(litellm_proxy_total_requests_metric_total{status_code=~"5.."}[5m]))
+                or
+                  gateway_key:requests:rate5m * 0
+              )
+            /
+              (gateway_key:requests:rate5m > 0)
+
+      # How many tokens (prompt + answer) per second does each key use (5-minute rate)?
+      - record: gateway_key:tokens:rate5m
+        expr: |
+          sum by (hashed_api_key, api_key_alias, team_alias, user) (rate(litellm_total_tokens_metric_total[5m]))
+
+      # How much did each key spend in the last hour (LiteLLM's own cost, in its currency)?
+      - record: gateway_key:spend:increase1h
+        expr: |
+          sum by (hashed_api_key, api_key_alias, team_alias, user) (increase(litellm_spend_metric_total[1h]))
+
+      # Alert: one key sends far more requests than it normally does.
+      # 10x its own daily average AND above 1 request per second (placeholders, docs/operations.md "Thresholds to tune").
+      # The floor keeps a quiet key's first requests quiet; a new key above the floor does alert.
+      - alert: LlmUserSpamming
+        expr: |2
+              gateway_key:requests:rate5m > 10 * gateway_key:requests:rate1d
+            and
+              gateway_key:requests:rate5m > 1
+        for: 10m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: LiteLLM key {{ $labels.api_key_alias }} sends far more requests than usual
+          description: Key {{ $labels.api_key_alias }} (team {{ $labels.team_alias }}, user {{ $labels.user }}) has sent {{ $value | humanize }} requests per second for 10 minutes, more than 10 times its daily average. A script in a loop, a leaked key, or a new batch job. It takes GPU time from everyone behind the gateway.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llmuserspamming
+
+      # Alert: LiteLLM refuses many of one key's requests with 429.
+      - alert: LlmUserRateLimited
+        expr: |2
+              gateway_key:rate_limited:ratio_rate5m > 0.2
+            and
+              gateway_key:requests:rate5m > 0.05
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: LiteLLM refuses {{ $value | humanizePercentage }} of key {{ $labels.api_key_alias }}'s requests (429)
+          description: For 15 minutes more than 20% of the requests of key {{ $labels.api_key_alias }} (team {{ $labels.team_alias }}, user {{ $labels.user }}) got 429 from LiteLLM. Either the key is spamming and the limit works, or its rpm/tpm limit is too tight for real work.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llmuserratelimited
+
+      # Alert: a LiteLLM team or key has less than 10% of its budget left.
+      # Each LiteLLM replica reports the gauges: the lowest remaining and the highest max are used.
+      - alert: LlmBudgetNearlyExhausted
+        expr: |2
+                min by (team, team_alias) (litellm_remaining_team_budget_metric)
+              /
+                (max by (team, team_alias) (litellm_team_max_budget_metric) > 0)
+            < 0.1
+          or
+                min by (hashed_api_key, api_key_alias) (litellm_remaining_api_key_budget_metric)
+              /
+                (max by (hashed_api_key, api_key_alias) (litellm_api_key_max_budget_metric) > 0)
+            < 0.1
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: LiteLLM budget of {{ $labels.team_alias }}{{ $labels.api_key_alias }} is nearly used up
+          description: Team or key {{ $labels.team_alias }}{{ $labels.api_key_alias }} has {{ $value | humanizePercentage }} of its LiteLLM budget left. When it reaches 0, LiteLLM refuses its requests until the budget resets.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llmbudgetnearlyexhausted
+
+      # Alert: LiteLLM keeps getting failures from one backend deployment.
+      # Client mistakes (400, 401, 403, 404, 413, 422) are not counted; 5xx, timeouts (408) and backend 429 are.
+      - alert: LiteLLMDeploymentFailing
+        expr: |2
+              sum by (litellm_model_name, api_base) (
+                rate(litellm_deployment_failure_responses_total{exception_status!~"400|401|403|404|413|422"}[10m])
+              )
+            > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: LiteLLM backend {{ $labels.api_base }} keeps failing
+          description: LiteLLM got {{ $value | humanize }} failures per second from deployment {{ $labels.litellm_model_name }} at {{ $labels.api_base }} for 10 minutes. Requests are retried or fall back to other models (slower, maybe weaker answers), and LiteLLM may cool the deployment down. Check the model pods behind that address.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#litellmdeploymentfailing
+
+      # Alert: Prometheus cannot scrape a LiteLLM pod it found. No LiteLLM pods = no target = quiet.
+      - alert: LiteLLMDown
+        expr: |
+          up{job="litellm"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          layer: monitoring
+        annotations:
+          summary: LiteLLM metrics of {{ $labels.namespace }}/{{ $labels.pod }} cannot be scraped
+          description: Prometheus cannot read /metrics of LiteLLM pod {{ $labels.namespace }}/{{ $labels.pod }}, so spam, rate-limit and budget alerts are blind. Usual causes are a missing or wrong Secret litellm-metrics-token, or the prometheus callback not enabled.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#litellmdown

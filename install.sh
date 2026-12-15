@@ -14,7 +14,7 @@
 #   --dry-run               detect and render to stdout, apply nothing
 #
 # Detected: platform, default storage class, GPU Operator namespace, Kueue namespace and API version, the LokiStack
-# gateway, the VolumeSnapshotClass.
+# gateway, the LiteLLM namespace, the VolumeSnapshotClass.
 # Shipped files are never edited: each run regenerates manifests/overlays/site/ from these flags, so pass the
 # same flags on every re-run (without --registry, the images point back at the public registries).
 set -euo pipefail
@@ -102,6 +102,11 @@ loki_svc=$("$C" -n openshift-logging get svc -l app.kubernetes.io/component=loki
 if [ -n "$loki_svc" ]; then log "LokiStack gateway: openshift-logging/$loki_svc"
 else log "no LokiStack gateway in openshift-logging: the log panels stay empty"; fi
 
+litellm_ns=$("$C" get deploy -A -l app.kubernetes.io/name=litellm \
+  -o jsonpath='{.items[*].metadata.namespace}' | awk '{print $1}')
+if [ -n "$litellm_ns" ]; then log "LiteLLM: namespace $litellm_ns (scrape key: Secret litellm-metrics-token, docs/operations.md)"
+else log "LiteLLM not found: the gateway panels stay empty"; fi
+
 vsc=""
 if [ -n "$BACKUP" ]; then
   vsc=$("$C" get volumesnapshotclass -o jsonpath="{range .items[?(@.driver==\"$provisioner\")]}{.metadata.name}{\"\n\"}{end}" 2>/dev/null | head -n1 || true)
@@ -121,13 +126,14 @@ fi
 # --- Generate manifests/overlays/site --------------------------------------------------------------
 rm -rf "$SITE"; mkdir -p "$SITE"
 # PARAM lines of the shipped configs, rewritten into copies (an unchanged copy renders identically).
-am_sed="" ns_sed="" api_sed="" gpu_sed=""
+am_sed="" ns_sed="" api_sed="" gpu_sed="" litellm_sed=""
 [ -z "$AM" ] || am_sed="s/- targets: \[\]/- targets: [$AM]/"
 [ -z "$kueue_ns" ] || ns_sed="/# PARAM Kueue namespace/s/names: \[[^]]*\]/names: [$kueue_ns]/"
+[ -z "$litellm_ns" ] || litellm_sed="/# PARAM LiteLLM namespace/s/names: \[[^]]*\]/names: [$litellm_ns]/"
 # The dcgm-exporter job's namespace (shipped: nvidia-gpu-operator, the OpenShift default).
 [ -z "$gpu_ns" ] || gpu_sed="/job_name: dcgm-exporter/,/names:/s/names: \[[^]]*\]/names: [$gpu_ns]/"
 [ -z "$kueue_api" ] || api_sed="s/(group: kueue\.x-k8s\.io, version: )v1beta[0-9]+/\1$kueue_api/"
-sed -E -e "$am_sed" -e "$ns_sed" -e "$gpu_sed" manifests/base/config/prometheus-raw.yml >"$SITE/prometheus-raw.yml"
+sed -E -e "$am_sed" -e "$ns_sed" -e "$gpu_sed" -e "$litellm_sed" manifests/base/config/prometheus-raw.yml >"$SITE/prometheus-raw.yml"
 sed -E -e "$am_sed" manifests/base/config/prometheus-agg.yml >"$SITE/prometheus-agg.yml"
 sed -E -e "$api_sed" manifests/base/config/ksm-crs.yaml >"$SITE/ksm-crs.yaml"
 [ -z "$ING" ] || sed "s/grafana\.example\.com/$ING/" manifests/overlays/kubernetes/ingress.yaml >"$SITE/ingress.yaml"

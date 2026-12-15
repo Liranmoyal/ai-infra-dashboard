@@ -16,6 +16,7 @@ flowchart LR
     vllm["vLLM pods<br/>KServe InferenceService"]
     llmd["llm-d<br/>vLLM engine + EPP router"]
     kueue["Kueue controller<br/>quota, admission"]
+    litellm["LiteLLM gateway (optional)<br/>per key requests, 429s, spend"]
     ksm["kube-state-metrics<br/>(own instance)<br/>pods, nodes, namespaces,<br/>client label, requester"]
     loki[("LokiStack<br/>infrastructure + application")]
   end
@@ -33,6 +34,7 @@ flowchart LR
   vllm -->|scrape, vllm:* only| promA
   llmd -->|scrape, HTTPS + token| promA
   kueue -->|scrape, kept subset| promA
+  litellm -->|scrape, kept subset + key| promA
   ksm -->|scrape| promA
   promA -->|remote write<br/>client:*_v1:1h and _v2:1h only| promB
   promA -->|alerts| am
@@ -118,18 +120,18 @@ requester (dry run by default).
 
 ## 3. Alerts: layers and correlation
 
-61 alerts in 7 layers (59 on Prometheus A, 2 on B). Each alert carries `layer`, `severity`, a `dashboard` link to the panel that explains it, and a `runbook_url` to
+66 alerts in 7 layers (64 on Prometheus A, 2 on B). Each alert carries `layer`, `severity`, a `dashboard` link to the panel that explains it, and a `runbook_url` to
 its section in [runbooks.md](runbooks.md) (`tools/check-alerts.py` fails if the section is missing).
 
 ```mermaid
 flowchart TB
   hw["hardware (15)<br/>Xid, ECC, row remap, PCIe, NVLink,<br/>temperature, clock throttle,<br/>GPU missing, Fabric Manager"]
   wl["workload (4)<br/>application Xid, GPU memory,<br/>pod restarts"]
-  sv["serving (9)<br/>queue, preemption, error budget burn,<br/>TTFT / inter-token SLO, llm-d router"]
+  sv["serving (13)<br/>queue, preemption, error budget burn,<br/>TTFT / inter-token SLO, llm-d router,<br/>LiteLLM spam, 429s, budget, backends"]
   sc["scheduling (6)<br/>Kueue quota, admission wait,<br/>evictions, reserved not allocated,<br/>GPU pod unschedulable"]
   ac["accounting (8)<br/>client idle, unattributed, shared GPU,<br/>finalized hour missing"]
   pl["platform (5)<br/>capacity 80/90%, driver upgrade,<br/>maintenance too long"]
-  mo["monitoring (14)<br/>exporters down, rule failures,<br/>remote write, watchdogs A and B,<br/>backup age"]
+  mo["monitoring (15)<br/>exporters down, LiteLLM scrape, rule failures,<br/>remote write, watchdogs A and B,<br/>backup age"]
 
   mo -.->|"collector down: inhibits alerts<br/>that need its data (same node/target)"| hw
   mo -.-> ac

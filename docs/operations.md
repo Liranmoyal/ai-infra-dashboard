@@ -148,6 +148,46 @@ oc -n $NS exec prometheus-agg-0 -- rm /prometheus/finalized.om
 B loads the blocks by itself and merges overlaps at the next compaction; samples it already has are rewritten with
 the same values. Check that the hour is back on the GPU clients dashboard.
 
+## LiteLLM gateway
+
+Optional. vLLM does not know who sends a request; LiteLLM, the gateway in front of vLLM and llm-d, does. When
+LiteLLM runs, Prometheus A scrapes it (job `litellm`) and the Serving and platform dashboard's collapsed
+"Gateway (LiteLLM)" row fills: per key requests, tokens, errors, 429 refusals and spend; served vs refused vs failed
+traffic; backend failures and fallbacks. Alerts: LlmUserSpamming, LlmUserRateLimited, LlmBudgetNearlyExhausted,
+LiteLLMDeploymentFailing, LiteLLMDown ([runbooks](runbooks.md#llmuserspamming)). Without LiteLLM nothing fires and
+the panels say "LiteLLM not detected".
+
+1. Turn on LiteLLM's Prometheus metrics in its `config.yaml`. `prometheus_exclude_labels` is optional: it keeps
+   labels the rules do not use, set by the caller (`end_user`, `user_agent`, `client_ip`) or personal
+   (`user_email`), out of Prometheus. Do not use `prometheus_metrics_config` for this: it emits only the metrics it
+   lists.
+
+   ```yaml
+   litellm_settings:
+     callbacks: ["prometheus"]
+     prometheus_initialize_budget_metrics: true   # budget gauges for every key and team, not only active ones
+     prometheus_exclude_labels: [end_user, user_agent, client_ip, user_email]
+   ```
+
+2. From LiteLLM v1.85.0, `/metrics` needs a LiteLLM API key. Create a dedicated virtual key and store it (the
+   Secret is needed even with `require_auth_for_metrics_endpoint: false`; then any value works):
+
+   ```bash
+   oc -n ai-infra-monitoring create secret generic litellm-metrics-token --from-file=token=./litellm-key.txt
+   ```
+
+   The key is sent only to pods in the LiteLLM namespace. If the target stays down after a few minutes, restart
+   `prometheus-raw-0` (an optional Secret volume created later can take a kubelet sync to appear).
+3. `install.sh` finds the LiteLLM namespace from a Deployment labelled `app.kubernetes.io/name=litellm`;
+   otherwise the job looks in namespace `litellm`. It scrapes container port 4000 (LiteLLM's default).
+
+Licence: LiteLLM's docs mark the `prometheus` callback "Enterprise LiteLLM only" on some pages (the load-test guide)
+and not on the Prometheus page itself. Check your licence before relying on it. Everything here uses only that
+callback's metrics; the budget alert needs keys or teams with a `max_budget`.
+
+Identity: alerts and panels are per LiteLLM key (with its team and user). A LiteLLM team is not the namespace
+`client` label and nothing joins the two; name LiteLLM teams after clients to compare them by eye.
+
 ## Thresholds to tune
 
 Placeholders for the team to decide. After a rule change, run `make check` and apply ([restart timing](install.md#upgrade-and-re-apply)).
@@ -162,9 +202,14 @@ Placeholders for the team to decide. After a rule change, run `make check` and a
 | Capacity levels | `capacity:warning:ratio`, `capacity:critical:ratio` in `rules/capacity.rules.yaml` | 80%, 90% |
 | `VllmMetricsMissing` image match | `vllm\|llm-d` regex in `rules/health.rules.yaml` | change if your runtime image has another name |
 | "Reserved but doing nothing" stat colour | GPU fleet dashboard (`tools/gen-dashboards.py`) | orange at 0.5 GPUs fleet-wide |
+| `LlmUserSpamming` | `rules/gateway.rules.yaml` (and `rules/tests/gateway.test.yaml`) | 10x the key's own daily average and above 1 request per second, for 10 minutes |
+| `LlmUserRateLimited` | `rules/gateway.rules.yaml` | over 20% of a key's requests refused (429), above 0.05 requests per second, for 15 minutes |
+| `LlmBudgetNearlyExhausted` | `rules/gateway.rules.yaml` | under 10% of the team or key budget left |
+| `LiteLLMDeploymentFailing` | `rules/gateway.rules.yaml` | 0.05 failures per second from one deployment for 10 minutes |
 | Price per GPU-hour (Cost row) | `gpu_hour_price` variable at the top of the GPU clients dashboard; to keep it, change its default in `tools/gen-dashboards.py` or save a copy of the dashboard | 0 (costs hidden) |
 
-The `llm-d-epp` scrape job drops the request-body label `model_name` and fails the scrape above 5000 series.
+The `llm-d-epp` scrape job drops the request-body label `model_name` and fails the scrape above 5000 series. The
+`litellm` job fails above 20000 series (LiteLLMDown fires); `prometheus_exclude_labels` above keeps it far below.
 
 ## Alert routing
 

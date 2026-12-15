@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Every serving metric name used in the vLLM and llm-d dashboards must appear in a serving fixture.
+# Every serving metric name used in the vLLM, llm-d and LiteLLM panels must appear in a serving fixture.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Both captured live on the sandbox: vllm.prom (KServe vLLM), llm-d.prom (llm-d scheduler and vLLM engine).
-fixtures=(fixtures/vllm.prom fixtures/llm-d.prom)
+# Captured live on the sandbox: vllm.prom (KServe vLLM), llm-d.prom (llm-d scheduler and vLLM engine).
+# Synthetic, from the LiteLLM docs: litellm.prom (fixtures/NOTES.md).
+fixtures=(fixtures/vllm.prom fixtures/llm-d.prom fixtures/litellm.prom)
 fixture="${fixtures[*]}"
 
 # A ${var:regex} value escapes '.' as '\.', which LogQL rejects inside a double-quoted string; use backticks.
@@ -21,8 +22,8 @@ for f in "${fixtures[@]}"; do [ -f "$f" ] || { echo "missing $f" >&2; exit 1; };
 
 # Names the fixtures know: sample names and the names in HELP/TYPE lines.
 known=$(cat "${fixtures[@]}" | { grep -v '^#' | sed -E 's/[{ ].*//' | grep . ; } ; grep -hE '^# (HELP|TYPE) ' "${fixtures[@]}" | awk '{print $3}')
-# shortcut: only names with the vllm: or llm_d_ prefix are checked; extend the pattern if another serving prefix is used.
-pattern='(vllm:[A-Za-z0-9_:]+|llm_d_[A-Za-z0-9_]+)'
+# shortcut: only names with the vllm: or llm_d_ prefix, or litellm_..._total/_metric (not the litellm_model_name label), are checked; extend the pattern if another serving prefix is used.
+pattern='(vllm:[A-Za-z0-9_:]+|llm_d_[A-Za-z0-9_]+|litellm_[A-Za-z0-9_]*_(total|metric))'
 
 fail=0
 for f in "${dashboards[@]}"; do

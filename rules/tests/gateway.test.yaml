@@ -1,0 +1,136 @@
+# LiteLLM gateway: spam, 429s, budgets, failing deployments, scrape down. Only
+# rules/gateway.rules.yaml is loaded. Firing alerts are read from the ALERTS series.
+rule_files:
+  - ../gateway.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A day at 0.2 req/s then 5 req/s alerts. A key steady at 3 req/s all day stays quiet (no jump),
+  # and a quiet key going from 0 to 0.5 req/s stays quiet (under the 1 req/s floor).
+  - name: test_spamming_key_alerts_steady_and_quiet_keys_do_not
+    interval: 1m
+    input_series:
+      - series: 'litellm_proxy_total_requests_metric_total{hashed_api_key="h1", api_key_alias="bot", team_alias="t", user="u1", status_code="200"}'
+        values: '0+12x1440 17580+300x30'
+      - series: 'litellm_proxy_total_requests_metric_total{hashed_api_key="h2", api_key_alias="heavy", team_alias="t", user="u2", status_code="200"}'
+        values: '0+180x1470'
+      - series: 'litellm_proxy_total_requests_metric_total{hashed_api_key="h3", api_key_alias="quiet", team_alias="t", user="u3", status_code="200"}'
+        values: '0x1440 0+30x30'
+    promql_expr_test:
+      - expr: count by (alertname, api_key_alias, severity) (ALERTS{alertstate="firing", alertname="LlmUserSpamming"})
+        eval_time: 1465m
+        exp_samples:
+          - labels: '{alertname="LlmUserSpamming", api_key_alias="bot", severity="warning"}'
+            value: 1
+      - expr: count(ALERTS{alertstate="firing", alertname="LlmUserSpamming"})
+        eval_time: 1440m
+        exp_samples: []
+
+  # Half of "limited"'s requests get 429 and it alerts. "small" has the same share at 2 requests a minute
+  # (under the 0.05 req/s floor) and stays quiet; "fine" has no 429 and records 0.
+  - name: test_rate_limited_key_alerts
+    interval: 1m
+    input_series:
+      - series: 'litellm_proxy_total_requests_metric_total{hashed_api_key="h1", api_key_alias="limited", team_alias="t", user="u1", status_code="200"}'
+        values: '0+30x40'
+      - series: 'litellm_proxy_total_requests_metric_total{hashed_api_key="h1", api_key_alias="limited", team_alias="t", user="u1", status_code="429"}'
+        values: '0+30x40'
+      - series: 'litellm_proxy_total_requests_metric_total{hashed_api_key="h2", api_key_alias="small", team_alias="t", user="u2", status_code="200"}'
+        values: '0+1x40'
+      - series: 'litellm_proxy_total_requests_metric_total{hashed_api_key="h2", api_key_alias="small", team_alias="t", user="u2", status_code="429"}'
+        values: '0+1x40'
+      - series: 'litellm_proxy_total_requests_metric_total{hashed_api_key="h3", api_key_alias="fine", team_alias="t", user="u3", status_code="200"}'
+        values: '0+60x40'
+    promql_expr_test:
+      - expr: count by (alertname, api_key_alias) (ALERTS{alertstate="firing", alertname="LlmUserRateLimited"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{alertname="LlmUserRateLimited", api_key_alias="limited"}'
+            value: 1
+      - expr: gateway_key:rate_limited:ratio_rate5m{api_key_alias="fine"}
+        eval_time: 30m
+        exp_samples:
+          - labels: '{__name__="gateway_key:rate_limited:ratio_rate5m", hashed_api_key="h3", api_key_alias="fine", team_alias="t", user="u3"}'
+            value: 0
+
+  # Team "vision" has 4.4 of 100 left (a stale replica says 15: the lowest counts) and key "bot" 30 of 500:
+  # both alert. Team "nlp" has 82% left and team "free" has no budget (max 0): quiet.
+  - name: test_budget_nearly_exhausted
+    interval: 1m
+    input_series:
+      - series: 'litellm_remaining_team_budget_metric{team="t1", team_alias="vision", pod="a"}'
+        values: '4.4x20'
+      - series: 'litellm_remaining_team_budget_metric{team="t1", team_alias="vision", pod="b"}'
+        values: '15x20'
+      - series: 'litellm_team_max_budget_metric{team="t1", team_alias="vision", pod="a"}'
+        values: '100x20'
+      - series: 'litellm_remaining_team_budget_metric{team="t2", team_alias="nlp", pod="a"}'
+        values: '412.5x20'
+      - series: 'litellm_team_max_budget_metric{team="t2", team_alias="nlp", pod="a"}'
+        values: '500x20'
+      - series: 'litellm_remaining_team_budget_metric{team="t3", team_alias="free", pod="a"}'
+        values: '0x20'
+      - series: 'litellm_team_max_budget_metric{team="t3", team_alias="free", pod="a"}'
+        values: '0x20'
+      - series: 'litellm_remaining_api_key_budget_metric{hashed_api_key="h1", api_key_alias="bot", pod="a"}'
+        values: '30x20'
+      - series: 'litellm_api_key_max_budget_metric{hashed_api_key="h1", api_key_alias="bot", pod="a"}'
+        values: '500x20'
+    promql_expr_test:
+      - expr: count by (alertname, team_alias, api_key_alias) (ALERTS{alertstate="firing", alertname="LlmBudgetNearlyExhausted"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="LlmBudgetNearlyExhausted", team_alias="vision"}'
+            value: 1
+          - labels: '{alertname="LlmBudgetNearlyExhausted", api_key_alias="bot"}'
+            value: 1
+
+  # Deployment "b" returns 503 at 0.1/s and alerts. "a" fails 1/s with 400 (client mistakes) and "c"
+  # returns 503 once a minute (under 0.05/s): quiet.
+  - name: test_deployment_failing
+    interval: 1m
+    input_series:
+      - series: 'litellm_deployment_failure_responses_total{litellm_model_name="hosted_vllm/llama", api_base="http://b", exception_status="503"}'
+        values: '0+6x30'
+      - series: 'litellm_deployment_failure_responses_total{litellm_model_name="hosted_vllm/llama", api_base="http://a", exception_status="400"}'
+        values: '0+60x30'
+      - series: 'litellm_deployment_failure_responses_total{litellm_model_name="hosted_vllm/llama", api_base="http://c", exception_status="503"}'
+        values: '0+1x30'
+    promql_expr_test:
+      - expr: count by (alertname, api_base) (ALERTS{alertstate="firing", alertname="LiteLLMDeploymentFailing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{alertname="LiteLLMDeploymentFailing", api_base="http://b"}'
+            value: 1
+
+  # A LiteLLM pod that cannot be scraped alerts; a healthy one and another job's down target do not.
+  - name: test_litellm_down
+    interval: 1m
+    input_series:
+      - series: 'up{job="litellm", namespace="litellm", pod="litellm-0"}'
+        values: '0x10'
+      - series: 'up{job="litellm", namespace="litellm", pod="litellm-1"}'
+        values: '1x10'
+      - series: 'up{job="vllm", namespace="ns", pod="p"}'
+        values: '0x10'
+    promql_expr_test:
+      - expr: count by (alertname, pod, layer) (ALERTS{alertstate="firing", alertname="LiteLLMDown"})
+        eval_time: 8m
+        exp_samples:
+          - labels: '{alertname="LiteLLMDown", pod="litellm-0", layer="monitoring"}'
+            value: 1
+
+  # No LiteLLM at all: nothing is recorded and nothing fires.
+  - name: test_no_litellm_is_quiet
+    interval: 1m
+    input_series:
+      - series: 'up{job="prometheus-raw"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"LlmUserSpamming|LlmUserRateLimited|LlmBudgetNearlyExhausted|LiteLLMDeploymentFailing|LiteLLMDown"})
+        eval_time: 20m
+        exp_samples: []
+      - expr: count({__name__=~"gateway_key:.*"})
+        eval_time: 20m
+        exp_samples: []
