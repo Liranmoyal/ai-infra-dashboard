@@ -1,18 +1,18 @@
 # Install
 
-[Prerequisites](#prerequisites) · [Mirror](#mirror) · [install.sh](#installsh) · [Manual install](#manual-install) ·
+[Prerequisites](#prerequisites) · [Platforms](#platforms) · [Mirror](#mirror) · [install.sh](#installsh) · [Manual install](#manual-install) ·
 [Parameters](#parameters) · [Alertmanager](#alertmanager) · [Overlays](#overlays) · [Grafana](#grafana) ·
 [Upgrade](#upgrade-and-re-apply) · [Uninstall](#uninstall)
 
 ## Prerequisites
 
-- OpenShift 4.20 and OpenShift AI 3.x; cluster-admin for the install.
+- OpenShift 4.20 and OpenShift AI 3.x, or any Kubernetes ([Platforms](#platforms)); cluster-admin for the install.
 - NVIDIA GPU Operator with the DCGM exporter running (the source of all GPU metrics).
 - A storage class that makes `ReadWriteOnce` volumes (50 Gi for Prometheus A, 10 Gi for B by default).
 - An internal registry holding the images in `images.txt` ([Mirror](#mirror)).
 - Optional: Loki (log panels), an Alertmanager (alert delivery), Red Hat build of Kueue (quota panels), a CSI
   snapshot driver (backup).
-- Workstation: `oc`, `kubectl` (for `kubectl kustomize`), `jq`.
+- Workstation: `oc` (OpenShift), `kubectl` (for `kubectl kustomize`, and the cluster CLI on Kubernetes), `jq`.
 
 The tarball `ai-infra-dashboard-<version>.tar.gz` (`<version>` is the commit, for example `f7f620c`) holds
 `manifests/`, `dashboards/`, `rules/`, `tools/`, the docs, `images.txt` and the README, built by `make package` from
@@ -22,6 +22,22 @@ the committed state of the repository. Check it before you carry it in:
 shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256      # or sha256sum -c
 tar -xzf ai-infra-dashboard-<version>.tar.gz && cd ai-infra-dashboard-<version>
 ```
+
+## Platforms
+
+`manifests/base` is the same everywhere; a platform overlay adds the sign-in. `install.sh` picks OpenShift when the
+`route.openshift.io` API exists, else Kubernetes (`--platform` overrides), and uses `oc` or `kubectl` accordingly.
+
+| | `manifests/overlays/openshift` (tested daily) | `manifests/overlays/kubernetes` |
+| --- | --- | --- |
+| Sign-in | oauth-proxy sidecar, OpenShift login | Grafana login: user `admin`, password in Secret `grafana-admin` (generated) |
+| Access | Route (re-encrypt, service-ca certificate) | `kubectl port-forward`, or an Ingress with `--ingress-host` |
+| UIDs | assigned by the restricted-v2 SCC | `runAsUser` 65534 and `fsGroup` for the volumes |
+| Loki CA | OpenShift service CA | system CAs (or plain http) |
+
+Both detect the GPU Operator namespace (`nvidia-gpu-operator` on OpenShift, usually `gpu-operator` upstream) and the
+Kueue namespace from where the dcgm-exporter and the Kueue controller run. The backup and profiling overlays work on
+both; on Kubernetes the backup image (`ose-cli` from `registry.redhat.io`) needs a pull secret or `--registry`.
 
 <a id="mirror"></a>
 ## Mirror the images
@@ -56,11 +72,14 @@ If the registry needs a pull secret, link it to the service accounts in `ai-infr
 ## install.sh
 
 ```bash
-./install.sh [--registry REG] [--storage-class SC] [--alertmanager HOST:PORT] [--with-profiling] [--with-backup] [--dry-run]
+./install.sh [--platform openshift|kubernetes] [--ingress-host HOST] [--registry REG] [--storage-class SC] \
+             [--alertmanager HOST:PORT] [--with-profiling] [--with-backup] [--dry-run]
 ```
 
 | Flag | Effect | Without it |
 | --- | --- | --- |
+| `--platform P` | `openshift` or `kubernetes`. | Detected from the `route.openshift.io` API. |
+| `--ingress-host HOST` | Kubernetes only: an Ingress for Grafana on `HOST` (TLS secret `grafana-ingress-tls`, default IngressClass). | Use the printed `kubectl port-forward` command. |
 | `--registry REG` | Rewrites image names to `REG`; tags and digests stay, so images stay pinned. | Public image names (or your ImageDigestMirrorSet). |
 | `--storage-class SC` | Storage class for both Prometheus volumes. | The cluster's default storage class. |
 | `--alertmanager HOST:PORT` | Alertmanager address for Prometheus A and B. | Rules run, alerts go nowhere. |
@@ -68,10 +87,16 @@ If the registry needs a pull secret, link it to the service accounts in `ai-infr
 | `--with-backup` | Installs the [backup overlay](#back-up-prometheus-b) with the detected VolumeSnapshotClass. | No snapshots of Prometheus B. |
 | `--dry-run` | Renders everything, applies nothing. | |
 
-It checks the prerequisites and detects the Kueue namespace and API version and the LokiStack gateway (and creates
-the `loki-token` Secret). It writes the result to `manifests/overlays/site/`, applies it, waits for the pods, runs a
+It checks the prerequisites and detects the platform, the GPU Operator namespace, the Kueue namespace and API version
+and the LokiStack gateway (and creates the `loki-token` Secret, and `grafana-admin` on Kubernetes). It writes the result to `manifests/overlays/site/`, applies it, waits for the pods, runs a
 health check and prints the Grafana URL. Re-running it is safe; re-run with the same flags, or the overlays you left
 out are not updated.
+
+### After install
+
+`install.sh` ends with the namespaces that run GPU pods but have no `client` label, one line each with the
+`label namespace <ns> client=<team>` command (on OpenShift the `openshift.io/requester` is shown and offered as the
+value). It never labels anything itself; run the commands you agree with.
 
 ## Manual install
 
@@ -82,7 +107,7 @@ apply. Create `manifests/overlays/my-site/kustomization.yaml`:
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../../base          # or ../agg-backup for the backup overlay
+  - ../openshift        # or ../kubernetes; add ../agg-backup for the backup overlay
 images:
   - {name: docker.io/grafana/grafana, newName: REGISTRY/grafana/grafana}
   - {name: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9, newName: REGISTRY/openshift4/ose-oauth-proxy-rhel9}
@@ -120,7 +145,8 @@ Volume claims cannot change after the first install: to grow a volume, edit the 
 Lines marked `PARAM` in `manifests/base/config/`:
 
 - `prometheus-raw.yml`: Alertmanager address (`targets: []` by default); the model-pod label selectors of the
-  `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`).
+  `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`); also the namespace of the
+  `dcgm-exporter` job (`nvidia-gpu-operator`), which `install.sh` sets to the detected one.
 - `prometheus-agg.yml`: the same Alertmanager block. `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 
@@ -211,11 +237,9 @@ oc patch clusterpolicy gpu-cluster-policy --type merge -p "$(cat manifests/overl
 ### Back up Prometheus B
 
 Prometheus B holds the only copy of up to six months of billing numbers. With a CSI snapshot driver
-(`oc get volumesnapshotclass`), use `--with-backup`, or apply `manifests/overlays/agg-backup` instead of the base
-after setting `SNAPSHOT_CLASS` and `KEEP` (default 14) in its `params.env`. It adds CronJob `prometheus-agg-backup`:
+(`oc get volumesnapshotclass`), use `--with-backup`, or add `../agg-backup` to your overlay's resources after setting `SNAPSHOT_CLASS` and `KEEP` (default 14) in its `params.env`. It adds CronJob `prometheus-agg-backup`:
 a daily snapshot of `data-prometheus-agg-0` at 02:30 cluster time, keeping the newest `KEEP` (it deletes only
-snapshots labelled `app.kubernetes.io/managed-by=prometheus-agg-backup`). From then on re-apply
-the overlay, not the base. Take the first snapshot now:
+snapshots labelled `app.kubernetes.io/managed-by=prometheus-agg-backup`). Take the first snapshot now:
 
 ```bash
 oc -n ai-infra-monitoring create job --from=cronjob/prometheus-agg-backup prometheus-agg-backup-first
@@ -226,12 +250,16 @@ Restore, backups without snapshots and re-sync: [operations.md](operations.md#ba
 
 ## Grafana
 
-`oc -n ai-infra-monitoring get route grafana` (`install.sh` prints it). Sign in with your OpenShift login: anyone who
+On Kubernetes: `install.sh` prints the URL (Ingress or port-forward) and how to read the `admin` password from Secret
+`grafana-admin`. On OpenShift: `oc -n ai-infra-monitoring get route grafana` (`install.sh` prints it). Sign in with your OpenShift login: anyone who
 can `get` the `grafana` service in `ai-infra-monitoring` gets in (for example the `view` role there). Scripts use a
 bearer token under the same rule: `curl -H "Authorization: Bearer $(oc whoami -t)" https://<route>/api/search`; no
 access gives 403. Dashboards are in folder "GPU usage". The Serving and platform dashboard keeps install-time settings
-(operator namespaces, Loki tenants, LogQL label names, llm-d scheduler pod regex) as hidden variables: change the
-defaults in `tools/gen-dashboards.py` and regenerate, or override one in the URL (`&var-gpu_operator_ns=gpu-operator`).
+as hidden variables. The operator namespaces (GPU Operator, NFD, OpenShift AI operator and applications) are detected
+from the pods that run there, with the OpenShift names as fallback. The Loki tenants, LogQL label names (ViaQ defaults
+from OpenShift Logging: `kubernetes_namespace_name`, `kubernetes_pod_name`, `kubernetes_host`, `log_type`) and the
+llm-d scheduler pod regex are fixed values: for another log collector change them in `tools/gen-dashboards.py` and
+regenerate, or override one in the URL (`&var-ns_label=namespace`).
 Every Grafana restart signs users out.
 
 ## Upgrade and re-apply

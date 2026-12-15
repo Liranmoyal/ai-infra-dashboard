@@ -89,8 +89,8 @@ flowchart LR
    ```bash
    ./install.sh --registry registry.internal.example:5000 --alertmanager <host:port>
    ```
-   It detects the default storage class, Kueue and the LokiStack gateway, waits for the pods, runs a health check and
-   prints the Grafana URL. Recommended extras: `--with-profiling` (DCGM profiling fields; patches the GPU Operator
+   It detects OpenShift or plain Kubernetes ([platforms](docs/install.md#platforms)), the default storage class, the
+   GPU Operator, Kueue and the LokiStack gateway, waits for the pods, runs a health check and prints the Grafana URL. Recommended extras: `--with-profiling` (DCGM profiling fields; patches the GPU Operator
    ClusterPolicy) and `--with-backup` (daily snapshots of the billing history). `--dry-run` applies nothing. Re-running
    is safe. All flags and the manual kustomize path: [docs/install.md](docs/install.md#installsh).
 
@@ -101,7 +101,7 @@ flowchart LR
    oc label namespace <ns> client=<team>
    tools/attribute-namespaces.sh    # lists namespaces by source; --apply backfills from openshift.io/requester
    ```
-2. Open the Grafana URL and sign in with your OpenShift login. Dashboards are in the folder "GPU usage".
+2. Open the Grafana URL and sign in with your OpenShift login (on Kubernetes: `admin`, password as printed). Dashboards are in the folder "GPU usage".
 3. On new GPU hardware, run the [day-one checklist](docs/operations.md#day-one-checklist).
 
 ## Docs
