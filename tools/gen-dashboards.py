@@ -440,7 +440,7 @@ def assignment_table(title, sel, desc, noValue):
         t(f"gpu:assignment_info{{{sel}}}", ref="A", instant=True, fmt="table"),
         t(f"max by (UUID) (gpu:busy:ratio{{{sel}}})", ref="B", instant=True, fmt="table"),
         t(f"max by (UUID) (gpu:fb_used:bytes{{{sel}}})", ref="C", instant=True, fmt="table"),
-    ], rename, desc=desc, noValue=noValue, widths={"UUID": 330, "pod": 280, "model_source": 260},
+    ], rename, desc=desc, noValue=noValue, cell_noValue="-", widths={"UUID": 330, "pod": 280, "model_source": 260},
         overrides=[unit_override("Busy", "percentunit"), unit_override("FB used", "bytes")])
 
 
@@ -449,7 +449,7 @@ ASSIGN_DESC = ("Who holds each GPU now. User = namespace label 'client', else th
                "notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model "
                "source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, "
                "oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. "
-               "A GPU with no pod has empty user, namespace and pod. " + BUSY_DESC)
+               "A GPU with no pod shows '-' for user, namespace and pod. " + BUSY_DESC)
 
 
 # ---------- 1. GPU fleet ----------

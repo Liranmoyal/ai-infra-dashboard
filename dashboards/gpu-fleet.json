@@ -704,7 +704,7 @@
     {
       "type": "table",
       "title": "Who uses each GPU",
-      "description": "One row per GPU: who uses it, which pod and which model, and how busy it is now. Empty user = the GPU is free. Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. A GPU with no pod has empty user, namespace and pod. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "One row per GPU: who uses it, which pod and which model, and how busy it is now. Empty user = the GPU is free. Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. A GPU with no pod shows '-' for user, namespace and pod. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -756,6 +756,18 @@
           }
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",

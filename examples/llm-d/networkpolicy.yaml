@@ -1,0 +1,21 @@
+# OpenShift AI 3.6 creates <name>-prometheus-scraping per LLMInferenceService, admitting only the built-in
+# monitoring namespaces on 8000 (vLLM) and 9090 (EPP). Policies are additive: this one lets Prometheus A in
+# too. Needed in every namespace that runs llm-d; without it the llm-d and llm-d-epp jobs time out (up=0).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ai-infra-monitoring
+  namespace: aid-llmd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: llminferenceservice
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ai-infra-monitoring
+      ports:
+        - {port: 8000, protocol: TCP}
+        - {port: 9090, protocol: TCP}

@@ -1,6 +1,7 @@
-# Smallest llm-d on OpenShift AI 3.5.6: one vLLM replica, no prefill/decode split, with the llm-d
-# scheduler (EPP) behind the openshift-ai-inference Gateway. The rest (vLLM command, probes, TLS, the
-# InferencePool, EPP, HTTPRoute) comes from the v3-5-6-kserve-config-llm-* LLMInferenceServiceConfigs.
+# Small llm-d on OpenShift AI 3.5.6 and 3.6.0-ea.2: two vLLM replicas (so the EPP has a choice to route),
+# no prefill/decode split, with the llm-d scheduler (EPP) behind the openshift-ai-inference Gateway.
+# The rest (vLLM command, probes, TLS, the InferencePool, EPP, HTTPRoute) comes from the
+# v<version>-kserve-config-llm-* LLMInferenceServiceConfigs.
 # No DataScienceCluster change was needed (kserve Managed, llmisvc-controller-manager running).
 # Gateway prerequisites seen on the sandbox, both temporary there and reverted afterwards:
 # - Gateway openshift-ingress/openshift-ai-inference only admits routes from listed namespaces
@@ -20,12 +21,15 @@ spec:
     uri: hf://Qwen/Qwen2.5-0.5B-Instruct
     # Served name, so it is the model_name label in the vLLM and EPP metrics.
     name: Qwen/Qwen2.5-0.5B-Instruct
-  replicas: 1
+  replicas: 2
   router:
     gateway: {}
     route: {}
     scheduler: {}
   template:
+    # Sandbox: keep llm-d on its own 4xL4 node (label set on the MachineSet). Drop on a real cluster.
+    nodeSelector:
+      aid/llmd: "true"
     containers:
       - name: main
         # Same image as examples/demo-model: runs on host driver 595.x (the RHAIIS 3.2.4 vLLM images fail with CUDA error 803).
