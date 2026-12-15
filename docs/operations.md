@@ -164,3 +164,15 @@ Placeholders for the team to decide. After a rule change, run `make check` and a
 | "Idle allocated GPUs" stat colour | GPU fleet dashboard (`tools/gen-dashboards.py`) | orange at 0.5 GPUs fleet-wide |
 
 The `llm-d-epp` scrape job drops the request-body label `model_name` and fails the scrape above 5000 series.
+
+## Alert routing
+
+Every alert has `severity` and `layer` labels. Suggested routes (as in `examples/alertmanager/alertmanager.yaml`):
+
+| Match | Send to | Repeat |
+| --- | --- | --- |
+| `alertname=~"AiInfraWatchdog\|AiInfraWatchdogAgg"` | dead man's switch (alert when it stops) | 1m |
+| `severity="critical"` | on-call pager | 1h |
+| `severity="warning"` | team channel | 12h |
+
+Add a `layer` match (for example `layer="hardware"` to the infrastructure team) if teams split by layer. Keep the [inhibit rules](promql-guide.md#alertmanager-inhibit-rules-recommended).

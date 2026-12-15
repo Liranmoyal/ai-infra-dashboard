@@ -121,3 +121,7 @@ Tested on a sandbox only (OpenShift 4.20, L4 and T4 GPUs). [Full list](docs/limi
 - MIG and time-slicing are not tested.
 - llm-d is checked on OpenShift AI 3.5.6 and 3.6.0-ea.2, not 3.4.2.
 - Your own Alertmanager and production LokiStack are not tested; neither are the mirroring commands.
+
+## License
+
+[Apache 2.0](LICENSE)

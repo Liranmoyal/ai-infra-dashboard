@@ -19,9 +19,18 @@ data:
           matchers: [alertname=~"AiInfraWatchdog|AiInfraWatchdogAgg"]
           group_wait: 0s
           repeat_interval: 1m
+        # Severity routing: critical pages the on-call, warning goes to the team channel. Replace the receivers.
+        - receiver: oncall
+          matchers: [severity="critical"]
+          repeat_interval: 1h
+        - receiver: team-chat
+          matchers: [severity="warning"]
+          repeat_interval: 12h
     receivers:
       - name: default
       - name: deadman
+      - name: oncall
+      - name: team-chat
     inhibit_rules:
       # Full but idle explains the capacity alert: reclaim before buying.
       - source_matchers: [alertname="GpuFleetFullButIdle"]
