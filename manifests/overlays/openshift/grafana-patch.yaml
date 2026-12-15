@@ -1,0 +1,80 @@
+# OpenShift sign-in: the oauth-proxy sidecar (OpenShift login, access = get on the grafana service), served on a
+# service-ca certificate behind a re-encrypt Route. Grafana listens on localhost only, so the X-Forwarded-User
+# header can come from the proxy alone.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+spec:
+  template:
+    spec:
+      containers:
+        - name: grafana
+          env:
+            - {name: GF_SERVER_HTTP_ADDR, value: 127.0.0.1}
+            - {name: GF_AUTH_PROXY_ENABLED, value: "true"}
+            - {name: GF_AUTH_PROXY_HEADER_NAME, value: X-Forwarded-User}
+            # Only the oauth-proxy sidecar (same pod, loopback) may set the user header.
+            - {name: GF_AUTH_PROXY_WHITELIST, value: 127.0.0.1}
+            - {name: GF_AUTH_PROXY_HEADER_PROPERTY, value: username}
+            - {name: GF_AUTH_PROXY_AUTO_SIGN_UP, value: "true"}
+            - {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}
+            - {name: GF_AUTH_BASIC_ENABLED, value: "false"}
+            # No OpenShift user may become the Grafana server admin by name; everything is provisioned.
+            - {name: GF_SECURITY_ADMIN_USER, value: grafana-local-admin}
+          volumeMounts:
+            - {name: service-ca, mountPath: /etc/grafana/service-ca}
+        - name: oauth-proxy
+          image: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9:v4.20@sha256:0462eef0152a565795caa0a8e883bc0d0a0d8cbf04a0fafed7f930dddee1331c
+          # A fresh random cookie secret per start (32 hex chars); a restart only means logging in again.
+          command: [/bin/sh, -c]
+          args:
+            - >-
+              exec /usr/bin/oauth-proxy
+              --https-address=:8443
+              --provider=openshift
+              --openshift-service-account=grafana
+              --upstream=http://127.0.0.1:3000
+              --tls-cert=/etc/tls/private/tls.crt
+              --tls-key=/etc/tls/private/tls.key
+              --pass-user-headers=true
+              --openshift-sar='{"namespace":"ai-infra-monitoring","resource":"services","name":"grafana","verb":"get"}'
+              --openshift-delegate-urls='{"/":{"namespace":"ai-infra-monitoring","resource":"services","name":"grafana","verb":"get"}}'
+              --cookie-secret="$$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          ports:
+            - {name: https, containerPort: 8443}
+          readinessProbe:
+            httpGet: {path: /oauth/healthz, port: https, scheme: HTTPS}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: tls, mountPath: /etc/tls/private}
+      volumes:
+        - name: service-ca
+          configMap: {name: openshift-service-ca.crt}
+        - name: tls
+          secret: {secretName: grafana-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: grafana-tls
+spec:
+  ports:
+    # Port 3000 is the oauth-proxy (HTTPS); Grafana itself is not reachable from outside the pod.
+    - {name: https, port: 3000, targetPort: https}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: grafana
+  annotations:
+    # The service account is the OAuth client of the oauth-proxy sidecar; redirects go to the grafana Route.
+    serviceaccounts.openshift.io/oauth-redirectreference.grafana: '{"kind":"OAuthRedirectReference","apiVersion":"v1","reference":{"kind":"Route","name":"grafana"}}'

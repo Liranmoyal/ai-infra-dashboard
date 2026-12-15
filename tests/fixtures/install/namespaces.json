@@ -1,0 +1,6 @@
+{"items": [
+  {"metadata": {"name": "team-a", "labels": {"client": "acme"}}},
+  {"metadata": {"name": "team-b", "labels": {}, "annotations": {"openshift.io/requester": "alice"}}},
+  {"metadata": {"name": "team-c", "labels": {}, "annotations": {"openshift.io/requester": "kube:admin"}}},
+  {"metadata": {"name": "web", "labels": {}}}
+]}

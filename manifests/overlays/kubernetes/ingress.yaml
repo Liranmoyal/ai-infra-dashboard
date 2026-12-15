@@ -1,0 +1,20 @@
+# Optional Grafana Ingress (cluster default IngressClass). install.sh --ingress-host HOST copies it with the host.
+# PARAM TLS secret: create it with your certificate (kubectl create secret tls), else the controller's default certificate is used.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  namespace: ai-infra-monitoring
+  labels: {app: grafana}
+spec:
+  tls:
+    - hosts: [grafana.example.com]
+      secretName: grafana-ingress-tls
+  rules:
+    - host: grafana.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: grafana, port: {number: 3000}}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Extract the newest tarball in an empty dir, render manifests/base offline, and check that every
+# Extract the newest tarball in an empty dir, render manifests/overlays/openshift offline, and check that every
 # rendered image is pinned by digest and listed in images.txt. Usage: check-package.sh [tarball]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,7 +22,7 @@ done
 
 # No network: macOS sandbox profile when available; otherwise dead proxies and an empty kubeconfig.
 render=(env HOME="$tmp" KUBECONFIG=/dev/null http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
-        kubectl kustomize --load-restrictor=LoadRestrictionsNone "$root/manifests/base")
+        kubectl kustomize --load-restrictor=LoadRestrictionsNone "$root/manifests/overlays/openshift")
 if command -v sandbox-exec >/dev/null 2>&1; then
   render=(sandbox-exec -p '(version 1)(allow default)(deny network*)' "${render[@]}")
 fi
