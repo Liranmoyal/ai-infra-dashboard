@@ -259,6 +259,61 @@ groups:
           dashboard: /d/gpu-fleet/gpu-fleet
           runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueuereservednotallocated
 
+      # Alert: a container of a GPU pod restarted 3+ times in 30m, or restarted in 30m and was last OOMKilled.
+      # GPU pods only (requests nvidia_com_gpu > 0); the client comes from the namespace.
+      - alert: GpuPodRestarting
+        expr: |2
+              group by (namespace, pod, container) (
+                    (
+                        (
+                          max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[30m])) >= 3
+                        )
+                      or
+                        (
+                            max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[30m])) > 0
+                          and
+                            max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{job="kube-state-metrics", reason="OOMKilled"}) == 1
+                        )
+                    )
+                  and on (namespace, pod, container)
+                    kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+              )
+            * on (namespace) group_left (client)
+              topk by (namespace) (1, namespace:client:info)
+        for: 5m
+        labels:
+          severity: warning
+          layer: workload
+        annotations:
+          summary: Container {{ $labels.container }} of GPU pod {{ $labels.namespace }}/{{ $labels.pod }} keeps restarting
+          description: Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) restarted 3 or more times in 30 minutes, or restarted and was last OOMKilled.
+          dashboard: /d/gpu-clients/gpu-clients
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupodrestarting
+
+      # Alert: a pod that requests GPUs is Unschedulable for 15m. Kueue-managed pods are left to
+      # KueueReservedNotAllocated; Kueue-gated pods have no Unschedulable condition (SchedulingGated), so
+      # kube_pod_status_unschedulable is 0 for them.
+      - alert: GpuPodUnschedulable
+        expr: |2
+              (
+                    group by (namespace, pod) (kube_pod_status_unschedulable{job="kube-state-metrics"} == 1)
+                  and on (namespace, pod)
+                    kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+                unless on (namespace, pod)
+                  kube_pod_labels{job="kube-state-metrics", label_kueue_x_k8s_io_cluster_queue_name!=""}
+              )
+            * on (namespace) group_left (client)
+              topk by (namespace) (1, namespace:client:info)
+        for: 15m
+        labels:
+          severity: warning
+          layer: scheduling
+        annotations:
+          summary: GPU pod {{ $labels.namespace }}/{{ $labels.pod }} cannot be scheduled
+          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) requests GPUs and has been Unschedulable for 15 minutes.
+          dashboard: /d/gpu-fleet/gpu-fleet
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupodunschedulable
+
       # Alert: Prometheus A cannot load its configuration or rule files.
       # A failed reload keeps the old rules running: a new or fixed alert never goes live
       # and nothing says so. Both Prometheus (B through A's scrape).

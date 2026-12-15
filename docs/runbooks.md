@@ -26,9 +26,9 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 ## Contents
 
 - [Hardware](#hardware): [GpuXidHardware](#gpuxidhardware), [GpuFabricManagerDown](#gpufabricmanagerdown), [GpuMissingFromNode](#gpumissingfromnode), [GpuMissingFromMetrics](#gpumissingfrommetrics), [GpuRowRemapFailed](#gpurowremapfailed), [GpuRowRemapUncorrectable](#gpurowremapuncorrectable), [GpuPcieReplays](#gpupciereplays), [GpuEccDoubleBit](#gpueccdoublebit), [GpuPcieLinkDegraded](#gpupcielinkdegraded), [GpuNvlinkErrors](#gpunvlinkerrors), [GpuNvlinkRecoveryFailed](#gpunvlinkrecoveryfailed), [GpuClockThrottle](#gpuclockthrottle), [GpuTemperature](#gputemperature)
-- [Workload](#workload): [GpuXidApplication](#gpuxidapplication), [GpuMemoryUsage](#gpumemoryusage)
+- [Workload](#workload): [GpuXidApplication](#gpuxidapplication), [GpuMemoryUsage](#gpumemoryusage), [GpuPodRestarting](#gpupodrestarting)
 - [Serving](#serving): [VllmMetricsMissing](#vllmmetricsmissing), [VllmSaturated](#vllmsaturated), [VllmPreempting](#vllmpreempting), [ServingErrorBudgetBurn](#servingerrorbudgetburn), [VllmTtftSlo](#vllmttftslo), [VllmInterTokenLatencySlo](#vllmintertokenlatencyslo), [LlmdEppNoReadyEndpoints](#llmdeppnoreadyendpoints), [LlmdEppErrors](#llmdepperrors)
-- [Scheduling](#scheduling): [KueueClientBlocked](#kueueclientblocked), [KueueAdmissionWaitHigh](#kueueadmissionwaithigh), [KueueWorkloadsEvicted](#kueueworkloadsevicted), [KueueQuotaUsage](#kueuequotausage), [KueueReservedNotAllocated](#kueuereservednotallocated)
+- [Scheduling](#scheduling): [KueueClientBlocked](#kueueclientblocked), [KueueAdmissionWaitHigh](#kueueadmissionwaithigh), [KueueWorkloadsEvicted](#kueueworkloadsevicted), [KueueQuotaUsage](#kueuequotausage), [KueueReservedNotAllocated](#kueuereservednotallocated), [GpuPodUnschedulable](#gpupodunschedulable)
 - [Accounting](#accounting): [ClientGpuIdle](#clientgpuidle), [GpuSharedByMultiplePods](#gpusharedbymultiplepods), [GpuResourceNotCounted](#gpuresourcenotcounted), [NamespaceWithoutOwner](#namespacewithoutowner), [FinalizedHourMissing](#finalizedhourmissing), [GpuFleetFullButIdle](#gpufleetfullbutidle), [KueueQuotaIdle](#kueuequotaidle), [FinalizedHourMissingInAgg](#finalizedhourmissinginagg)
 - [Platform](#platform): [GpuModelCapacity](#gpumodelcapacity), [GpuDriverUpgradeStuck](#gpudriverupgradestuck), [GpuNodeMaintenanceLong](#gpunodemaintenancelong)
 - [Monitoring](#monitoring): [DcgmExporterDown](#dcgmexporterdown), [GpuNodeWithoutMetrics](#gpunodewithoutmetrics), [PrometheusStorage](#prometheusstorage), [KubeStateMetricsDown](#kubestatemetricsdown), [RemoteWriteToAggFailing](#remotewritetoaggfailing), [PrometheusRuleFailures](#prometheusrulefailures), [KueueMetricsMissing](#kueuemetricsmissing), [PrometheusBadConfig](#prometheusbadconfig), [PrometheusNotificationsFailing](#prometheusnotificationsfailing), [PrometheusNotIngesting](#prometheusnotingesting), [PrometheusAggBackupStale](#prometheusaggbackupstale), [AiInfraWatchdog](#aiinfrawatchdog), [AiInfraWatchdogAgg](#aiinfrawatchdogagg)
@@ -40,7 +40,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Means:** a GPU reported a new hardware or driver XID: any code except the application set (13, 31, 43, 45, 94, 109, 137) and the ignored 108 and 147. An unknown code counts as hardware.
 - **Severity:** critical, no `for` (a code counts as new for 10 minutes).
 - **First checks:** GPU fleet dashboard, `/d/gpu-fleet/gpu-fleet?var-node=<hostname>&var-gpu=<UUID>`.
-  `q 'gpu:xid_new:code'` for the code and GPU; the node kernel log: `oc debug node/<node> -- chroot /host dmesg -T | grep -i xid`.
+  `q 'gpu:xid_new:code'` for the code and GPU; the node kernel log: `oc debug node/<node> -- chroot /host journalctl -k -b | grep -E 'NVRM|Xid'`.
 - **Likely causes:** 48 double-bit ECC, 63/64 row remapping, 74 NVLink (before Blackwell), 79 GPU fell off the bus, 92 high single-bit ECC rate, 95 uncontained ECC, 119/120 GSP, 140, 144-150 NVLink5 on Blackwell, 154 recovery action changed.
 - **What to do:** look up the code's recovery action in the NVIDIA XID catalog (docs.nvidia.com/deploy/xid-errors). If it needs a GPU reset or reboot, drain the node first (`oc adm drain <node> --ignore-daemonsets --delete-emptydir-data`). Open a hardware case for 79 or for a code that comes back after a reset; 64 with GpuRowRemapFailed means RMA.
 - **Related:** inhibits GpuClockThrottle, GpuTemperature, GpuMemoryUsage, GpuXidApplication and GpuNvlinkErrors on the same `UUID`.
@@ -60,7 +60,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Means:** the node has more `nvidia.com/gpu` in capacity than in allocatable for 10 minutes: the device plugin marked a GPU unhealthy or it fell off the bus. Pods cannot use it. Skipped in maintenance and for nodes younger than 30 minutes.
 - **Severity:** critical, for 10m.
 - **First checks:** GPU fleet dashboard, `/d/gpu-fleet/gpu-fleet?var-node=<node>`.
-  `oc describe node <node> | grep -E "nvidia.com/gpu"` (capacity vs allocatable); the kernel log for XID 79: `oc debug node/<node> -- chroot /host dmesg -T | grep -i xid`; the device plugin pod log on the node.
+  `oc describe node <node> | grep -E "nvidia.com/gpu"` (capacity vs allocatable); the kernel log for XID 79: `oc debug node/<node> -- chroot /host journalctl -k -b | grep -E 'NVRM|Xid'`; the device plugin pod log on the node.
 - **Likely causes:** XID 79 (fallen off the bus), a GPU the device plugin marked unhealthy after an XID, a PCIe or power fault.
 - **What to do:** drain the node and reboot it. If the GPU is still missing, open a hardware case.
 - **Related:** none in the inhibit list; GpuXidHardware (79) usually fires for the same event.
@@ -187,6 +187,15 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **What to do:** ask the owner to lower the batch size or move to a bigger GPU. A workbench warning alone is not a problem.
 - **Related:** inhibited by GpuXidHardware on the same `UUID` and by VllmMetricsMissing on the same `namespace` and `pod`.
 
+### GpuPodRestarting
+
+- **Means:** a container of a pod that requests GPUs restarted 3 or more times in 30 minutes, or restarted in 30 minutes and its last termination reason is OOMKilled.
+- **Severity:** warning, for 5m.
+- **First checks:** `oc -n <namespace> describe pod <pod>` (last state, reason, limits); `oc -n <namespace> logs <pod> -c <container> --previous`.
+- **Likely causes:** the container hit its memory limit (OOMKilled); a vLLM pod with `max_model_len` or `max_num_seqs` too large for the GPU memory; a crash in the application or a GPU error.
+- **What to do:** for vLLM pods lower `max_model_len` or `max_num_seqs`, or give the pod a GPU with more memory. Check the memory limit and the previous logs. See GpuMemoryUsage and GpuXidApplication.
+- **Related:** none in the inhibit list.
+
 ## Serving
 
 ### VllmMetricsMissing
@@ -206,7 +215,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-serving_ns=<namespace>&var-vllm_pod=<pod>`.
   `q 'pod:vllm_queued:count > 0'`; `oc -n <namespace> get inferenceservice`.
 - **Likely causes:** more traffic than the replicas can serve; `max_num_seqs` set lower than the GPU allows.
-- **What to do:** add replicas, or raise `max_num_seqs` if the GPU has room ("Model memory use per pod (KV cache)" panel).
+- **What to do:** add replicas. Raise `max_num_seqs` only when KV cache usage is low and preemptions are 0 ("Model memory use per pod (KV cache)" panel, VllmPreempting); otherwise it makes preemption worse.
 - **Related:** none in the inhibit list; VllmTtftSlo usually follows.
 
 ### VllmPreempting
@@ -320,6 +329,15 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Likely causes:** GPU pods created outside Kueue; quota larger than the GPUs Kueue really controls.
 - **What to do:** move those pods under Kueue, or lower the quota to the GPUs Kueue controls.
 - **Related:** inhibited by KubeStateMetricsDown.
+
+### GpuPodUnschedulable
+
+- **Means:** a pod that requests GPUs has been Unschedulable for 15 minutes. Pods managed by Kueue are left to KueueReservedNotAllocated. Pods that Kueue still gates (SchedulingGated) are not Unschedulable and do not fire.
+- **Severity:** warning, for 15m.
+- **First checks:** `oc -n <namespace> describe pod <pod>` (scheduling events); GPU fleet dashboard, `/d/gpu-fleet/gpu-fleet`.
+- **Likely causes:** no free GPU of the requested kind; GPU fragmentation across nodes; node selector or taint without a matching node.
+- **What to do:** free a GPU, lower the GPU request, or fix the node selector, toleration or taint.
+- **Related:** none in the inhibit list.
 
 ## Accounting
 
