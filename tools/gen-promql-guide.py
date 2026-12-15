@@ -623,7 +623,8 @@ EXPLAIN = {
         steps=["`increase(prometheus_remote_storage_samples_failed_total[10m]) > 0`: samples failed for good,",
                "`or increase(prometheus_remote_storage_samples_retried_total[10m]) > 0`: B refuses or is unreachable and "
                "Prometheus retries,",
-               "`or increase(prometheus_remote_storage_samples_dropped_total[10m]) > 0`: samples dropped,",
+               "`or increase(prometheus_remote_storage_samples_dropped_total{reason!=\"dropped_series\"}[10m]) > 0`: samples dropped "
+               "for a fault (too old, unknown reference); `dropped_series` is the write_relabel keep filter, by design,",
                "`or prometheus_remote_storage_samples_pending > 0`: samples stuck in the queue,",
                "`or up{job=\"prometheus-agg\"} == 0`: B down. `for: 15m`."],
         labels="remote_name, url, or job, instance",

@@ -130,7 +130,7 @@ groups:
               or
                 increase(prometheus_remote_storage_samples_retried_total{job="prometheus-raw"}[10m]) > 0
               or
-                increase(prometheus_remote_storage_samples_dropped_total{job="prometheus-raw"}[10m]) > 0
+                increase(prometheus_remote_storage_samples_dropped_total{job="prometheus-raw", reason!="dropped_series"}[10m]) > 0
               or
                 prometheus_remote_storage_samples_pending{job="prometheus-raw"} > 0
             or

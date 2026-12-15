@@ -139,8 +139,11 @@ tests:
   - name: test_remote_write_to_agg_dropped
     interval: 1m
     input_series:
-      - series: 'prometheus_remote_storage_samples_dropped_total{job="prometheus-raw", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
+      - series: 'prometheus_remote_storage_samples_dropped_total{job="prometheus-raw", reason="too_old", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
         values: '0x10 1+1x30 31x50'
+      # by design: write_relabel_configs drops every series except the hourly ones (reason dropped_series).
+      - series: 'prometheus_remote_storage_samples_dropped_total{job="prometheus-raw", reason="dropped_series", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
+        values: '0+1000x90'
       - series: 'up{job="prometheus-agg", instance="prometheus-agg:9090"}'
         values: '1x90'
     promql_expr_test:

@@ -1858,7 +1858,7 @@ Alert (critical). Alert: finalized billing data does not reach Prometheus B.
   or
     increase(prometheus_remote_storage_samples_retried_total{job="prometheus-raw"}[10m]) > 0
   or
-    increase(prometheus_remote_storage_samples_dropped_total{job="prometheus-raw"}[10m]) > 0
+    increase(prometheus_remote_storage_samples_dropped_total{job="prometheus-raw", reason!="dropped_series"}[10m]) > 0
   or
     prometheus_remote_storage_samples_pending{job="prometheus-raw"} > 0
 or
@@ -1871,7 +1871,7 @@ How it works:
 
 - `increase(prometheus_remote_storage_samples_failed_total[10m]) > 0`: samples failed for good,
 - `or increase(prometheus_remote_storage_samples_retried_total[10m]) > 0`: B refuses or is unreachable and Prometheus retries,
-- `or increase(prometheus_remote_storage_samples_dropped_total[10m]) > 0`: samples dropped,
+- `or increase(prometheus_remote_storage_samples_dropped_total{reason!="dropped_series"}[10m]) > 0`: samples dropped for a fault (too old, unknown reference); `dropped_series` is the write_relabel keep filter, by design,
 - `or prometheus_remote_storage_samples_pending > 0`: samples stuck in the queue,
 - `or up{job="prometheus-agg"} == 0`: B down. `for: 15m`.
 
