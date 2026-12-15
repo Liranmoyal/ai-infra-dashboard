@@ -146,6 +146,9 @@ PANEL_HELP = {
     "Power per GPU (% of limit)": "Power draw compared with each GPU's power limit. Near or above 100% means the GPU is power-capped and slows down.",
     "Temperature (% of slowdown)": "How close each GPU is to the temperature where it slows itself down to cool off. Amber and red are the GpuTemperature alert levels; hot under load is normal while it stays green.",
     "Temperature per GPU": "Temperature of each GPU over time. Compare with 'Temperature (% of slowdown)'; a steady climb means cooling trouble.",
+    "NVLink TX per GPU": "How fast each GPU sends data to the other GPUs over NVLink. Only GPUs with NVLink (HGX boards) show lines.",
+    "NVLink RX per GPU": "How fast each GPU receives data from the other GPUs over NVLink. Only GPUs with NVLink (HGX boards) show lines.",
+    "NVLink errors per GPU": "NVLink link errors per second on each GPU. Flat at 0 is healthy; a steady line or any failed recovery points at a bad link.",
     "GPU nodes (count)": "How many nodes the cluster labels as having GPUs, whatever the filters above.",
     "GPUs (node capacity)": "How many GPUs the nodes announce to Kubernetes. Should match 'GPUs' at the top; a gap means GPUs without metrics.",
     "GPU nodes without DCGM data": "GPU nodes that send no GPU metrics. 0 is good; anything else means usage on that node is not counted.",
@@ -237,7 +240,7 @@ _HELP_USED = set()
 
 
 UNIT_WORDS = {"percentunit": "percent", "watt": "watts", "celsius": "degrees Celsius", "bytes": "bytes",
-              "s": "seconds", "reqps": "requests per second", "short": "count", "none": "count",
+              "s": "seconds", "reqps": "requests per second", "Bps": "bytes per second", "short": "count", "none": "count",
               "suffix: GPU-h": "GPU-hours"}
 DS_WORDS = {"prometheus-raw": "Prometheus A (raw metrics, 30 days)",
             "prometheus-agg": "Prometheus B (finalized hourly numbers, 180 days)",
@@ -257,7 +260,7 @@ def describe(title, desc, unit, ds):
 
 
 # decimals per unit, so the same kind of number shows the same precision on every panel
-DECIMALS = {"percentunit": 1, "watt": 0, "celsius": 0, "bytes": 1, "s": 1, "reqps": 2, "short": 0, "none": 1,
+DECIMALS = {"percentunit": 1, "watt": 0, "celsius": 0, "bytes": 1, "Bps": 1, "s": 1, "reqps": 2, "short": 0, "none": 1,
             "suffix: GPU-h": 1}
 BY_NAME = {"mode": "palette-classic-by-name"}  # a series keeps its colour (e.g. one client) in every panel
 
@@ -521,6 +524,25 @@ def fleet():
              "blank uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (thermal margin). " + OFF_BY_DEFAULT,
              unit="percentunit", minmax=(0, 1), steps=CAP_STEPS, noValue="Slowdown temperature not exported"), 12, 8)
     L.add(ts("Temperature per GPU", [t(f"{M_TEMP}{{{F}}}", LEG)], unit="celsius", noValue=NO_DCGM), 12, 8)
+
+    # NVLink5 counters of the dcgm-profiling overlay; UUID!="" drops the per-link copies (gpu_uuid, nvlink labels).
+    L.row("NVLink", collapsed=True)
+    nvl = f'{F}, UUID!=""'
+    no_nvl = "No NVLink on these GPUs (PCIe cards), or the overlay's NVLink fields are off"
+    nvl_desc = ("Per-GPU sum over all NVLink links (DCGM_FI_DEV_NVLINK_{}_BYTES_TOTAL, NVLink5 only, from the "
+                "dcgm-profiling overlay). PCIe GPUs have no NVLink and show no series. Not checked on hardware.")
+    for title, field in (("NVLink TX per GPU", "TX"), ("NVLink RX per GPU", "RX")):
+        L.add(ts(title, [t(f"rate(DCGM_FI_DEV_NVLINK_{field}_BYTES_TOTAL{{{nvl}}}[$__rate_interval])", LEG)],
+                 nvl_desc.format(field), "Bps", minmax=(0, None), noValue=no_nvl), 8, 8)
+    errs = (("CRC_ERROR", "CRC errors"), ("REPLAY", "replays"), ("RECOVERY", "recovery errors"),
+            ("RECOVERY_SUCCESSFUL", "successful recoveries"), ("RECOVERY_FAILED", "failed recoveries"))
+    L.add(ts("NVLink errors per GPU",
+             [t(f"rate(DCGM_FI_DEV_NVLINK_{f}_TOTAL{{{nvl}}}[$__rate_interval])", f"{LEG} {name}", chr(65 + i))
+              for i, (f, name) in enumerate(errs)],
+             "Errors per second per GPU: data-link CRC errors, replays and recoveries (Hopper fields) and NVLink5 "
+             "successful and failed recoveries (Blackwell). 0 is healthy. Alerts: GpuNvlinkErrors (steady rate), "
+             "GpuNvlinkRecoveryFailed (a link did not come back). Not checked on hardware.",
+             "short", minmax=(0, None), noValue=no_nvl, decimals=2), 8, 8)
 
     L.row("Inventory", collapsed=True)
     gpu_nodes = 'kube_node_labels{label_nvidia_com_gpu_count!=""}'

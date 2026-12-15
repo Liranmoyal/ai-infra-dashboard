@@ -2921,6 +2921,47 @@ Labels out: DCGM labels.
 
 Pitfalls: Quiet without the overlay, and when every GPU of a model is degraded alike. Link generation is not alerted: it drops by design when a GPU idles.
 
+### `GpuNvlinkErrors`
+
+Alert (warning). Alert: a GPU has a steady rate of NVLink errors (NVLink GPUs such as B300).
+
+```promql
+  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+or
+  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_REPLAY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+or
+  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+or
+  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+```
+
+Fires after the condition holds for 30m.
+
+How it works:
+
+- One branch per counter, each `max by (UUID, gpu, hostname, modelName, node) (rate(...[15m])) > 0.05`: DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL, _REPLAY_TOTAL, _RECOVERY_TOTAL (Hopper fields) and _RECOVERY_SUCCESSFUL_TOTAL (NVLink5), joined with `or`. `for: 30m`.
+- `UUID!=""` keeps the per-GPU series; the per-link copies carry `gpu_uuid` and `nvlink` instead.
+
+Labels out: UUID, gpu, hostname, modelName, node.
+
+Pitfalls: The 0.05 per second threshold is a tunable placeholder, per counter. GPUs without NVLink have no series. A counter reset (driver reload) is not counted. Names not checked on a B300.
+
+### `GpuNvlinkRecoveryFailed`
+
+Alert (critical). Alert: an NVLink5 link of a GPU failed to recover in the last hour (the link is likely down).
+
+```promql
+increase(DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL{job="dcgm-exporter", UUID!=""}[1h]) > 0
+```
+
+How it works:
+
+- `increase(DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL{UUID!=""}[1h]) > 0`: an NVLink5 link recovery that did not bring the link back.
+
+Labels out: DCGM labels.
+
+Pitfalls: The link-down signal: dcgm-exporter 4.9 has no per-link up/down field. Resolves an hour after the last failure, even if the link stays down. Not checked on a B300.
+
 ### `FinalizedHourMissing`
 
 Alert (warning). Alert: the finalized number for the last hour was not written.
@@ -3037,6 +3078,10 @@ inhibit_rules:
   - source_matchers: [alertname="GpuXidHardware"]
     target_matchers: [alertname=~"GpuClockThrottle|GpuTemperature|GpuMemoryUsage|GpuXidApplication"]
     equal: [UUID]
+  # A failed NVLink recovery or a hardware XID (144-150 are NVLink5) explains NVLink errors on the same GPU.
+  - source_matchers: [alertname=~"GpuNvlinkRecoveryFailed|GpuXidHardware"]
+    target_matchers: [alertname="GpuNvlinkErrors"]
+    equal: [UUID]
   # A critical throttle explains a critical temperature on the same GPU.
   - source_matchers: [alertname="GpuClockThrottle", severity="critical"]
     target_matchers: [alertname="GpuTemperature"]
@@ -3061,7 +3106,7 @@ inhibit_rules:
 
 | Layer | Capacity | Saturation | Errors / faults | Health / down | Waste / idle |
 |---|---|---|---|---|---|
-| Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle, GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuEccDoubleBit, GpuPcieReplays, GpuPcieLinkDegraded | DcgmExporterDown, GpuMissingFromNode, GpuMissingFromMetrics | GpuFleetFullButIdle |
+| Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle, GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuEccDoubleBit, GpuPcieReplays, GpuPcieLinkDegraded, GpuNvlinkErrors, GpuNvlinkRecoveryFailed | DcgmExporterDown, GpuMissingFromNode, GpuMissingFromMetrics | GpuFleetFullButIdle |
 | Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked, KueueAdmissionWaitHigh | KueueReservedNotAllocated, KueueWorkloadsEvicted | KueueMetricsMissing | KueueQuotaIdle |
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |

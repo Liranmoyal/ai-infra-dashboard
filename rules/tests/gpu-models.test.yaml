@@ -364,3 +364,48 @@ tests:
               summary: Node gpu-b300-mig offers nvidia_com_gpu (MIG mode), which GPU accounting does not count
               description: Node gpu-b300-mig advertises the resource nvidia_com_gpu (MIG mode) (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_gpu (MIG mode) are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=gpu-b300-mig
+
+  # NVLink on B300: steady recoveries alert (the per-link copy, labels gpu_uuid
+  # and nvlink, adds no second alert), a failed recovery pages, a one-off
+  # counter reset (driver reload) stays quiet, and the L40 (no NVLink series) too.
+  - name: test_nvlink_errors_on_b300
+    interval: 1m
+    input_series:
+      # GPU 0: 6 successful recoveries a minute (0.1/s); its Hopper-style CRC counter stays flat.
+      - series: 'DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", hostname="gpu-b300-01", modelName="NVIDIA B300 SXM6 AC", gpu="0", UUID="GPU-b3000000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0"}'
+        values: '0+6x90'
+      - series: 'DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", hostname="gpu-b300-01", model_name="NVIDIA B300 SXM6 AC", gpu="0", gpu_uuid="GPU-b3000000-0000-4000-8000-000000000000", nvlink="3", pci_bus_id="00000000:18:00.0", device="nvidia0"}'
+        values: '0+6x90'
+      - series: 'DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", hostname="gpu-b300-01", modelName="NVIDIA B300 SXM6 AC", gpu="0", UUID="GPU-b3000000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0"}'
+        values: '0x90'
+      # GPU 1: counters drop to 0 once (driver reload) and stay there.
+      - series: 'DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", hostname="gpu-b300-01", modelName="NVIDIA B300 SXM6 AC", gpu="1", UUID="GPU-b3000001-0000-4000-8000-000000000001", pci_bus_id="00000000:28:00.0", device="nvidia1"}'
+        values: '1000x30 0x60'
+      - series: 'DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", hostname="gpu-b300-01", modelName="NVIDIA B300 SXM6 AC", gpu="1", UUID="GPU-b3000001-0000-4000-8000-000000000001", pci_bus_id="00000000:28:00.0", device="nvidia1"}'
+        values: '3x30 0x60'
+      # GPU 2: one failed recovery at minute 41.
+      - series: 'DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL{job="dcgm-exporter", instance="10.0.1.10:9400", node="gpu-b300-01", hostname="gpu-b300-01", modelName="NVIDIA B300 SXM6 AC", gpu="2", UUID="GPU-b3000002-0000-4000-8000-000000000002", pci_bus_id="00000000:38:00.0", device="nvidia2"}'
+        values: '0x40 1x50'
+      # L40: PCIe card, no NVLink series at all.
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", instance="10.0.2.10:9400", node="gpu-l40-01", hostname="gpu-l40-01", modelName="NVIDIA L40", gpu="0", UUID="GPU-l4000000-0000-4000-8000-000000000000", pci_bus_id="00000000:18:00.0", device="nvidia0"}'
+        values: '0.9x90'
+    promql_expr_test:
+      - expr: sort(count by (alertname, severity, layer, UUID) (ALERTS{alertstate="firing", alertname=~"GpuNvlink.*"}))
+        eval_time: 10m
+        exp_samples: []
+      - expr: sort(count by (alertname, severity, layer, UUID) (ALERTS{alertstate="firing", alertname=~"GpuNvlink.*"}))
+        eval_time: 60m
+        exp_samples:
+          - labels: '{alertname="GpuNvlinkErrors", severity="warning", layer="hardware", UUID="GPU-b3000000-0000-4000-8000-000000000000"}'
+            value: 1
+          - labels: '{alertname="GpuNvlinkRecoveryFailed", severity="critical", layer="hardware", UUID="GPU-b3000002-0000-4000-8000-000000000002"}'
+            value: 1
+    alert_rule_test:
+      - alertname: GpuNvlinkErrors
+        eval_time: 60m
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: hardware, UUID: GPU-b3000000-0000-4000-8000-000000000000, gpu: "0", hostname: gpu-b300-01, modelName: NVIDIA B300 SXM6 AC, node: gpu-b300-01}
+            exp_annotations:
+              summary: GPU GPU-b3000000-0000-4000-8000-000000000000 on gpu-b300-01 has NVLink errors (100m per second)
+              description: GPU 0 (GPU-b3000000-0000-4000-8000-000000000000) on gpu-b300-01 counted 100m NVLink CRC errors, replays or link recoveries per second (one counter) for 30 minutes. Each recovery stalls peer-to-peer traffic, so multi-GPU jobs on this node slow down. Check `nvidia-smi nvlink -s` and `nvidia-smi nvlink -e` on the node and the kernel log for XID 144-150; drain the node and open a hardware case if it continues. Needs the NVLink fields of the dcgm-profiling overlay.
+              dashboard: /d/gpu-fleet/gpu-fleet?var-node=gpu-b300-01&var-gpu=GPU-b3000000-0000-4000-8000-000000000000
