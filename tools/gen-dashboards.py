@@ -137,6 +137,11 @@ PANEL_HELP = {
     "Power draw": "Total electrical power the selected GPUs draw right now.",
     "GPUs with an XID": "GPUs that reported a driver error (XID). 'none reported' is the normal, healthy state. Any number here needs a look at the kernel log.",
     "Who uses each GPU": "One row per GPU: who uses it, which pod and which model, and how busy it is now. Empty user = the GPU is free.",
+    "Allocated share of GPUs by model, 30-day projection": "How full each GPU model is (allocated GPUs out of all its "
+        "GPUs), and, dashed, where the trend of the selected range puts it 30 days later. Amber and red are the 80% "
+        "and 90% capacity levels.",
+    "Capacity forecast by model": "One row per GPU model: its GPUs, how many are allocated, the allocated share now "
+        "and in 30 days if the trend of the selected range goes on. Amber at 80%, red at 90%: time to plan more GPUs.",
     "GPU models": "One row per GPU model: how many GPUs, how many handed out, how busy, and the limits the GPUs report. 'Degraded GPUs' above 0 means busy is measured roughly for those GPUs.",
     "Busy by GPU model": "How busy each GPU model is over time, on average. Low lines on a model nobody can get means it is held but not used.",
     "Allocated GPUs by model": "How many GPUs of each model are held by pods over time.",
@@ -160,6 +165,8 @@ PANEL_HELP = {
     "Age of newest finalized hour": "How long ago the newest hourly number was written. Under 1 hour is normal; over 2 hours means the hourly numbers stopped.",
     "Top 10 idle clients": "The clients that wasted the most GPU-hours (handed out, not used) in the range.",
     "Busy and idle GPU-hours per hour": "Used and wasted GPU-hours for each hour, all clients. Gaps are hours with incomplete data.",
+    "Per client and GPU model totals": "The same totals split by GPU model, so hours on different models are never "
+                                       "added up. Use it to charge each model at its own price.",
     "Per client totals": "For each client in the range: GPU-hours held, used and idle, the used share, efficiency, data coverage and hours left out.",
     "Unattributed share": "Share of GPU-hours that belong to no known client. Near 0% is good; a high share means namespaces need an owner.",
     "Unattributed GPU-hours": "GPU-hours allocated (held) in namespaces without an owner. 0 is good.",
@@ -417,6 +424,10 @@ BUSY_DESC = ("Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIV
              "and are marked degraded=true (dashed orange line).")
 EFF_DESC = ("Efficiency = DCGM_FI_PROF_SM_UTIL_RATIO (formerly SM_ACTIVE), exported only with the dcgm-profiling "
             "overlay. Shown for depth only: a low value on a busy GPU (for example memory-bound LLM decoding) is not waste.")
+FORECAST_DESC = ("Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). "
+                 "Projection = predict_linear over the selected range, 30 days ahead: a straight line through the "
+                 "range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Filtered by GPU "
+                 "model only. A view, not an alert: nothing fires on the projection.")
 OFF_BY_DEFAULT = "n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters)."
 LIMIT_OVR = [unit_override("Memory total", "bytes"), unit_override("Power limit", "watt"),
              unit_override("Slowdown temp", "celsius")]
@@ -484,6 +495,26 @@ def fleet():
              BUSY_DESC, "percentunit", minmax=(0, 1), noValue=NO_DCGM), 12, 8)
     L.add(ts("Allocated GPUs by model", [t(f"sum by (modelName) (gpu:allocated:share{{{F}}})", "{{modelName}}")],
              "GPU requests of running pods.", "none", minmax=(0, None), noValue="No GPU held by a pod"), 12, 8)
+
+    L.row("Capacity forecast")
+    share = 'model:gpu_allocated:ratio{modelName=~"$model"}'
+    forecast = f"predict_linear({share}[$__range], 30 * 86400)"
+    L.add(ts("Allocated share of GPUs by model, 30-day projection", [
+        t(share, "{{modelName}}", "A"), t(forecast, "{{modelName}} in 30 days", "B")],
+        FORECAST_DESC, "percentunit", minmax=(0, None), steps=CAP_STEPS, noValue=NO_DCGM,
+        overrides=[{"matcher": {"id": "byRegexp", "options": ".* in 30 days"},
+                    "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}}]}]), 16, 8)
+    L.add(table("Capacity forecast by model", [
+        t('count by (modelName) (group by (UUID, modelName) (gpu:busy:ratio{modelName=~"$model"}))', ref="A",
+          instant=True, fmt="table"),
+        t('sum by (modelName) (gpu:allocated:share{modelName=~"$model"})', ref="B", instant=True, fmt="table"),
+        t(share, ref="C", instant=True, fmt="table"),
+        t(forecast, ref="D", instant=True, fmt="table"),
+    ], {"modelName": "Model", "Value #A": "GPUs", "Value #B": "Allocated", "Value #C": "Allocated now",
+        "Value #D": "In 30 days"},
+        desc=FORECAST_DESC, noValue=NO_DCGM,
+        overrides=[unit_override("GPUs", "short"), unit_override("Allocated", "none"),
+                   cap_override("Allocated now"), cap_override("In 30 days")]), 8, 8)
 
     L.row("Details")
     L.add(assignment_table("Who uses each GPU", F, ASSIGN_DESC, NO_DCGM), 24, 8)
@@ -585,15 +616,17 @@ COVERAGE_DESC = ("Share of each hour in which Prometheus A collected GPU data. A
                  "makes the hour incomplete for the clients on that node).")
 
 
-def fin(m, sel='client=~"$client"'):
-    """value of the hour ending at T, complete hours only (incomplete hours become gaps)."""
+def fin(m, sel='client=~"$client"', v=1):
+    """value of the hour ending at T, complete hours only (incomplete hours become gaps).
+    v=2: the per GPU model series, each kept only where its own client and model hour is complete."""
     name = m if m in ("efficiency", "busy_hours_degraded") else m + "_hours"
-    return f"({hour(f'client:gpu_{name}_v1:1h{{{sel}}}')} and on(client) ({hour(COMPLETE)} == 1))"
+    on = "client" if v == 1 else "client, modelName"
+    return f"({hour(f'client:gpu_{name}_v{v}:1h{{{sel}}}')} and on({on}) ({hour(f'client:gpu_hour_complete_v{v}:1h')} == 1))"
 
 
-def total(m, sel='client=~"$client"', by="client"):
+def total(m, sel='client=~"$client"', by="client", v=1):
     agg = f"sum by ({by})" if by else "sum"
-    return f"{agg} (sum_over_time({fin(m, sel)}[$__range:1h]))"
+    return f"{agg} (sum_over_time({fin(m, sel, v)}[$__range:1h]))"
 
 
 def daily(m):
@@ -708,6 +741,25 @@ def clients():
                   [{"matcher": {"id": "byName", "options": "Busy, DEGRADED part (GPU_UTIL)"},
                     "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}},
                                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}]}]), 24, 8)
+    by_model = "client, modelName"
+    L.add(table("Per client and GPU model totals", [
+        t(total("allocated", by=by_model, v=2), ref="A", ds=AGG, instant=True, fmt="table"),
+        t(total("busy", by=by_model, v=2), ref="B", ds=AGG, instant=True, fmt="table"),
+        t(total("idle", by=by_model, v=2), ref="C", ds=AGG, instant=True, fmt="table"),
+        t(f'{total("busy", by=by_model, v=2)} / {total("allocated", by=by_model, v=2)}', ref="D", ds=AGG, instant=True,
+          fmt="table"),
+        t(f"sum by ({by_model}) (count_over_time(({hour('client:gpu_hour_complete_v2:1h' + CLIENT_SEL)} == 0)[$__range:1h]))",
+          ref="F", ds=AGG, instant=True, fmt="table"),
+    ], {"client": "Client", "modelName": "GPU model", "Value #A": "Allocated", "Value #B": "Busy", "Value #C": "Idle",
+        "Value #D": "Busy share", "Value #F": "Hours marked incomplete (excluded)"},
+        desc="Read from the client:*_v2:1h series, which carry the GPU model (modelName). They start on the day _v2 "
+             "was deployed: hours before that exist only in Per client totals (_v1), so a range that starts earlier "
+             "shows less here. A client and model hour is complete on its own (59/60 rule per model).",
+        ds=AGG, noValue="No per-model hours in this range (the _v2 series start on their deploy date)", cell_noValue="0",
+        widths={"Value #F": 260},
+        overrides=[unit_override(n, GPUH) for n in ("Allocated", "Busy", "Idle")] +
+                  [unit_override("Busy share", "percentunit"), unit_override("Hours marked incomplete (excluded)", "short")]),
+        24, 8)
 
     L.row("Live allocation", collapsed=True)
     L.add(ts("Allocated GPUs now per client", [t('sum by (client) (client:gpu_allocated:count{client=~"$client"})', "{{client}}")],

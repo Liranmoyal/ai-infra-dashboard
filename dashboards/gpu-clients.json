@@ -1143,6 +1143,249 @@
       }
     },
     {
+      "type": "table",
+      "title": "Per client and GPU model totals",
+      "description": "The same totals split by GPU model, so hours on different models are never added up. Use it to charge each model at its own price. Read from the client:*_v2:1h series, which carry the GPU model (modelName). They start on the day _v2 was deployed: hours before that exist only in Per client totals (_v1), so a range that starts earlier shows less here. A client and model hour is complete on its own (59/60 rule per model). Data source: Prometheus B (finalized hourly numbers, 180 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-agg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_allocated_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_busy_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_idle_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "  sum by (client, modelName) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_busy_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client, modelName)\n          (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )\n/\n  sum by (client, modelName) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_allocated_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client, modelName)\n          (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum by (client, modelName) (\n  count_over_time(\n(last_over_time(client:gpu_hour_complete_v2:1h{client=~\"$client\"}[1h] offset -59m) == 0)[$__range:1h]\n  )\n)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No per-model hours in this range (the _v2 series start on their deploy date)",
+          "custom": {
+            "align": "auto",
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "0"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Allocated"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: GPU-h"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Busy"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: GPU-h"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Idle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: GPU-h"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Busy share"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Hours marked incomplete (excluded)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Hours marked incomplete (excluded)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "client",
+                "modelName",
+                "Value #A",
+                "Value #B",
+                "Value #C",
+                "Value #D",
+                "Value #F"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "renameByName": {
+              "client": "Client",
+              "modelName": "GPU model",
+              "Value #A": "Allocated",
+              "Value #B": "Busy",
+              "Value #C": "Idle",
+              "Value #D": "Busy share",
+              "Value #F": "Hours marked incomplete (excluded)"
+            },
+            "indexByName": {
+              "client": 0,
+              "modelName": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #F": 6
+            }
+          }
+        }
+      ],
+      "id": 13,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      }
+    },
+    {
       "type": "row",
       "title": "Live allocation",
       "collapsed": true,
@@ -1204,12 +1447,12 @@
               "sort": "desc"
             }
           },
-          "id": 14,
+          "id": 15,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 24
+            "y": 32
           }
         },
         {
@@ -1306,12 +1549,12 @@
               "sort": "desc"
             }
           },
-          "id": 15,
+          "id": 16,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 24
+            "y": 32
           }
         },
         {
@@ -1522,21 +1765,21 @@
               }
             }
           ],
-          "id": 16,
+          "id": 17,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 32
+            "y": 40
           }
         }
       ],
-      "id": 13,
+      "id": 14,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 31
       }
     },
     {
@@ -1604,12 +1847,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 18,
+          "id": 19,
           "gridPos": {
             "h": 4,
             "w": 12,
             "x": 0,
-            "y": 41
+            "y": 49
           }
         },
         {
@@ -1672,12 +1915,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 19,
+          "id": 20,
           "gridPos": {
             "h": 4,
             "w": 12,
             "x": 12,
-            "y": 41
+            "y": 49
           }
         },
         {
@@ -1750,12 +1993,12 @@
               "values": false
             }
           },
-          "id": 20,
+          "id": 21,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 45
+            "y": 53
           }
         },
         {
@@ -1812,21 +2055,21 @@
               "values": false
             }
           },
-          "id": 21,
+          "id": 22,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 45
+            "y": 53
           }
         }
       ],
-      "id": 17,
+      "id": 18,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 40
+        "y": 48
       }
     },
     {
@@ -1894,12 +2137,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 23,
+          "id": 24,
           "gridPos": {
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 54
+            "y": 62
           }
         },
         {
@@ -1981,12 +2224,12 @@
               "sort": "desc"
             }
           },
-          "id": 24,
+          "id": 25,
           "gridPos": {
             "h": 8,
             "w": 18,
             "x": 6,
-            "y": 54
+            "y": 62
           }
         },
         {
@@ -2046,12 +2289,12 @@
               "sort": "desc"
             }
           },
-          "id": 25,
+          "id": 26,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 62
+            "y": 70
           }
         },
         {
@@ -2126,12 +2369,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 26,
+          "id": 27,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 62
+            "y": 70
           }
         },
         {
@@ -2438,21 +2681,21 @@
               }
             }
           ],
-          "id": 27,
+          "id": 28,
           "gridPos": {
             "h": 6,
             "w": 24,
             "x": 0,
-            "y": 70
+            "y": 78
           }
         }
       ],
-      "id": 22,
+      "id": 23,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 53
+        "y": 61
       }
     },
     {
@@ -2517,12 +2760,12 @@
               "sort": "desc"
             }
           },
-          "id": 29,
+          "id": 30,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 77
+            "y": 85
           }
         },
         {
@@ -2589,12 +2832,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 30,
+          "id": 31,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 77
+            "y": 85
           }
         },
         {
@@ -2683,21 +2926,21 @@
               }
             }
           ],
-          "id": 31,
+          "id": 32,
           "gridPos": {
             "h": 6,
             "w": 24,
             "x": 0,
-            "y": 85
+            "y": 93
           }
         }
       ],
-      "id": 28,
+      "id": 29,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 76
+        "y": 84
       }
     },
     {
@@ -2819,12 +3062,12 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 33,
+          "id": 34,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 92
+            "y": 100
           }
         },
         {
@@ -2891,12 +3134,12 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 34,
+          "id": 35,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 100
+            "y": 108
           }
         },
         {
@@ -2961,21 +3204,21 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 35,
+          "id": 36,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 100
+            "y": 108
           }
         }
       ],
-      "id": 32,
+      "id": 33,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 91
+        "y": 99
       }
     },
     {
@@ -3093,12 +3336,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 37,
+          "id": 38,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 109
+            "y": 117
           }
         },
         {
@@ -3163,21 +3406,21 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 38,
+          "id": 39,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 109
+            "y": 117
           }
         }
       ],
-      "id": 36,
+      "id": 37,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 108
+        "y": 116
       }
     },
     {
@@ -3249,12 +3492,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 40,
+          "id": 41,
           "gridPos": {
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 118
+            "y": 126
           }
         },
         {
@@ -3319,12 +3562,12 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 41,
+          "id": 42,
           "gridPos": {
             "h": 8,
             "w": 18,
             "x": 6,
-            "y": 118
+            "y": 126
           }
         },
         {
@@ -3400,21 +3643,21 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 42,
+          "id": 43,
           "gridPos": {
             "h": 4,
             "w": 24,
             "x": 0,
-            "y": 126
+            "y": 134
           }
         }
       ],
-      "id": 39,
+      "id": 40,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 117
+        "y": 125
       }
     }
   ]
