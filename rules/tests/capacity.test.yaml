@@ -278,6 +278,9 @@ tests:
             value: 1
           - labels: '{alertname="GpuClockThrottle", severity="warning", UUID="thot", reason="hw_thermal_slowdown"}'
             value: 1
+          # Nothing masks another signal: the hot GPU that also throttles shows both alerts.
+          - labels: '{alertname="GpuTemperature", severity="warning", UUID="thot"}'
+            value: 1
           - labels: '{alertname="GpuClockThrottle", severity="critical", UUID="tslow", reason="hw_slowdown"}'
             value: 1
 
