@@ -1125,7 +1125,8 @@ def serving_platform():
     ]
     return dashboard("serving-platform", "Serving and platform",
                      "vLLM and llm-d serving, platform component health, and kernel and operator errors from Loki.",
-                     L, variables)
+                     # 6h, not 24h: the kernel-error LogQL queries time out on the LokiStack gateway over 24h
+                     L, variables, time_from="now-6h")
 
 
 BUILDERS = {"gpu-fleet": fleet, "gpu-clients": clients, "serving-platform": serving_platform}

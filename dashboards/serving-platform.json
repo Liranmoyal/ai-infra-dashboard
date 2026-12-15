@@ -11,7 +11,7 @@
   "graphTooltip": 1,
   "timezone": "browser",
   "time": {
-    "from": "now-24h",
+    "from": "now-6h",
     "to": "now"
   },
   "refresh": "1m",
