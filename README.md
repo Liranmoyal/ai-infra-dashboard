@@ -2,13 +2,16 @@
 
 GPU usage per client on OpenShift AI. Two Prometheus instances (A: raw data, 30 days; B: finalized hourly per-client numbers, 180 days), kube-state-metrics, Grafana with three dashboards, recording and alert rules. It runs in namespace `ai-infra-monitoring`. It does not change cluster-wide monitoring settings.
 
+How it works, with diagrams, and what was tested: [docs/architecture.md](docs/architecture.md).
+
 ## Unverified
 
-Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
+Tested only on the sandbox: OpenShift 4.20, three GPU nodes (1x L4, 4x T4, 4x L4). Not tested:
 
 - Other GPU models (L40, RTX 6000 Ada or RTX PRO 6000 Blackwell Server Edition, B300). Rules, dashboards and the overlay were checked against NVIDIA documentation and run on synthetic series in `rules/tests/gpu-models.test.yaml`, but nobody has looked at them on these cards. "GPU models" below lists what only the hardware can confirm and a day-one checklist.
 - Not seen live: the thermal margin fallback for `GpuTemperature`, `GpuFabricManagerDown` (Fabric Manager status), MIG detection from the DCGM `GPU_I_ID` label (`GpuResourceNotCounted`), and the XID codes 137 and 144-150. They follow the DCGM field reference and the NVIDIA XID catalog only.
-- More than one GPU or GPU node, and shared GPUs (time-slicing, MIG). With one GPU, the two test clients ran one after the other.
+- Shared GPUs (time-slicing, MIG). Several GPUs per node and several GPU nodes were tested, with four clients at once.
+- The alerts added from the best-practice review (docs/best-practices-gaps-2026-12-15.md: serving SLO burn rate, Kueue wait and evictions, lost GPU, ECC, row remap, PCIe, Prometheus meta alerts) were seen evaluating without errors but not firing on real faults; they are covered by promtool tests.
 - `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
 - Loki against the production LokiStack. The log panels were verified only on a sandbox LokiStack: Red Hat OpenShift Logging 6.6.3 and Loki Operator 6.6.3, size `1x.demo`, ViaQ data model, MinIO storage (`examples/loki/`). Every Loki panel query returned data through Grafana there, except the node-error panels, which are empty because the node logged no matching errors in the window. Run `tools/loki-preflight.sh` first (below).
 - XID lines in Loki. No XID happened on the sandbox, so none was seen in Loki. Kernel messages do reach the infrastructure tenant (node journal, `"TRANSPORT":"kernel"`), including the NVIDIA driver's `NVRM:` lines, so an XID line should arrive the same way. The Xid and PCI address parsers were checked only on a sample line in the NVIDIA format.
