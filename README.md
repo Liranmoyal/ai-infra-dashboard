@@ -157,7 +157,7 @@ The overlay's namespace is `nvidia-gpu-operator`; change it if your GPU Operator
 
 ## GPU models
 
-Rules and dashboards hold no model names: models, limits and profiling support come from each GPU's own DCGM series. `rules/tests/gpu-models.test.yaml` runs the rules on synthetic series shaped like the target cards: an 8-GPU B300 node with one multi-GPU pod and one GPU missing, an L40, and both RTX 6000 variants. Only the L4 has been seen live.
+Rules and dashboards hold no model names: models, limits and profiling support come from each GPU's own DCGM series. `rules/tests/gpu-models.test.yaml` runs the rules on synthetic series shaped like the target cards: an 8-GPU B300 node with one multi-GPU pod and one GPU missing, an L40, and both RTX 6000 variants. Seen live on the sandbox (2026-12-15): an L4 node plus a second node with 4x Tesla T4 (`modelName` "Tesla T4", no "NVIDIA" prefix): one pod holding 2 GPUs, one idle pod and one free GPU were attributed per GPU, every client counted complete, busy read from `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` on both models. On a new GPU node dcgm-exporter restarted 3 times before the node's DCGM hostengine was up, then ran normally.
 
 What NVIDIA documents for the target (checked 2026-12-14; `modelName` is the nvidia-smi name, the node label is that name with dashes):
 
