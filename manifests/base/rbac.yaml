@@ -24,6 +24,10 @@ rules:
   - apiGroups: [""]
     resources: [namespaces, pods, nodes, persistentvolumeclaims]
     verbs: [list, watch]
+  # Backup CronJob of the agg-backup overlay (PrometheusAggBackupStale).
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [list, watch]
   # CustomResourceState (config/ksm-crs.yaml): Kueue LocalQueues.
   - apiGroups: [apiextensions.k8s.io]
     resources: [customresourcedefinitions]

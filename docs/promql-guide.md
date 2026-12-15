@@ -2058,6 +2058,31 @@ Labels out: job.
 
 Pitfalls: A Prometheus that is down has no series: RemoteWriteToAggFailing (B) and the exporter alerts cover that.
 
+### `PrometheusAggBackupStale`
+
+Alert (warning). Alert: no recent snapshot of Prometheus B (agg-backup overlay).
+
+```promql
+  time() - kube_cronjob_status_last_successful_time{job="kube-state-metrics", cronjob="prometheus-agg-backup"} > 26 * 3600
+or
+  (
+      time() - kube_cronjob_created{job="kube-state-metrics", cronjob="prometheus-agg-backup"} > 26 * 3600
+    unless on (namespace, cronjob)
+      kube_cronjob_status_last_successful_time{job="kube-state-metrics"}
+  )
+```
+
+Fires after the condition holds for 10m.
+
+How it works:
+
+- `time() - kube_cronjob_status_last_successful_time{cronjob="prometheus-agg-backup"} > 26 * 3600`: the last successful backup run is older than 26 hours,
+- `or (time() - kube_cronjob_created > 26 * 3600 unless on (namespace, cronjob) kube_cronjob_status_last_successful_time)`: the CronJob is older than 26 hours and never succeeded. `for: 10m`.
+
+Labels out: namespace, cronjob.
+
+Pitfalls: Only the agg-backup overlay creates the CronJob; without it there is no series and no alert. A run succeeds only when the snapshot is readyToUse. Quiet while kube-state-metrics is down (KubeStateMetricsDown covers that).
+
 ### `AiInfraWatchdog`
 
 Alert (none). Alert: always firing, so a missing AiInfraWatchdog means Prometheus A or its alert path is down.
@@ -3042,7 +3067,7 @@ inhibit_rules:
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
 | Serving | dashboard only: KV cache usage per pod | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
 | Client / budget | KueueQuotaUsage | KueueClientBlocked | NamespaceWithoutOwner, GpuSharedByMultiplePods, GpuResourceNotCounted | FinalizedHourMissing, FinalizedHourMissingInAgg | ClientGpuIdle, KueueQuotaIdle |
-| Monitoring | PrometheusStorage | RemoteWriteToAggFailing (pending samples) | RemoteWriteToAggFailing (failed, retried, dropped samples), PrometheusRuleFailures, PrometheusNotificationsFailing | KubeStateMetricsDown, PrometheusBadConfig, PrometheusNotIngesting, AiInfraWatchdog, AiInfraWatchdogAgg | gap: nothing to waste |
+| Monitoring | PrometheusStorage | RemoteWriteToAggFailing (pending samples) | RemoteWriteToAggFailing (failed, retried, dropped samples), PrometheusRuleFailures, PrometheusNotificationsFailing | KubeStateMetricsDown, PrometheusBadConfig, PrometheusNotIngesting, PrometheusAggBackupStale, AiInfraWatchdog, AiInfraWatchdogAgg | gap: nothing to waste |
 
 ## By design vs real problem
 

@@ -11,7 +11,7 @@ and whether the hardware, the serving stack and the scheduler are healthy.
 ![NVIDIA DCGM](https://img.shields.io/badge/NVIDIA-DCGM-76B900?logo=nvidia&logoColor=white)
 ![Prometheus](https://img.shields.io/badge/Prometheus-30d%20raw%20%2B%20180d%20hourly-E6522C?logo=prometheus&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-3%20dashboards-F46800?logo=grafana&logoColor=white)
-![Alerts](https://img.shields.io/badge/alerts-56%20in%207%20layers-blue)
+![Alerts](https://img.shields.io/badge/alerts-57%20in%207%20layers-blue)
 ![Air-gapped](https://img.shields.io/badge/install-air--gapped%20tarball-555)
 
 [Architecture](docs/architecture.md) ·
@@ -97,9 +97,9 @@ flowchart LR
 ### Alerts by layer
 
 ```mermaid
-pie showData title 56 alerts
+pie showData title 57 alerts
   "hardware" : 13
-  "monitoring" : 13
+  "monitoring" : 14
   "serving" : 9
   "accounting" : 8
   "scheduling" : 5
@@ -135,6 +135,7 @@ Tested only on the sandbox: OpenShift 4.20, three GPU nodes (1x L4, 4x T4, 4x L4
 - Not seen live: the thermal margin fallback for `GpuTemperature`, `GpuFabricManagerDown` (Fabric Manager status), MIG detection from the DCGM `GPU_I_ID` label (`GpuResourceNotCounted`), and the XID codes 137 and 144-150. They follow the DCGM field reference and the NVIDIA XID catalog only.
 - Shared GPUs (time-slicing, MIG). Several GPUs per node and several GPU nodes were tested, with four clients at once.
 - The alerts added from the best-practice review (docs/best-practices-gaps-2026-12-15.md: serving SLO burn rate, Kueue wait and evictions, lost GPU, ECC, row remap, PCIe, Prometheus meta alerts) were seen evaluating without errors but not firing on real faults; they are covered by promtool tests.
+- `PrometheusAggBackupStale` live. The `agg-backup` CronJob ran on the sandbox (snapshot `readyToUse`, retention deleted the older snapshot, a PVC restored from it bound), but the kube-state-metrics there was not redeployed with `cronjobs`, so the alert was not seen evaluating; it is covered by promtool tests.
 - `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
 - Loki against the production LokiStack. The log panels were verified only on a sandbox LokiStack: Red Hat OpenShift Logging 6.6.3 and Loki Operator 6.6.3, size `1x.demo`, ViaQ data model, MinIO storage (`examples/loki/`). Every Loki panel query returned data through Grafana there, except the node-error panels, which are empty because the node logged no matching errors in the window. Run `tools/loki-preflight.sh` first (below).
 - XID lines in Loki. No XID happened on the sandbox, so none was seen in Loki. Kernel messages do reach the infrastructure tenant (node journal, `"TRANSPORT":"kernel"`), including the NVIDIA driver's `NVRM:` lines, so an XID line should arrive the same way. The Xid and PCI address parsers were checked only on a sample line in the NVIDIA format.
@@ -160,7 +161,7 @@ Tested only on the sandbox: OpenShift 4.20, three GPU nodes (1x L4, 4x T4, 4x L4
 
 ## Mirror the images
 
-`images.txt` lists every image the manifests use, pinned by digest. The tarball does not contain the images. One of them (`ose-oauth-proxy`) is on `registry.redhat.io` and needs a pull secret on the connected side.
+`images.txt` lists every image the manifests use, pinned by digest. The tarball does not contain the images. Two of them (`ose-oauth-proxy`, and `ose-cli` used only by the `agg-backup` overlay) are on `registry.redhat.io` and need a pull secret on the connected side.
 
 Option 1, `oc-mirror` (v2). Build an ImageSetConfiguration from `images.txt`, mirror to disk, carry the disk in, mirror to the internal registry:
 
@@ -197,6 +198,8 @@ images:
   - {name: registry.k8s.io/kube-state-metrics/kube-state-metrics, newName: REGISTRY/kube-state-metrics/kube-state-metrics}
   - {name: quay.io/prometheus/prometheus, newName: REGISTRY/prometheus/prometheus}
 ```
+
+With the [backup overlay](#back-up-prometheus-b), use `../agg-backup` instead of `../../base` and add `- {name: registry.redhat.io/openshift4/ose-cli-rhel9, newName: REGISTRY/openshift4/ose-cli-rhel9}`.
 
 Use `manifests/overlays/my-site` instead of `manifests/base` in the commands below. If the registry needs a pull secret, link it to the service accounts in `ai-infra-monitoring`.
 
@@ -346,26 +349,21 @@ RHAIIS vLLM 3.2.4 images crash with CUDA error 803 on driver 595.x. This is not 
 
 ## Back up Prometheus B
 
-Prometheus B (`prometheus-agg-0`, volume `data-prometheus-agg-0`) holds the only copy of up to six months of billing numbers. If its volume is lost, the history is gone. Raw data in A cannot rebuild it after 30 days. Back it up on a schedule using your storage's tools:
+Prometheus B (`prometheus-agg-0`, volume `data-prometheus-agg-0`) holds the only copy of up to six months of billing numbers. If its volume is lost, the history is gone. Raw data in A cannot rebuild it after 30 days.
 
-- CSI snapshot, if the storage class supports it:
+If the storage class has a CSI snapshot driver (`oc get volumesnapshotclass`), install the `agg-backup` overlay instead of the base. It is the base plus a CronJob `prometheus-agg-backup` that snapshots `data-prometheus-agg-0` every day at 02:30 (cluster time), waits until the snapshot is `readyToUse`, then deletes the oldest snapshots it made beyond `KEEP`. It only deletes snapshots with the label `app.kubernetes.io/managed-by=prometheus-agg-backup`. Set the snapshot class and `KEEP` (default 14) in `manifests/overlays/agg-backup/params.env`, then:
 
-  ```bash
-  cat <<'EOF' | oc create -f -
-  apiVersion: snapshot.storage.k8s.io/v1
-  kind: VolumeSnapshot
-  metadata:
-    name: prometheus-agg-backup-1
-    namespace: ai-infra-monitoring
-  spec:
-    source:
-      persistentVolumeClaimName: data-prometheus-agg-0
-  EOF
-  ```
+```bash
+kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/overlays/agg-backup | oc apply --server-side -f -
+oc -n ai-infra-monitoring create job --from=cronjob/prometheus-agg-backup prometheus-agg-backup-first   # first snapshot now
+oc -n ai-infra-monitoring get volumesnapshot -l app.kubernetes.io/managed-by=prometheus-agg-backup
+```
 
-- Or copy the data out: `oc -n ai-infra-monitoring exec prometheus-agg-0 -- tar cf - -C /prometheus . > prometheus-agg-backup.tar`
+From then on, re-apply the overlay rather than the base, or the CronJob is not updated with the rest. `PrometheusAggBackupStale` (warning) fires when the CronJob has no successful run in the last 26 hours. Without the overlay there is no CronJob and the alert stays quiet. To restore after the volume is lost: scale `prometheus-agg` to 0, create the PVC `data-prometheus-agg-0` (same size and storage class) with `dataSource: {apiGroup: snapshot.storage.k8s.io, kind: VolumeSnapshot, name: <snapshot>}`, scale back to 1. Tested on the sandbox: a PVC made from a snapshot binds and holds B's blocks and WAL; the full swap was not run.
 
-Keep copies outside the cluster. Practice a restore once before you rely on it.
+Without snapshot support, back up on a schedule using your storage's tools, or copy the data out: `oc -n ai-infra-monitoring exec prometheus-agg-0 -- tar cf - -C /prometheus . > prometheus-agg-backup.tar`
+
+A snapshot stays in the same cloud account or storage array as the volume, so it is not an off-site copy. Keep copies outside the cluster too. Practice a restore once before you rely on it.
 
 Prometheus A is not the long-term record, but it is not disposable either: for `RETENTION_RAW` (30 days) it holds its own copy of every finalized hour, and it is the only place to recover an hour that never reached B (next section). Do not delete A's volume while B is missing hours; back A up too if you cannot re-sync within 30 days.
 

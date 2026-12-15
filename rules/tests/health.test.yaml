@@ -576,6 +576,47 @@ tests:
           - labels: '{job="prometheus-agg", severity="critical"}'
             value: 1
 
+  # Backup CronJob created at time 0. stale: last success at 0. fresh: succeeds again at 24h.
+  # never: no success yet. Warning only after 26 hours (+10m for).
+  - name: test_prometheus_agg_backup_stale
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_created{job="kube-state-metrics", namespace="stale", cronjob="prometheus-agg-backup"}'
+        values: '0x1700'
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics", namespace="stale", cronjob="prometheus-agg-backup"}'
+        values: '0x1700'
+      - series: 'kube_cronjob_created{job="kube-state-metrics", namespace="fresh", cronjob="prometheus-agg-backup"}'
+        values: '0x1700'
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics", namespace="fresh", cronjob="prometheus-agg-backup"}'
+        values: '0x1440 86400x260'
+      - series: 'kube_cronjob_created{job="kube-state-metrics", namespace="never", cronjob="prometheus-agg-backup"}'
+        values: '0x1700'
+      # Another CronJob that never ran is not ours.
+      - series: 'kube_cronjob_created{job="kube-state-metrics", namespace="stale", cronjob="other"}'
+        values: '0x1700'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="PrometheusAggBackupStale", alertstate="firing"})
+        eval_time: 26h5m
+        exp_samples: []
+      - expr: count by (namespace, severity, layer) (ALERTS{alertstate="firing", alertname="PrometheusAggBackupStale"})
+        eval_time: 27h
+        exp_samples:
+          - labels: '{namespace="stale", severity="warning", layer="monitoring"}'
+            value: 1
+          - labels: '{namespace="never", severity="warning", layer="monitoring"}'
+            value: 1
+
+  # Without the agg-backup overlay there is no CronJob series: quiet.
+  - name: test_prometheus_agg_backup_no_cronjob
+    interval: 1m
+    input_series:
+      - series: 'up{job="kube-state-metrics", instance="kube-state-metrics:8080"}'
+        values: '1x1700'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="PrometheusAggBackupStale"})
+        eval_time: 27h
+        exp_samples: []
+
   # The heartbeat fires always, with severity none and no job label.
   - name: test_ai_infra_watchdog
     interval: 1m

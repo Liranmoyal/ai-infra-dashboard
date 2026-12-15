@@ -13,6 +13,7 @@
 #   prometheus_remote_storage_samples_{retried,dropped}_total, prometheus_config_last_reload_successful,
 #   prometheus_notifications_{errors,sent,dropped}_total, prometheus_tsdb_head_samples_appended_total
 #     (jobs prometheus-raw and prometheus-agg, the latter scraped by Prometheus A)
+#   kube_cronjob_status_last_successful_time, kube_cronjob_created (KSM cronjobs) -> PrometheusAggBackupStale
 groups:
   - name: gpu-health
     interval: 1m
@@ -299,6 +300,27 @@ groups:
         annotations:
           summary: '{{ $labels.job }} stores no samples'
           description: '{{ $labels.job }} has appended no samples to its database for 10 minutes. No usage is recorded meanwhile and the hour is finalized as incomplete. Check the Prometheus log for scrape and storage errors, and the disk.'
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: no recent snapshot of Prometheus B (agg-backup overlay).
+      # The last successful run of the daily CronJob is older than 26 hours, or it never succeeded
+      # in the 26 hours since it was created. Without the overlay there is no CronJob and no alert.
+      - alert: PrometheusAggBackupStale
+        expr: |2
+              time() - kube_cronjob_status_last_successful_time{job="kube-state-metrics", cronjob="prometheus-agg-backup"} > 26 * 3600
+            or
+              (
+                  time() - kube_cronjob_created{job="kube-state-metrics", cronjob="prometheus-agg-backup"} > 26 * 3600
+                unless on (namespace, cronjob)
+                  kube_cronjob_status_last_successful_time{job="kube-state-metrics"}
+              )
+        for: 10m
+        labels:
+          severity: warning
+          layer: monitoring
+        annotations:
+          summary: No recent backup of Prometheus B
+          description: 'CronJob {{ $labels.namespace }}/prometheus-agg-backup has not made a snapshot of data-prometheus-agg-0 for more than 26 hours, so the 180-day billing record has no fresh copy. Check the last job: oc -n {{ $labels.namespace }} logs job/<latest prometheus-agg-backup job>, and oc get volumesnapshot (snapshot class, quota, CSI driver).'
           dashboard: /d/serving-platform/serving-platform
 
       # Alert: always firing, so a missing AiInfraWatchdog means Prometheus A or its alert path is down.
