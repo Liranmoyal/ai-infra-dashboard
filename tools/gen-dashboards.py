@@ -126,144 +126,144 @@ def lt(expr, ref="A", ds=LOKI_INFRA, legend="", qtype="range"):
 
 
 # ---------- panel help: the first part of every (i) tooltip ----------
-# Plain words: what the number means and what good or bad looks like. Every panel title must be here;
-# the panel's own desc (technical details) follows, then unit and data source.
+# One short line per panel title; the panel's own desc (one short note, if needed) follows.
+READY_HELP = "Ready pods / pods (completed pods excluded). Equal is healthy."
 PANEL_HELP = {
     # GPU fleet
-    "GPUs": "How many GPUs send metrics right now. Should match the GPUs you own; fewer means a GPU or its exporter is missing.",
-    "GPUs allocated": "How many GPUs are held by running pods right now. Close to 'GPUs' means the fleet is fully handed out.",
-    "Busy (fleet average)": "On average, how much of the time the GPUs are actually working. High is good use; low means GPUs sit idle.",
-    "Idle allocated GPUs": "GPUs that are handed out but not working, added up. For example 1.5 = one and a half GPUs wasted right now. Lower is better.",
-    "Power draw": "Total electrical power the selected GPUs draw right now.",
-    "GPUs with an XID": "GPUs that reported a driver error (XID). 'none reported' is the normal, healthy state. Any number here needs a look at the kernel log.",
-    "Who uses each GPU": "One row per GPU: who uses it, which pod and which model, and how busy it is now. Empty user = the GPU is free.",
-    "Allocated share of GPUs by model, 30-day projection": "How full each GPU model is (allocated GPUs out of all its "
-        "GPUs), and, dashed, where the trend of the selected range puts it 30 days later. Amber and red are the 80% "
-        "and 90% capacity levels.",
-    "Capacity forecast by model": "One row per GPU model: its GPUs, how many are allocated, the allocated share now "
-        "and in 30 days if the trend of the selected range goes on. Amber at 80%, red at 90%: time to plan more GPUs.",
-    "GPU models": "One row per GPU model: how many GPUs, how many handed out, how busy, and the limits the GPUs report. 'Degraded GPUs' above 0 means busy is measured roughly for those GPUs.",
-    "Busy by GPU model": "How busy each GPU model is over time, on average. Low lines on a model nobody can get means it is held but not used.",
-    "Allocated GPUs by model": "How many GPUs of each model are held by pods over time.",
-    "Busy per GPU": "How busy each GPU is over time. A dashed orange line means the number is a rough fallback (no profiling data).",
-    "Efficiency per GPU (SM active)": "How much of each GPU's compute cores are active. For depth only: low here is not waste by itself.",
-    "Memory used per GPU": "How full each GPU's memory is. Near 100% risks out-of-memory errors; vLLM reserves most memory on purpose, so high is normal for model servers.",
-    "Power per GPU (% of limit)": "Power draw compared with each GPU's power limit. Near or above 100% means the GPU is power-capped and slows down.",
-    "Temperature (% of slowdown)": "How close each GPU is to the temperature where it slows itself down to cool off. Amber and red are the GpuTemperature alert levels; hot under load is normal while it stays green.",
-    "Temperature per GPU": "Temperature of each GPU over time. Compare with 'Temperature (% of slowdown)'; a steady climb means cooling trouble.",
-    "NVLink TX per GPU": "How fast each GPU sends data to the other GPUs over NVLink. Only GPUs with NVLink (HGX boards) show lines.",
-    "NVLink RX per GPU": "How fast each GPU receives data from the other GPUs over NVLink. Only GPUs with NVLink (HGX boards) show lines.",
-    "NVLink errors per GPU": "NVLink link errors per second on each GPU. Flat at 0 is healthy; a steady line or any failed recovery points at a bad link.",
-    "GPU nodes (count)": "How many nodes the cluster labels as having GPUs, whatever the filters above.",
-    "GPUs (node capacity)": "How many GPUs the nodes announce to Kubernetes. Should match 'GPUs' at the top; a gap means GPUs without metrics.",
-    "GPU nodes without DCGM data": "GPU nodes that send no GPU metrics. 0 is good; anything else means usage on that node is not counted.",
-    "GPU nodes": "Every GPU node with its model, instance type, CPU, memory and GPU counts. 'NO DCGM DATA' in red means that node's GPU usage is not counted.",
-    "GPU limits": "Every GPU with its memory size, power limit and slowdown temperature, as the GPU itself reports them.",
+    "GPUs": "GPUs sending DCGM metrics now. Fewer than you own means a GPU or its exporter is missing.",
+    "GPUs allocated": "GPUs held by running pods now. A shared GPU counts once.",
+    "Busy (fleet average)": "Average share of time the GPUs are working.",
+    "Idle allocated GPUs": "Allocated GPUs not working now, in GPU equivalents (allocated x (1 - busy)). Lower is better.",
+    "Power draw": "Total power draw of the selected GPUs.",
+    "GPUs with an XID": "GPUs whose last DCGM XID code is non-zero.",
+    "Who uses each GPU": "One row per GPU: user, pod, model and live busy; a free GPU shows '-'.",
+    "Allocated share of GPUs by model, 30-day projection": "Allocated share of each GPU model; dashed = 30-day "
+        "projection. Amber and red = capacity alert levels.",
+    "Capacity forecast by model": "Per GPU model: GPUs, allocated, allocated share now and in 30 days.",
+    "GPU models": "Per GPU model: GPUs, allocated, busy, efficiency and reported limits.",
+    "Busy by GPU model": "Average busy per GPU model over time.",
+    "Allocated GPUs by model": "GPUs held by pods per model over time.",
+    "Busy per GPU": "Busy per GPU over time; dashed orange = degraded.",
+    "Efficiency per GPU (SM active)": "Share of each GPU's compute cores (SMs) active.",
+    "Memory used per GPU": "GPU memory used. vLLM reserves most memory on purpose, so high is normal for model servers.",
+    "Power per GPU (% of limit)": "Power draw as a share of each GPU's power limit. Near 100% = power-capped.",
+    "Temperature (% of slowdown)": "Temperature as a share of the GPU's slowdown temperature. Amber and red = "
+        "GpuTemperature alert levels.",
+    "Temperature per GPU": "Temperature per GPU. A steady climb points at cooling trouble.",
+    "NVLink TX per GPU": "Bytes per second each GPU sends over NVLink. PCIe GPUs show no line.",
+    "NVLink RX per GPU": "Bytes per second each GPU receives over NVLink. PCIe GPUs show no line.",
+    "NVLink errors per GPU": "NVLink errors and recoveries per second per GPU. 0 is healthy.",
+    "GPU nodes (count)": "Nodes labelled as having GPUs.",
+    "GPUs (node capacity)": "GPUs the nodes announce to Kubernetes. A gap to 'GPUs' = GPUs without metrics.",
+    "GPU nodes without DCGM data": "GPU nodes sending no DCGM metrics, so their usage is not counted. 0 is good.",
+    "GPU nodes": "Every GPU node with model, instance type, CPU, memory and GPU counts. Red 'NO DCGM DATA' = usage "
+        "not counted.",
+    "GPU limits": "Memory size, power limit and slowdown temperature as each GPU reports them.",
     # GPU clients
-    "Idle GPU-hours": "GPU-hours that were handed out but not used, all clients, in the selected range. Lower is better.",
-    "Allocated GPU-hours": "GPU-hours handed out to all clients in the selected range.",
-    "Busy share of allocated": "Of the GPU-hours handed out, the share that was actually used. Higher is better; low means GPUs are held idle.",
-    "Hours without complete data": "Hours in the range whose numbers are missing or incomplete, so they are left out of every total. 0 is good.",
-    "Collection coverage (avg)": "How much of each hour the data collection worked, on average. 100% is good; below about 98% some hours are left out.",
-    "Age of newest finalized hour": "How long ago the newest hourly number was written. Under 1 hour is normal; over 2 hours means the hourly numbers stopped.",
-    "Top 10 idle clients": "The clients that wasted the most GPU-hours (handed out, not used) in the range.",
-    "Busy and idle GPU-hours per hour": "Used and wasted GPU-hours for each hour, all clients. Gaps are hours with incomplete data.",
-    "Per client and GPU model totals": "The same totals split by GPU model, so hours on different models are never "
-                                       "added up. Use it to charge each model at its own price.",
-    "Per client totals": "For each client in the range: GPU-hours held, used and idle, the used share, efficiency, data coverage and hours left out.",
-    "Unattributed share": "Share of GPU-hours that belong to no known client. Near 0% is good; a high share means namespaces need an owner.",
-    "Unattributed GPU-hours": "GPU-hours allocated (held) in namespaces without an owner. 0 is good.",
-    "GPUs held by these clients": "One row per GPU held by the selected clients: namespace, pod, model, how busy and how much memory right now.",
-    "Allocated GPUs now per client": "How many GPUs each client holds over time.",
-    "Busy GPUs now per client": "How many GPUs' worth of work each client actually does over time. Far below 'Allocated GPUs now' means GPUs are held idle.",
-    "Namespaces by attribution source": "How namespaces get their owner: a 'client' label, the user who created the project, or none. 'none' should be small.",
-    "Allocated GPUs by workload type": "GPUs held right now by model servers (inference), notebooks (workbench) and everything else.",
-    "Unattributed GPUs allocated now": "GPUs held right now by namespaces without an owner. 0 is good.",
-    "Quota and use per client": "The GPU funnel per client: promised by Kueue (quota), set aside for admitted jobs (reserved), counted as used by admitted jobs (admitted; their pods may not be running yet), held by any pod (allocated), and actually working (busy). Steps need not shrink in order: reserved can exceed quota when Kueue borrows from a cohort, and allocated can exceed admitted when pods run outside Kueue. A big gap between reserved and busy shows GPUs held but idle.",
-    "Quota held but not busy": "GPUs a client has reserved in Kueue but its Kueue jobs do not keep busy right now (GPUs outside Kueue do not count). 0 is good; a high number means quota is held idle while others may wait.",
-    "Quota, reserved and busy GPUs": "Kueue quota and reserved GPUs per client and flavor, and busy GPUs per client, over time. Busy far below reserved means reserved GPUs sit idle.",
-    "Pending Kueue workloads": "Jobs waiting for Kueue quota, per client. 0 is good; workloads pending for long mean the quota is too small or used up.",
-    "Quota vs allocated GPU-hours per hour": "For each finished UTC hour: GPU-hours promised by Kueue (per flavor) and GPU-hours actually held. Quota well above allocated means unused promise.",
-    "Tokens per second by client": "How many tokens each client's models read (prompt) and write (generation) per second right now.",
-    "Tokens per hour": "Tokens per client and model for each finished UTC hour. Gaps are hours with incomplete data or not yet finished.",
-    "Tokens in range per client and model": "Total tokens per client and model over the selected range, from finished hours only.",
-    "Allocated vs busy GPU-hours per day": "For each day: GPU-hours held and GPU-hours used, per client. A big gap between the two bars is waste.",
-    "Idle GPU-hours per day": "Wasted GPU-hours (held, not used) per client for each day. Lower is better.",
-    "Busy share of allocated per day": "For each day, the share of held GPU-hours that was used, per client. Higher is better.",
-    "Allocated and busy GPU-hours per hour": "GPU-hours held and used per client, for each UTC hour.",
-    "Hour completeness": "Green = the hour's numbers are complete. Red = incomplete, left out of totals. Empty = no number written for that hour.",
-    "Collection coverage per hour": "How much of each hour the data collection worked. 100% is good.",
-    "Efficiency per hour (SM active)": "Average compute-core activity of each client's GPUs per hour. For depth only, not a waste measure.",
+    "Idle GPU-hours": "Allocated minus busy GPU-hours, all clients, in the range. Lower is better.",
+    "Allocated GPU-hours": "GPU-hours held by all clients in the range, complete hours only.",
+    "Busy share of allocated": "Busy / allocated GPU-hours, all clients. Low = GPUs held idle.",
+    "Hours without complete data": "Hours in the range with missing or incomplete data. 0 is good.",
+    "Collection coverage (avg)": "Average share of each hour in which Prometheus A collected GPU data.",
+    "Age of newest finalized hour": "Time since the newest hourly number was written. Over 2h = hourly recording or "
+        "remote write stopped.",
+    "Top 10 idle clients": "Clients with the most idle GPU-hours in the range, including 'unattributed'.",
+    "Busy and idle GPU-hours per hour": "Busy and idle GPU-hours per hour, all clients.",
+    "Per client and GPU model totals": "Per client totals split by GPU model, to charge each model at its own price.",
+    "Per client totals": "Per client: allocated, busy and idle GPU-hours, busy share, efficiency, coverage and "
+        "excluded hours.",
+    "Unattributed share": "Share of allocated GPU-hours with no client. High = namespaces need an owner.",
+    "Unattributed GPU-hours": "Allocated GPU-hours in namespaces with no owner. 0 is good.",
+    "GPUs held by these clients": "One row per GPU held by the selected clients, with live busy and memory.",
+    "Allocated GPUs now per client": "GPUs each client holds over time. A shared GPU counts once, split between its pods.",
+    "Busy GPUs now per client": "Busy-GPU equivalents per client over time. Far below allocated = GPUs held idle.",
+    "Namespaces by attribution source": "How namespaces get an owner: label = 'client' label, requester = project "
+        "creator, none = unattributed.",
+    "Allocated GPUs by workload type": "GPUs held now by model servers (inference), notebooks (workbench) and others.",
+    "Unattributed GPUs allocated now": "GPUs held now by namespaces with no owner. 0 is good.",
+    "Quota and use per client": "Per client: Kueue quota, reserved and admitted GPUs, then allocated and busy GPUs "
+        "of all pods.",
+    "Quota held but not busy": "Kueue-reserved GPUs that Kueue pods do not keep busy now. 0 is good.",
+    "Quota, reserved and busy GPUs": "Kueue quota and reserved GPUs per flavor, and busy GPUs, per client over time.",
+    "Pending Kueue workloads": "Kueue workloads waiting per client. Long waits = quota too small or used up.",
+    "Quota vs allocated GPU-hours per hour": "Kueue quota vs allocated GPU-hours per client.",
+    "Tokens per second by client": "vLLM prompt and generation tokens per second per client and model (live).",
+    "Tokens per hour": "vLLM tokens per client and model per hour.",
+    "Tokens in range per client and model": "Total vLLM tokens per client and model in the range, complete hours only.",
+    "Allocated vs busy GPU-hours per day": "Allocated and busy GPU-hours per client per day. DEGRADED = busy from "
+        "the GPU_UTIL fallback.",
+    "Idle GPU-hours per day": "Idle (allocated minus busy) GPU-hours per client per day.",
+    "Busy share of allocated per day": "Busy share of allocated GPU-hours per client per day.",
+    "Allocated and busy GPU-hours per hour": "Allocated and busy GPU-hours per client per hour.",
+    "Hour completeness": "Green = complete hour, red = incomplete (left out of totals), empty = nothing written.",
+    "Collection coverage per hour": "Share of each hour in which Prometheus A collected GPU data.",
+    "Efficiency per hour (SM active)": "Compute-core (SM) activity of each client's GPUs per hour.",
     # Serving and platform
-    "Requests per second": "Finished requests per second over all selected vLLM models. A drop to 0 while users send traffic means serving is down.",
-    "Time to first token (p95)": "How long the slowest 5% of users wait for the first word of an answer. Lower is better.",
-    "Waiting requests": "Requests waiting in line in the selected vLLM pods. Above 0 for long means the model servers are saturated.",
-    "KV cache usage (fullest pod)": "How full the working memory of the fullest vLLM pod is. High alone can be normal; it is a problem when requests also wait. Amber and red are the alert levels.",
-    "Component pods not ready": "Platform component pods (GPU Operator, NFD, OpenShift AI, llm-d) that are not ready. 0 is good.",
-    "Requests by finished reason": "Finished requests per second, split by why they ended. Mostly 'stop' is healthy. 'repetition' or 'length' (orange) hint at loops or runaway answers; 'abort' and 'error' (red) are failures.",
-    "Running vs waiting requests": "Requests being processed and requests waiting in line. Waiting above 0 for long means the model server is saturated.",
-    "Time to first token": "How long users wait for the first word of an answer (median, p95, p99). Lower is better.",
-    "Time between tokens": "Time between words while an answer streams. Lower is smoother; a rise means the server is overloaded.",
-    "End-to-end request latency": "Total time per request, from arrival to the last token (median, p95, p99).",
-    "Tokens per second": "Tokens read (prompt) and written (generation) per second per model. A drop while traffic stays the same means slowdown.",
-    "Queue length per pod": "Requests waiting in each model pod. Above 0 for long means that pod needs more capacity.",
-    "KV cache usage per pod": "How full the model's working memory for running requests is. High alone can be normal (vLLM fills it under load); it is a problem when requests also wait or get preempted (VllmSaturated). Amber and red are the alert levels.",
-    "Queue time": "How long requests wait before the model starts on them (median, p95, p99). Rising queue time is an early sign of overload.",
-    "Preemptions per second": "Requests pushed out of memory and recomputed. 0 is good; above 0 means memory pressure and slow tail answers.",
-    "Prefix cache hit rate": "Share of prompt text the server could reuse from earlier requests. Higher is faster and cheaper; a sudden drop means prompts or routing changed.",
-    "Router request rate and errors": "Requests per second through the llm-d router, and router errors. Errors should be 0.",
-    "Router request latency": "Time per request through the llm-d router (median, p95, p99).",
-    "Ready endpoints": "Model server endpoints the llm-d router can send traffic to. 0 means no traffic can be served.",
-    "GPU Operator": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
-    "NVIDIA driver": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
-    "Device plugin": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
-    "DCGM exporter": "Ready pods out of all pods for this component. Both numbers equal is healthy; a gap means GPU metrics may be missing.",
-    "Operator validator": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
-    "Node Feature Discovery": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
-    "OpenShift AI operator": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
-    "KServe controller": "Ready pods out of all pods for this component. Both numbers equal is healthy.",
-    "llm-d scheduler": "Ready pods out of all pods for the llm-d scheduler. 'no pods found' is normal when llm-d is not installed.",
-    "Prometheus disk used": "How full the disk of each Prometheus is. Amber and red are the PrometheusStorage alert levels. prometheus-agg holds the finalized billing data: if its disk fills, billing history is lost.",
-    "Scrape targets down (raw)": "Metric sources Prometheus A cannot reach. 0 is good.",
-    "Scrape targets down (agg)": "Metric sources Prometheus B cannot reach. 0 is good.",
-    "Hours without complete data (last 24h)": "Hours of the last day whose hourly numbers are missing or incomplete. 0 is good.",
-    "Targets down and pods not ready": "Metric sources that are down and component pods that are not ready. Empty is good.",
-    "Container restarts": "Component pods that restarted in the selected range, with the count. Empty is good.",
-    "Node log lines": "How many node log lines arrived. 'NO LOGS FOUND' means logs are not forwarded, not that the node is healthy.",
-    "Kernel and node error lines": "Node log lines that look like GPU, memory, PCIe, thermal or disk errors. 0 with logs arriving is good.",
-    "Log lines per node": "Node log lines per node. A node missing here sends no logs.",
-    "Error lines by type": "Error-looking node log lines over time, by kind of error.",
-    "Error lines by node": "Error-looking node log lines over time, per node.",
-    "Latest kernel errors": "The newest error-looking node log lines, with the XID code and the GPU address when the line has them.",
-    "GPU PCI address map": "Maps a GPU address in a log line to the GPU and node.",
-    "Xid codes seen": "How often each XID (driver error) code appeared in node logs. Empty is good.",
-    "Xid lookup": "Short meaning of common XID codes.",
-    "Operator log lines, application tenant": "Log lines from the operator and serving namespaces in this tenant. 'NO LOGS FOUND' means none arrive.",
-    "Operator log lines, infrastructure tenant": "Log lines from the operator and serving namespaces in this tenant. 'NO LOGS FOUND' means none arrive.",
-    "Operator lines matching severity": "Operator log lines with the chosen severity words, per namespace and pod. Spikes point at the failing component.",
-    "Operator logs": "The operator and serving log lines with the chosen severity words, newest first.",
+    "Requests per second": "Finished vLLM requests per second. 0 while users send traffic = serving is down.",
+    "Time to first token (p95)": "Wait for the first token, 95th percentile over the selected vLLM pods.",
+    "Waiting requests": "Requests queued in the selected vLLM pods. Above 0 for long = saturated.",
+    "KV cache usage (fullest pod)": "KV cache use of the fullest vLLM pod. High alone is normal; a problem only when "
+        "requests also wait.",
+    "Component pods not ready": "Not-ready pods of GPU Operator, NFD, OpenShift AI and llm-d. 0 is good.",
+    "Requests by finished reason": "Finished requests per second by reason. stop = normal; repetition or length "
+        "(orange) = loops or truncation; abort or error (red) = failures.",
+    "Running vs waiting requests": "Requests running and waiting per model. Waiting above 0 for long = saturated.",
+    "Time to first token": "Time to first token per model (p50, p95, p99).",
+    "Time between tokens": "Time between tokens while streaming (p50, p95, p99). A rise = overload.",
+    "End-to-end request latency": "Total request time, arrival to last token (p50, p95, p99).",
+    "Tokens per second": "Prompt and generation tokens per second per model.",
+    "Queue length per pod": "Requests waiting in each vLLM pod. Above 0 for long = that pod needs capacity.",
+    "KV cache usage per pod": "KV cache use per vLLM pod. High alone is normal; a problem when requests also wait or "
+        "get preempted.",
+    "Queue time": "Time requests wait before vLLM schedules them (p50, p95, p99).",
+    "Preemptions per second": "Requests evicted from the KV cache and recomputed. Above 0 = memory pressure.",
+    "Prefix cache hit rate": "Share of prompt tokens served from the prefix cache. A sudden drop = prompts or "
+        "routing changed.",
+    "Router request rate and errors": "Requests per second through the llm-d router, and router errors.",
+    "Router request latency": "End-to-end request time through the llm-d router (p50, p95, p99).",
+    "Ready endpoints": "Model server endpoints the llm-d router can use. 0 = nothing can be served.",
+    "GPU Operator": READY_HELP,
+    "NVIDIA driver": READY_HELP,
+    "Device plugin": READY_HELP,
+    "DCGM exporter": READY_HELP + " A gap = missing GPU metrics.",
+    "Operator validator": READY_HELP,
+    "Node Feature Discovery": READY_HELP,
+    "OpenShift AI operator": READY_HELP,
+    "KServe controller": READY_HELP,
+    "llm-d scheduler": READY_HELP + " 'No pods found' is normal without llm-d.",
+    "Prometheus disk used": "Disk use of each Prometheus over its PVC. Amber and red = PrometheusStorage alert levels. "
+        "If prometheus-agg fills, billing history is lost.",
+    "Scrape targets down (raw)": "Scrape targets Prometheus A cannot reach. 0 is good.",
+    "Scrape targets down (agg)": "Scrape targets Prometheus B cannot reach. 0 is good.",
+    "Hours without complete data (last 24h)": "Hours of the last day with missing or incomplete data. 0 is good.",
+    "Targets down and pods not ready": "Scrape targets down and component pods not ready. Empty is good.",
+    "Container restarts": "Component pods that restarted in the range, with counts. Empty is good.",
+    "Node log lines": "Node log lines in the range. NO LOGS FOUND = logs not forwarded (or wrong labels or tenant), "
+        "not a healthy node.",
+    "Kernel and node error lines": "Node log lines matching GPU, memory, PCIe, thermal or disk error patterns. 0 = "
+        "logs arrive, none match.",
+    "Log lines per node": "Node log lines per node. A selected node missing here sends no logs.",
+    "Error lines by type": "Error-like node log lines over time, by type. The patterns are a starting set.",
+    "Error lines by node": "Error-like node log lines over time, per node.",
+    "Latest kernel errors": "Newest error-like node log lines, with Xid and GPU PCI address when present.",
+    "GPU PCI address map": "Maps a GPU PCI address from a log line to its GPU and node (from DCGM).",
+    "Xid codes seen": "Count per Xid code in node logs. Empty is good.",
+    "Xid lookup": "Short meanings of common Xid codes.",
+    "Operator log lines, application tenant": "Operator and serving namespace log lines in this tenant. NO LOGS "
+        "FOUND = none arrive.",
+    "Operator log lines, infrastructure tenant": "Operator and serving namespace log lines in this tenant. NO LOGS "
+        "FOUND = none arrive.",
+    "Operator lines matching severity": "Operator lines with the selected severity words, per namespace and pod.",
+    "Operator logs": "Operator and serving log lines with the selected severity words, both tenants, newest first.",
 }
 _HELP_USED = set()
+GUIDE = "[PromQL guide](https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)"
 
 
-UNIT_WORDS = {"percentunit": "percent", "watt": "watts", "celsius": "degrees Celsius", "bytes": "bytes",
-              "s": "seconds", "reqps": "requests per second", "Bps": "bytes per second", "short": "count", "none": "count",
-              "suffix: GPU-h": "GPU-hours"}
-DS_WORDS = {"prometheus-raw": "Prometheus A (raw metrics, 30 days)",
-            "prometheus-agg": "Prometheus B (finalized hourly numbers, 180 days)",
-            "${loki_infra}": "Loki, infrastructure tenant", "${loki_app}": "Loki, application tenant",
-            "-- Mixed --": "Loki, application and infrastructure tenants"}
-
-
-def describe(title, desc, unit, ds):
-    """Panel tooltip: plain help, technical details (desc), unit and data source."""
+def describe(title, desc=""):
+    """Panel tooltip: short plain help, then the panel's own short note (desc)."""
     _HELP_USED.add(title)
-    parts = [PANEL_HELP[title], desc]
-    if unit:
-        parts.append(f"Unit: {UNIT_WORDS[unit]}.")
-    if ds:
-        parts.append(f"Data source: {DS_WORDS[ds['uid']]}.")
-    return " ".join(x for x in parts if x)
+    return " ".join(x for x in (PANEL_HELP[title], desc) if x)
 
 
 # decimals per unit, so the same kind of number shows the same precision on every panel
@@ -281,7 +281,7 @@ def panel(kind, title, targets, desc="", unit=None, ds=RAW, defaults=None, overr
     if noValue is not None:
         fd["noValue"] = noValue
     fd.update(defaults or {})
-    p = {"type": kind, "title": title, "description": describe(title, desc, unit, ds), "datasource": ds, "targets": targets,
+    p = {"type": kind, "title": title, "description": describe(title, desc), "datasource": ds, "targets": targets,
          "fieldConfig": {"defaults": fd, "overrides": overrides or []}, "options": options or {}}
     if transformations:
         p["transformations"] = transformations
@@ -422,17 +422,10 @@ LEG = f"{{{{{HOST}}}}} GPU {{{{gpu}}}} ({{{{modelName}}}})"
 DEGRADED_OVR = {"matcher": {"id": "byRegexp", "options": ".*degraded=true.*"},
                 "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}},
                                {"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}]}
-BUSY_DESC = ("Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the "
-             "graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO "
-             "and are marked degraded=true (dashed orange line).")
-EFF_DESC = ("Efficiency = DCGM_FI_PROF_SM_UTIL_RATIO (formerly SM_ACTIVE), exported only with the dcgm-profiling "
-            "overlay. Shown for depth only: a low value on a busy GPU (for example memory-bound LLM decoding) is not waste.")
-FORECAST_DESC = ("Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). "
-                 "Projection = predict_linear over the selected range, 30 days ahead: a straight line through the "
-                 "range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Shown between 0% and "
-                 "200%, and only for models that report now. Filtered by GPU "
-                 "model only. A view, not an alert: nothing fires on the projection.")
-OFF_BY_DEFAULT = "n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters)."
+BUSY_DESC = "Source: GR_ENGINE_UTIL; GPUs without profiling fall back to GPU_UTIL (degraded, rough)."
+EFF_DESC = "Needs the dcgm-profiling overlay. Low on a busy GPU is not waste."
+FORECAST_DESC = "Projection = straight-line trend of the selected range. A view only: no alert fires on it."
+OFF_BY_DEFAULT = "n/a = counter not exported by default."
 LIMIT_OVR = [unit_override("Memory total", "bytes"), unit_override("Power limit", "watt"),
              unit_override("Slowdown temp", "celsius")]
 LIMIT_NAMES = {"Value #L1": "Memory total", "Value #L2": "Power limit", "Value #L3": "Slowdown temp"}
@@ -459,12 +452,7 @@ def assignment_table(title, sel, desc, noValue):
         overrides=[unit_override("Busy", "percentunit"), unit_override("FB used", "bytes")])
 
 
-ASSIGN_DESC = ("Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, "
-               "else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else "
-               "notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model "
-               "source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, "
-               "oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. "
-               "A GPU with no pod shows '-' for user, namespace and pod. " + BUSY_DESC)
+ASSIGN_DESC = "User = namespace label 'client', else the project requester. Details: " + GUIDE
 
 
 # ---------- 1. GPU fleet ----------
@@ -476,29 +464,27 @@ def fleet():
     gpus = f"count(group by (UUID) (gpu:busy:ratio{{{F}}}))"
     L.row("Overview")
     L.tiles(
-        stat("GPUs", gpus, "GPUs reporting DCGM data (selected model, node, GPU).", "short", noValue=NO_DCGM),
+        stat("GPUs", gpus, "", "short", noValue=NO_DCGM),
         stat("GPUs allocated", or_zero(f"sum(gpu:allocated:share{{{F}}})", gpus),
-             "GPU requests of running pods, joined to the GPU by UUID (a shared GPU counts once).", "none",
+             "", "none",
              noValue=NO_DCGM, spark=True),
         stat("Busy (fleet average)", f"avg(max by (UUID) (gpu:busy:ratio{{{F}}}))", BUSY_DESC, "percentunit",
              noValue=NO_DCGM, spark=True),
         stat("Idle allocated GPUs",
              or_zero(f"sum((1 - gpu:busy:ratio{{{F}}}) * ignoring (degraded, client, workload_type) "
                      f"gpu:allocated:share{{{F}}})", gpus),
-             "Allocated GPUs times (1 - busy): the allocated capacity that is not busy now.", "none",
+             "", "none",
              steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.5}], noValue=NO_DCGM, spark=True),
-        stat("Power draw", f"sum({M_POWER}{{{F}}})", "Sum of DCGM_FI_DEV_BOARD_POWER_WATTS.", "watt",
+        stat("Power draw", f"sum({M_POWER}{{{F}}})", "", "watt",
              noValue=NO_DCGM, spark=True),
         stat("GPUs with an XID", f"count({M_XID}{{{F}}} > 0)",
-             "GPUs whose last reported XID code is non-zero. The DCGM XID series exists only after a first XID "
-             "since driver load, so 'none reported' is the normal state. Kernel log XIDs: Serving and platform "
-             "dashboard, Kernel and operator logs row.", "short", steps=GREEN_RED, noValue="none reported"))
+             "'none reported' is normal: the series appears only after a first XID.", "short", steps=GREEN_RED, noValue="none reported"))
 
     L.row("Trends")
     L.add(ts("Busy by GPU model", [t(f"avg by (modelName) (gpu:busy:ratio{{{F}}})", "{{modelName}}")],
              BUSY_DESC, "percentunit", minmax=(0, 1), noValue=NO_DCGM), 12, 8)
     L.add(ts("Allocated GPUs by model", [t(f"sum by (modelName) (gpu:allocated:share{{{F}}})", "{{modelName}}")],
-             "GPU requests of running pods.", "none", minmax=(0, None), noValue="No GPU held by a pod"), 12, 8)
+             "", "none", minmax=(0, None), noValue="No GPU held by a pod"), 12, 8)
 
     L.row("Capacity forecast")
     share = 'model:gpu_allocated:ratio{modelName=~"$model"}'
@@ -534,8 +520,7 @@ def fleet():
         dict({"modelName": "Model", "Value #A": "GPUs", "Value #B": "Allocated", "Value #G": "Allocated (% of GPUs)",
               "Value #C": "Busy (avg)",
               "Value #D": "Efficiency (avg)", "Value #E": "Degraded GPUs"}, **LIMIT_NAMES),
-        desc="One row per GPU model found in the data. Degraded = busy falls back to GPU_UTIL. Limits = highest "
-             "value reported by any GPU of the model. " + OFF_BY_DEFAULT, noValue=NO_DCGM, cell_noValue="n/a",
+        desc="Degraded GPUs = busy is a rough GPU_UTIL fallback. " + OFF_BY_DEFAULT, noValue=NO_DCGM, cell_noValue="n/a",
         overrides=LIMIT_OVR + [unit_override(n, "percentunit") for n in ("Busy (avg)", "Efficiency (avg)")]
         + [unit_override(n, "short") for n in ("GPUs", "Degraded GPUs")] + [unit_override("Allocated", "none")]
         + [cap_override("Allocated (% of GPUs)")]), 24, 6)
@@ -549,32 +534,25 @@ def fleet():
     L.add(ts("Memory used per GPU", [t(f"gpu:fb_used:bytes{{{F}}} / {M_FB_CAP}{{{F}}}", LEG)],
              unit="percentunit", minmax=(0, 1), steps=CAP_STEPS, noValue=NO_DCGM), 12, 8)
     L.add(ts("Power per GPU (% of limit)", [t(f"{M_POWER}{{{F}}} / {M_POWER_LIMIT}{{{F}}}", LEG)],
-             "Needs DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS. " + OFF_BY_DEFAULT,
              unit="percentunit", minmax=(0, None), noValue="Power limit counter not exported"), 12, 8)
     L.add(ts("Temperature (% of slowdown)", [t(f"gpu:temperature_to_slowdown:ratio{{{F}}}", LEG)],
-             "Current temperature divided by the slowdown temperature the GPU reports (recorded series "
-             "gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS; a GPU that leaves it "
-             "blank uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (thermal margin). " + OFF_BY_DEFAULT,
              unit="percentunit", minmax=(0, 1), steps=CAP_STEPS, noValue="Slowdown temperature not exported"), 12, 8)
     L.add(ts("Temperature per GPU", [t(f"{M_TEMP}{{{F}}}", LEG)], unit="celsius", noValue=NO_DCGM), 12, 8)
 
     # NVLink5 counters of the dcgm-profiling overlay; UUID!="" drops the per-link copies (gpu_uuid, nvlink labels).
     L.row("NVLink", collapsed=True)
     nvl = f'{F}, UUID!=""'
-    no_nvl = "No NVLink on these GPUs (PCIe cards), or the overlay's NVLink fields are off"
-    nvl_desc = ("Per-GPU sum over all NVLink links (DCGM_FI_DEV_NVLINK_{}_BYTES_TOTAL, NVLink5 only, from the "
-                "dcgm-profiling overlay). PCIe GPUs have no NVLink and show no series. Not checked on hardware.")
+    no_nvl = "No NVLink data (PCIe GPUs, or overlay fields off)"
+    nvl_desc = "NVLink5 fields of the profiling overlay; not yet checked on hardware."
     for title, field in (("NVLink TX per GPU", "TX"), ("NVLink RX per GPU", "RX")):
         L.add(ts(title, [t(f"rate(DCGM_FI_DEV_NVLINK_{field}_BYTES_TOTAL{{{nvl}}}[$__rate_interval])", LEG)],
-                 nvl_desc.format(field), "Bps", minmax=(0, None), noValue=no_nvl), 8, 8)
+                 nvl_desc, "Bps", minmax=(0, None), noValue=no_nvl), 8, 8)
     errs = (("CRC_ERROR", "CRC errors"), ("REPLAY", "replays"), ("RECOVERY", "recovery errors"),
             ("RECOVERY_SUCCESSFUL", "successful recoveries"), ("RECOVERY_FAILED", "failed recoveries"))
     L.add(ts("NVLink errors per GPU",
              [t(f"rate(DCGM_FI_DEV_NVLINK_{f}_TOTAL{{{nvl}}}[$__rate_interval])", f"{LEG} {name}", chr(65 + i))
               for i, (f, name) in enumerate(errs)],
-             "Errors per second per GPU: data-link CRC errors, replays and recoveries (Hopper fields) and NVLink5 "
-             "successful and failed recoveries (Blackwell). 0 is healthy. Alerts: GpuNvlinkErrors (steady rate), "
-             "GpuNvlinkRecoveryFailed (a link did not come back). Not checked on hardware.",
+             "Alerts: GpuNvlinkErrors, GpuNvlinkRecoveryFailed. Not yet checked on hardware.",
              "short", minmax=(0, None), noValue=no_nvl, decimals=2), 8, 8)
 
     L.row("Inventory", collapsed=True)
@@ -583,12 +561,11 @@ def fleet():
     missing = f"{gpu_nodes} unless on (node) {dcgm_nodes}"
     no_gpu_nodes = "No GPU nodes labelled (kube-state-metrics)"
     L.tiles(
-        stat("GPU nodes (count)", f"count({gpu_nodes})", "Nodes labelled with GPUs by GPU feature discovery (all nodes, "
-             "not filtered by the variables).", "short", noValue=no_gpu_nodes),
+        stat("GPU nodes (count)", f"count({gpu_nodes})", "Not filtered by the variables.", "short", noValue=no_gpu_nodes),
         stat("GPUs (node capacity)", 'sum(kube_node_status_capacity{resource="nvidia_com_gpu"})', unit="short",
              noValue=no_gpu_nodes),
         stat("GPU nodes without DCGM data", or_zero(f"count({missing})", f"count({gpu_nodes})"),
-             "Nodes labelled with GPUs that have no DCGM series.", "short", steps=GREEN_RED, noValue=no_gpu_nodes))
+             "", "short", steps=GREEN_RED, noValue=no_gpu_nodes))
     L.add(table("GPU nodes", [
         t(f"max by (node, label_nvidia_com_gpu_product, label_nvidia_com_gpu_count, label_nvidia_com_gpu_memory, "
           f"label_node_kubernetes_io_instance_type) ({gpu_nodes})", ref="A", instant=True, fmt="table"),
@@ -600,7 +577,6 @@ def fleet():
         "label_nvidia_com_gpu_product": "GPU model (node label)", "label_nvidia_com_gpu_count": "GPU count",
         "label_nvidia_com_gpu_memory": "GPU memory (MiB)", "Value #B": "GPUs reporting DCGM",
         "Value #C": "GPUs allocatable", "Value #D": "CPU cores", "Value #E": "Memory"},
-        desc="Every node labelled by GPU feature discovery. 'NO DCGM DATA' = GPUs present but no DCGM series.",
         noValue=no_gpu_nodes,
         overrides=[unit_override("Memory", "bytes"), unit_override("GPUs allocatable", "short"),
                    unit_override("CPU cores", "short"),
@@ -614,7 +590,7 @@ def fleet():
     L.add(table("GPU limits", limit_targets(GPU_KEY),
                 dict({HOST: "Node", "modelName": "Model", "gpu": "GPU", "UUID": "UUID", "pci_bus_id": "PCI bus"},
                      **LIMIT_NAMES),
-                desc="Limits come from each GPU's own DCGM fields. " + OFF_BY_DEFAULT, noValue=NO_DCGM,
+                desc=OFF_BY_DEFAULT, noValue=NO_DCGM,
                 cell_noValue="n/a", overrides=LIMIT_OVR, widths={"UUID": 330}), 24, 8)
     return dashboard("gpu-fleet", "GPU fleet",
                      "Fleet, per-model and per-GPU state, who holds each GPU, and the node inventory. Models, nodes "
@@ -635,9 +611,7 @@ COMPLETE_CLIENT = COMPLETE + '{client=~"$client"}'
 COVERAGE_H = f"min({hour(COVERAGE)})"
 HEARTBEAT_H = f"max({hour(HEARTBEAT)})"
 COVERAGE_CLIENT = COVERAGE + '{client=~"$client"}'
-COVERAGE_DESC = ("Share of each hour in which Prometheus A collected GPU data. A client's hour is complete at 59/60 or more "
-                 "and only if all its requested GPUs were counted in at least 59 minutes (one node's exporter down "
-                 "makes the hour incomplete for the clients on that node).")
+COVERAGE_DESC = "An hour is complete at 59/60 or more."
 
 
 def fin(m, sel='client=~"$client"', v=1):
@@ -672,12 +646,9 @@ def missing_hours(rng):
 GPUH = "suffix: GPU-h"
 UNATT = 'client="unattributed"'
 NO_FIN = "No finalized hours in this range yet"
-MISSING_DESC = ("Hours in the range (from the first recorded hour on) in which collection was incomplete: Prometheus A was unavailable for more "
-                "than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU "
-                "allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero.")
-HOURLY_DESC = "Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours."
-DAILY_DESC = ("One bar per day, summed from complete UTC hours. The day boundary follows the 'Day boundary' "
-              "variable; the bar's date (dashboard shown in UTC) is the local date in that zone. Fixed offsets, no DST.")
+MISSING_DESC = "They are left out of totals (gaps, never zero). An hour with no GPU allocated is not missing."
+HOURLY_DESC = "One point per finished UTC hour; gaps = incomplete hours."
+DAILY_DESC = "Complete hours only; days follow the 'Day boundary' variable (no DST)."
 DEGRADED_LIVE_OVR = {"matcher": {"id": "byRegexp", "options": ".*DEGRADED.*"},
                      "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}},
                                     {"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}]}
@@ -716,15 +687,15 @@ def clients():
         stat("Allocated GPU-hours", all_alloc, "", GPUH, AGG, noValue=NO_FIN),
         stat("Busy share of allocated", f'{total("busy", "", by=None)} / {all_alloc}', BUSY_DESC,
              "percentunit", AGG, noValue=NO_FIN),
-        stat("Idle GPU-hours", total("idle", "", by=None), "Allocated minus busy.", GPUH, AGG, noValue=NO_FIN),
+        stat("Idle GPU-hours", total("idle", "", by=None), "", GPUH, AGG, noValue=NO_FIN),
         stat("Unattributed share", f"{unatt_or_zero} / {all_alloc}",
-             "Share of all allocated GPU-hours in the range (all clients) that has no client.", "percentunit", AGG,
+             "", "percentunit", AGG,
              steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.05}], noValue=NO_FIN),
         stat("Hours without complete data", missing_hours("$__range"), MISSING_DESC, "short", AGG, steps=GREEN_RED,
              noValue="No data from Prometheus B"),
         # one finalized sample per hour: look back a day so a stopped series turns orange, then red.
         stat("Age of newest finalized hour", f"time() - max(max_over_time(timestamp({HEARTBEAT})[1d:1m]))",
-             "Normally under 1h. Grows past 2 hours when recording or remote write stops.", "s", AGG,
+             "", "s", AGG,
              steps=[{"color": "green", "value": None}, {"color": "orange", "value": 7200}, {"color": "red", "value": 10800}],
              noValue="No hour finalized in 24h", decimals=0))
 
@@ -735,7 +706,7 @@ def clients():
         overrides=[fixed("busy", "green"), fixed("idle", "orange")], noValue=NO_FIN, **HOURLY), 12, 8)
     L.add(panel("bargauge", "Top 10 idle clients",
                 [t(f'topk(10, {total("idle", "")})', "{{client}}", ds=AGG, instant=True)],
-                "Includes client 'unattributed'.", GPUH, AGG, {"color": BY_NAME},
+                "", GPUH, AGG, {"color": BY_NAME},
                 # a ranking, not a share of a limit: no unfilled track
                 options={"orientation": "horizontal", "displayMode": "basic", "showUnfilled": False,
                          "valueMode": "text", "namePlacement": "left",
@@ -756,8 +727,7 @@ def clients():
     ], {"client": "Client", "Value #A": "Allocated", "Value #B": "Busy", "Value #G": "Busy, DEGRADED part (GPU_UTIL)",
         "Value #C": "Idle", "Value #D": "Busy share", "Value #E": "Efficiency (SM active)",
         "Value #F": "Hours marked incomplete (excluded)", "Value #H": "Coverage (avg)"},
-        desc="Busy = GR_ENGINE_UTIL_RATIO; idle = allocated minus busy. " + EFF_DESC +
-             " Client 'unattributed' = no label and no requester.",
+        desc="'unattributed' = namespace with no client label and no requester.",
         ds=AGG, noValue=NO_FIN, cell_noValue="0", widths={"Value #G": 240, "Value #F": 260},
         overrides=[unit_override(n, GPUH) for n in ("Allocated", "Busy", "Idle", "Busy, DEGRADED part (GPU_UTIL)")] +
                   [unit_override(n, "percentunit") for n in ("Busy share", "Efficiency (SM active)", "Coverage (avg)")] +
@@ -776,10 +746,8 @@ def clients():
           ref="F", ds=AGG, instant=True, fmt="table"),
     ], {"client": "Client", "modelName": "GPU model", "Value #A": "Allocated", "Value #B": "Busy", "Value #C": "Idle",
         "Value #D": "Busy share", "Value #F": "Hours marked incomplete (excluded)"},
-        desc="Read from the client:*_v2:1h series, which carry the GPU model (modelName). They start on the day _v2 "
-             "was deployed: hours before that exist only in Per client totals (_v1), so a range that starts earlier "
-             "shows less here. A client and model hour is complete on its own (59/60 rule per model).",
-        ds=AGG, noValue="No per-model hours in this range (the _v2 series start on their deploy date)", cell_noValue="0",
+        desc="The _v2 series start on their deploy date; earlier hours are only in 'Per client totals'.",
+        ds=AGG, noValue="No per-model hours in this range", cell_noValue="0",
         widths={"Value #F": 260},
         overrides=[unit_override(n, GPUH) for n in ("Allocated", "Busy", "Idle")] +
                   [unit_override("Busy share", "percentunit"), unit_override("Hours marked incomplete (excluded)", "short")]),
@@ -787,33 +755,31 @@ def clients():
 
     L.row("Live allocation", collapsed=True)
     L.add(ts("Allocated GPUs now per client", [t('sum by (client) (client:gpu_allocated:count{client=~"$client"})', "{{client}}")],
-             "GPU requests of running pods (a shared GPU counts once, split between its pods).", "none",
+             "", "none",
              noValue=no_alloc), 12, 8)
     L.add(ts("Busy GPUs now per client", [
         t('sum by (client) (client:gpu_busy:sum{client=~"$client"})', "{{client}}", "A"),
         t('sum by (client) (client:gpu_busy_degraded:sum{client=~"$client"})', "{{client}} DEGRADED (from GPU_UTIL)", "B")],
-        "Busy ratio summed over each client's allocated GPUs (busy-GPU equivalents). " + BUSY_DESC +
-        " The DEGRADED series is the part of the total that comes from the fallback.", "none",
+        "DEGRADED = the part from the GPU_UTIL fallback.", "none",
         overrides=[DEGRADED_LIVE_OVR], noValue=no_alloc), 12, 8)
     L.add(assignment_table("GPUs held by these clients", 'client=~"$client"',
-                           ASSIGN_DESC + " Only GPUs held by the selected clients.", no_alloc), 24, 8)
+                           ASSIGN_DESC, no_alloc), 24, 8)
 
     L.row("Attribution", collapsed=True)
     L.tiles(
         stat("Unattributed GPUs allocated now",
              or_zero(f"sum(client:gpu_allocated:count{{{UNATT}}})", "count(gpu:busy:ratio)"),
-             "Always shown, whatever the client filter. 0 only while GPU metrics arrive.", "none",
+             "Ignores the client filter.", "none",
              steps=GREEN_ORANGE, noValue="No GPU metrics (DCGM)"),
         stat("Unattributed GPU-hours", unatt_or_zero,
-             "Allocated GPU-hours of namespaces with no client label and no requester.", GPUH, AGG,
+             "", GPUH, AGG,
              steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.01}], noValue=NO_FIN))
     pie = {"pieType": "donut", "legend": {"displayMode": "table", "placement": "right", "values": ["value", "percent"]},
            "tooltip": {"mode": "multi", "sort": "desc"},
            "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}}
     L.add(panel("piechart", "Namespaces by attribution source",
                 [t("count by (attribution_source) (namespace:client:info)", "{{attribution_source}}", instant=True)],
-                "label = namespace label 'client'; requester = openshift.io/requester annotation; none = unattributed.",
-                "short", defaults={"color": BY_NAME}, overrides=[fixed("none", "orange")], options=pie,
+                "", "short", defaults={"color": BY_NAME}, overrides=[fixed("none", "orange")], options=pie,
                 noValue="No namespaces found"), 12, 8)
     L.add(panel("piechart", "Allocated GPUs by workload type",
                 [t('sum by (workload_type) (client:gpu_allocated:count{client=~"$client"})', "{{workload_type}}", instant=True)],
@@ -822,7 +788,7 @@ def clients():
     L.row("Quota vs use (Kueue)", collapsed=True)
     csel = '{client=~"$client"}'
     L.add(stat("Quota held but not busy", f"sum(client:kueue_gpu_reserved_not_busy:sum{csel})",
-               "Reserved GPUs minus busy GPU equivalents of Kueue-managed pods, summed over the selected clients.", "none",
+               "", "none",
                steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.5}], noValue=no_kueue), 6, 8)
     L.add(ts("Quota, reserved and busy GPUs", [
         t(f"sum by (client, flavor) (client:kueue_gpu_quota:sum{csel})", "{{client}} {{flavor}} quota", "A"),
@@ -831,8 +797,7 @@ def clients():
         noValue=no_kueue), 18, 8)
     L.add(ts("Pending Kueue workloads", [
         t(f"sum by (client, status) (client:kueue_pending_workloads:sum{csel})", "{{client}} {{status}}")],
-        "active = waiting their turn; inadmissible = cannot be admitted as things stand (for example quota "
-        "used up or no matching flavor).", "short", noValue="Nothing pending (or Kueue not installed)"), 12, 8)
+        "inadmissible = cannot be admitted as things stand.", "short", noValue="Nothing pending (or Kueue not installed)"), 12, 8)
     quota_h = f"({hour('client:gpu_quota_hours_v1:1h' + CLIENT_SEL)} and on () ({HEARTBEAT_H} >= 59 / 60))"
     L.add(ts("Quota vs allocated GPU-hours per hour", [
         t(f"sum by (client, flavor) {quota_h}", "{{client}} {{flavor}} quota", "A", AGG, interval="1h"),
@@ -850,10 +815,7 @@ def clients():
     ], {"client": "Client", "Value #A": "Quota", "Value #B": "Reserved", "Value #G": "Reserved (% of quota)",
         "Value #C": "Admitted (Kueue)",
         "Value #D": "Allocated (all pods)", "Value #E": "Busy", "Value #F": "Pending workloads"},
-        desc="Kueue numbers come from the client's ClusterQueue (mapped through its LocalQueue namespaces; "
-             "'shared' = a ClusterQueue used by several clients). Allocated and busy count every GPU pod, also "
-             "pods outside Kueue. Quota, reserved and admitted are summed over flavors here, to compare with "
-             "allocated (which has no flavor); see the panel above for each flavor.",
+        desc="Steps need not shrink: Kueue can borrow, and pods can run outside Kueue. Details: " + GUIDE,
         noValue="No quota and no GPU pods for these clients", cell_noValue="-",
         overrides=[unit_override(n, "none") for n in ("Quota", "Reserved", "Admitted (Kueue)", "Allocated (all pods)", "Busy")]
         + [unit_override("Pending workloads", "short"), cap_override("Reserved (% of quota)")]), 24, 6)
@@ -864,16 +826,14 @@ def clients():
     L.add(ts("Tokens per second by client", [
         t('sum by (client, model_name, type) (client:vllm_tokens:rate5m{client=~"$client"})',
           "{{client}} {{model_name}} {{type}}")],
-        "vLLM prompt and generation tokens per second, attributed by the namespace of the vLLM pod (live, prometheus-raw).",
-        "short", decimals=1, noValue=no_tokens), 12, 8)
+        "", "short", decimals=1, noValue=no_tokens), 12, 8)
     L.add(ts("Tokens per hour", [t(f"sum by (client, model_name, type) {tok_h}",
                                     "{{client}} {{model_name}} {{type}}", ds=AGG, interval="1h")],
-             "Tokens in each UTC hour from client:vllm_tokens_v1:1h, only hours with complete collection "
-             "(heartbeat 59/60). " + HOURLY_DESC, "short", AGG, bars=True, decimals=1, noValue=no_tokens, **HOURLY), 12, 8)
+             HOURLY_DESC, "short", AGG, bars=True, decimals=1, noValue=no_tokens, **HOURLY), 12, 8)
     L.add(table("Tokens in range per client and model", [
         t(f"sum by (client, model_name, type) (sum_over_time({tok_h}[$__range:1h]))", ref="A", ds=AGG, instant=True,
           fmt="table")], {"client": "Client", "model_name": "Model", "type": "Type", "Value": "Tokens"},
-        desc="Complete UTC hours only.", ds=AGG, merge=False, overrides=[unit_override("Tokens", "short")],
+        ds=AGG, merge=False, overrides=[unit_override("Tokens", "short")],
         noValue=no_tokens), 24, 6)
 
     L.row("Daily totals (day boundary = $tz)", collapsed=True)
@@ -882,10 +842,10 @@ def clients():
         t(daily("allocated"), "{{client}} allocated", "A", AGG, interval="1d"),
         t(daily("busy"), "{{client}} busy", "B", AGG, interval="1d"),
         t(daily("busy_hours_degraded"), "{{client}} busy DEGRADED (GPU_UTIL)", "C", AGG, interval="1d")],
-        DAILY_DESC + " DEGRADED = the part of busy hours that rests on the GPU_UTIL fallback.", GPUH, AGG, bars=True,
+        DAILY_DESC, GPUH, AGG, bars=True,
         overrides=[DEGRADED_LIVE_OVR], noValue=NO_FIN, **daily_kw), 24, 8)
     L.add(ts("Idle GPU-hours per day", [t(daily("idle"), "{{client}}", ds=AGG, interval="1d")],
-             "Idle = allocated minus busy. " + DAILY_DESC, GPUH, AGG, bars=True, noValue=NO_FIN, **daily_kw), 12, 8)
+             DAILY_DESC, GPUH, AGG, bars=True, noValue=NO_FIN, **daily_kw), 12, 8)
     L.add(ts("Busy share of allocated per day", [t(f'{daily("busy")} / {daily("allocated")}', "{{client}}", ds=AGG, interval="1d")],
              DAILY_DESC, "percentunit", AGG, minmax=(0, 1), noValue=NO_FIN, **daily_kw), 12, 8)
 
@@ -898,20 +858,20 @@ def clients():
     L.add(ts("Efficiency per hour (SM active)",
              [t(f"sum by (client) {fin('efficiency_weighted')} / sum by (client) {fin('efficiency_allocated')}",
                 "{{client}}", ds=AGG, interval="1h")],
-             EFF_DESC + " " + HOURLY_DESC, "percentunit", AGG, minmax=(0, 1),
+             EFF_DESC, "percentunit", AGG, minmax=(0, 1),
              noValue="No profiling data (dcgm-profiling overlay off)", **HOURLY), 12, 8)
 
     L.row("Data quality", collapsed=True)
     L.add(stat("Collection coverage (avg)", f"avg_over_time({COVERAGE_H}[$__range:1h])",
-               COVERAGE_DESC + " Hours with no sample are not in this average; see 'Hours without complete data'.",
+               COVERAGE_DESC + " Hours with no sample are not averaged in.",
                "percentunit", AGG,
                steps=[{"color": "red", "value": None}, {"color": "orange", "value": 0.95}, {"color": "green", "value": 59 / 60}],
                noValue=NO_FIN), 6, 8)
     L.add(ts("Collection coverage per hour", [t(COVERAGE_H, "coverage", ds=AGG, interval="1h")],
-             COVERAGE_DESC + " " + HOURLY_DESC, "percentunit", AGG, minmax=(0, 1), show_legend=False,
+             COVERAGE_DESC, "percentunit", AGG, minmax=(0, 1), show_legend=False,
              noValue=NO_FIN, **HOURLY), 18, 8)
     L.add(panel("state-timeline", "Hour completeness", [t(COMPLETE_H, "finalized hour", ds=AGG, interval="1h")],
-                MISSING_DESC + " Empty = no finalized value written for that hour.", None, AGG,
+                "", None, AGG,
                 {"mappings": [{"type": "value", "options": {"0": {"text": "INCOMPLETE", "color": "red"},
                                                             "1": {"text": "complete", "color": "green"}}}],
                  "color": {"mode": "thresholds"},
@@ -997,19 +957,18 @@ def serving_platform():
     L.row("Overview")
     L.tiles(
         stat("Requests per second", f"sum(rate(vllm:request_success_total{{{VSEL}}}[$__rate_interval]))",
-             "Finished vLLM requests per second, all reasons, selected namespaces, models and pods.", "reqps",
+             "", "reqps",
              noValue=no_vllm, spark=True),
         stat("Time to first token (p95)", "histogram_quantile(0.95, sum by (le) "
              f"(rate(vllm:time_to_first_token_seconds_bucket{{{VSEL}}}[$__rate_interval])))",
-             "95th percentile over all selected vLLM pods.", "s", noValue=no_vllm, spark=True),
+             "", "s", noValue=no_vllm, spark=True),
         stat("Waiting requests", f"sum(vllm:num_requests_waiting{{{VSEL}}})",
-             "Requests queued in the selected vLLM pods.", "short", noValue=no_vllm, spark=True),
+             "", "short", noValue=no_vllm, spark=True),
         stat("KV cache usage (fullest pod)", f"max(vllm:kv_cache_usage_perc{{{VSEL}}})",
-             "Highest vllm:kv_cache_usage_perc of the selected pods.", "percentunit", steps=CAP_STEPS,
+             "", "percentunit", steps=CAP_STEPS,
              noValue=no_vllm, spark=True),
         stat("Component pods not ready", or_zero(f"count({ops_ready} == 0)", f"count({ops_ready})"),
-             "Pods of the GPU Operator, NFD, OpenShift AI and llm-d namespaces that are not ready (completed pods "
-             "left out). Details: Platform health row.", "short", steps=GREEN_RED, noValue="No component pods found"),
+             "Details: Platform health row.", "short", steps=GREEN_RED, noValue="No component pods found"),
         stat("Scrape targets down (raw)", or_zero("count(up == 0)", "count(up)"), unit="short", steps=GREEN_RED,
              noValue="Prometheus A not answering"))
 
@@ -1017,8 +976,7 @@ def serving_platform():
     L.add(ts("Requests by finished reason", [
         t(f"sum by (model_name, finished_reason) (rate(vllm:request_success_total{{{VSEL}}}[$__rate_interval]))",
           "{{model_name}} {{finished_reason}}")],
-        "stop = normal end. repetition = the model looped (agent loop signal); length = hit max tokens "
-        "(truncation or runaway output); abort and error = failed requests.", "reqps",
+        "", "reqps",
         overrides=[fixed(".*(repetition|length)", "orange", regex=True), fixed(".*(abort|error)", "red", regex=True)],
         noValue=no_vllm), 12, 8)
     L.add(ts("Running vs waiting requests", [
@@ -1042,43 +1000,36 @@ def serving_platform():
 
     L.row("vLLM diagnostics", collapsed=True)
     L.add(ts("Queue time", quantiles("vllm:request_queue_time_seconds", "model_name", VSEL),
-             "Time a request waits in the vLLM queue before scheduling. Rises before time to first token does: a "
-             "saturation signal.", "s", noValue=no_vllm), 8, 8)
+             "Rises before time to first token does.", "s", noValue=no_vllm), 8, 8)
     L.add(ts("Preemptions per second", [
         t(f"sum by (pod) (rate(vllm:num_preemptions_total{{{VSEL}}}[$__rate_interval]))", "{{pod}}")],
-        "KV cache evictions that force recompute; non-zero means KV cache pressure and tail-latency spikes.",
-        "short", decimals=2, noValue=no_vllm), 8, 8)
+        "", "short", decimals=2, noValue=no_vllm), 8, 8)
     L.add(ts("Prefix cache hit rate", [
         t(f"sum by (model_name) (rate(vllm:prefix_cache_hits_total{{{VSEL}}}[$__rate_interval])) / "
           f"sum by (model_name) (rate(vllm:prefix_cache_queries_total{{{VSEL}}}[$__rate_interval]))", "{{model_name}}")],
-        "Share of prompt tokens served from the prefix cache. No line = no prompt traffic in the interval.",
-        "percentunit", minmax=(0, 1), noValue="No prompt traffic (or no vLLM pods)"), 8, 8)
+        "", "percentunit", minmax=(0, 1), noValue="No prompt traffic (or no vLLM pods)"), 8, 8)
 
     L.row("llm-d router", collapsed=True)
-    epp = "From the llm-d scheduler (EPP) pods, scrape job llm-d-epp. "
-    L.add(stat("Ready endpoints", f"sum(llm_d_epp_ready_endpoints{{{LSEL}}})", epp, "short", noValue=no_llmd), 6, 8)
+    L.add(stat("Ready endpoints", f"sum(llm_d_epp_ready_endpoints{{{LSEL}}})", "", "short", noValue=no_llmd), 6, 8)
     L.add(ts("Router request rate and errors", [
         t(f"sum by (target_model_name) (rate(llm_d_epp_request_total{{{LSEL}}}[$__rate_interval]))", "{{target_model_name}}", "A"),
         t(f"sum by (error_code) (rate(llm_d_epp_request_error_total{{{LSEL}}}[$__rate_interval]))", "error {{error_code}}", "B")],
-        epp + "Errors are requests the router itself rejects (for example BadRequest); a model server error passes "
-        "through and is counted by vLLM.", "reqps", overrides=[fixed("error.*", "red", regex=True)], noValue=no_llmd), 9, 8)
+        "Errors = requests the router rejects; model server errors count in vLLM.", "reqps", overrides=[fixed("error.*", "red", regex=True)], noValue=no_llmd), 9, 8)
     L.add(ts("Router request latency",
-             quantiles("llm_d_epp_request_duration_seconds", "target_model_name", LSEL), epp + "End to end.", "s",
+             quantiles("llm_d_epp_request_duration_seconds", "target_model_name", LSEL), "", "s",
              noValue=no_llmd), 9, 8)
 
     L.row("Platform health", collapsed=True)
     def ready(title, ns, pod):
         sel = f'pod:status_ready:bool{{namespace=~"{ns}", pod=~"{pod}"}}'
-        return stat(title, "", "Ready pods / pods (completed pods left out).", "short", noValue="No pods found",
+        return stat(title, "", "", "short", noValue="No pods found",
                     targets=[t(f"sum({sel})", "ready", "A", instant=True), t(f"count({sel})", "pods", "B", instant=True)],
                     text_mode="value_and_name")
     L.tiles(*[ready(*c) for c in COMPONENTS[:6]])
     L.tiles(*[ready(*c) for c in COMPONENTS[6:]],
             stat("Scrape targets down (agg)", or_zero("count(up == 0)", "count(up)"), unit="short", ds=AGG,
                  steps=GREEN_RED, noValue="Prometheus B not answering"),
-            stat("Prometheus disk used", "", "Blocks + WAL + head chunks of each Prometheus over its PVC size "
-                 "(recorded series prometheus:storage_used:ratio; prometheus-raw scrapes prometheus-agg for its numbers).",
-                 "percentunit", steps=CAP_STEPS, noValue="No storage metrics",
+            stat("Prometheus disk used", "", "", "percentunit", steps=CAP_STEPS, noValue="No storage metrics",
                  targets=[t("prometheus:storage_used:ratio", "{{job}}", instant=True)], text_mode="value_and_name"),
             stat("Hours without complete data (last 24h)", missing_hours("1d"), MISSING_DESC, "short", AGG,
                  steps=GREEN_RED, noValue="No data from Prometheus B"))
@@ -1086,53 +1037,50 @@ def serving_platform():
         t("up == 0", ref="A", instant=True, fmt="table"),
         t(f"{ops_ready} == 0", ref="B", instant=True, fmt="table")],
         {"job": "Job", "instance": "Instance", "namespace": "Namespace", "pod": "Pod"},
-        desc="Empty = all scrape targets up and all component pods ready.", merge=False,
+        merge=False,
         noValue="All targets up, all component pods ready"), 24, 7)
     L.add(table("Container restarts", [
         t(f'sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total{{namespace=~"{OPS_NS}"}}[$__range])) > 0',
           ref="A", instant=True, fmt="table")], {"namespace": "Namespace", "pod": "Pod", "Value": "Restarts"},
-        desc="Component pods that restarted in the time range. Empty = no restarts.", merge=False,
+        merge=False,
         overrides=[unit_override("Restarts", "short")], noValue="No restarts in this time range"), 24, 7)
 
     L.row("Kernel and operator logs (Loki)", collapsed=True)
     log_stat = {"thresholds": {"mode": "absolute", "steps": TXT}, "color": {"mode": "thresholds"}}
     L.tiles(
         panel("stat", "Node log lines", [lt(count_lines(NODE_LOGS, "$__range"), qtype="instant")],
-              "All node log lines (journal, kernel) from the selected nodes in the time range. NO LOGS FOUND means log "
-              "forwarding is missing or the label names or tenant are wrong, not that the node is healthy.", "short",
+              "", "short",
               LOKI_INFRA, dict(log_stat, **NO_LOGS), options=stat_options()),
         panel("stat", "Kernel and node error lines", [lt(
             f"{count_lines(NODE_LOGS, '$__range', filt=f' |~ `(?i)({KERNEL_RE})`')} or "
             f"({count_lines(NODE_LOGS, '$__range')} * 0)", qtype="instant")],
-            "Lines matching any error pattern. 0 = logs arrive and none match. NO LOGS FOUND = nothing arrives.",
+            "",
             "short", LOKI_INFRA, {"noValue": "NO LOGS FOUND", "color": {"mode": "thresholds"},
                                   "thresholds": {"mode": "absolute", "steps": GREEN_ORANGE}}, options=stat_options()),
         *[panel("stat", f"Operator log lines, {name} tenant", [lt(count_lines(OPS_LOGS[key], "$__range"), ds=ds, qtype="instant")],
-                "All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive.",
+                "",
                 "short", ds, dict(log_stat, **NO_LOGS), options=stat_options())
           for name, key, ds in [("application", "app", LOKI_APP), ("infrastructure", "infra", LOKI_INFRA)]])
     log_legend = legend(calcs=("sum", "max"), sort_by="Total")
     L.add(panel("timeseries", "Error lines by type",
                 [lt(count_lines(NODE_LOGS, "$__interval", filt=f" |~ `(?i)({p})`"), chr(65 + i), legend=name)
                  for i, (name, p) in enumerate(KERNEL_TYPES)],
-                "Case-insensitive line filters on node logs (journal, kernel). Patterns are a starting set.",
+                "",
                 "short", LOKI_INFRA, BARS, options=log_legend, noValue="No error lines (or no node logs)"), 12, 8)
     L.add(panel("timeseries", "Error lines by node",
                 [lt(count_lines(NODE_LOGS, "$__interval", by="${host_label}", filt=f" |~ `(?i)({KERNEL_RE})`"))],
-                "All error patterns together, per node.", "short", LOKI_INFRA, BARS, options=log_legend,
+                "", "short", LOKI_INFRA, BARS, options=log_legend,
                 noValue="No error lines (or no node logs)"), 12, 8)
     L.add(panel("timeseries", "Operator lines matching severity", [
         lt(count_lines(OPS_LOGS["app"], "$__interval", "${ns_label}, ${pod_label}", SEVERITY), "A", LOKI_APP),
         lt(count_lines(OPS_LOGS["infra"], "$__interval", "${ns_label}, ${pod_label}", SEVERITY), "B", LOKI_INFRA)],
-        "Lines containing the selected severity words (severity variable), by namespace and pod.", "short", MIXED,
+        "", "short", MIXED,
         BARS, options=log_legend, noValue="No matching operator lines (or no logs)"), 24, 8)
     L.add(panel("table", "Latest kernel errors", [lt(
         f"{NODE_LOGS} |~ `(?i)({KERNEL_RE})` | regexp `Xid \\(PCI:[^)]+\\): (?P<xid>\\d+)` "
         "| regexp `(?P<pci_dom>[0-9a-fA-F]{4}):(?P<pci_bus>[0-9a-fA-F]{2}):(?P<pci_dev>[0-9a-fA-F]{2})` "
         '| label_format pci_bus_id="{{if .pci_bus}}0000{{.pci_dom}}:{{upper .pci_bus}}:{{upper .pci_dev}}.0{{end}}"')],
-        "Newest first: node, Xid and GPU PCI address. pci_bus_id is rebuilt from the PCI address in the line into the "
-        "DCGM format (to be verified); click it to filter the GPU table to that GPU. The Xid column shows a short "
-        "meaning (to be verified, not complete).",
+        "Click pci_bus_id to filter the GPU map. Xid meanings and PCI mapping are unverified.",
         None, LOKI_INFRA, {}, [XID_OVR, {"matcher": {"id": "byName", "options": "pci_bus_id"}, "properties": [
             {"id": "links", "value": [{"title": "Show this GPU (to be verified)",
                                        "url": "/d/serving-platform?${__url_time_range}&${node:queryparam}&var-pci_bus_id=${__value.raw}"}]}]}],
@@ -1144,34 +1092,30 @@ def serving_platform():
                          {"id": "sortBy", "options": {"sort": [{"field": "Time", "desc": True}]}}]), 24, 8)
     L.add(panel("logs", "Operator logs", [
         lt(OPS_LOGS["app"] + SEVERITY, "A", LOKI_APP), lt(OPS_LOGS["infra"] + SEVERITY, "B", LOKI_INFRA)],
-        "GPU Operator, NFD, OpenShift AI operator, KServe and serving namespaces (vLLM, llm-d scheduler), both "
-        "tenants, filtered by the severity variable.", None, MIXED,
+        "", None, MIXED,
         options={"showTime": True, "sortOrder": "Descending", "wrapLogMessage": True, "enableLogDetails": True},
         noValue="No operator lines with these severity words"), 24, 10)
     L.add(panel("table", "Log lines per node", [lt(count_lines(NODE_LOGS, "$__range", by="${host_label}"), qtype="instant")],
-                "A selected node that is missing here sends no node (journal) logs.", "short", LOKI_INFRA,
+                "", "short", LOKI_INFRA,
                 transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True},
                                                                 "renameByName": {"Value": "lines"}}}],
                 options={"showHeader": True, "cellHeight": "sm"}, noValue="NO LOGS FOUND"), 24, 6)
     L.add(table("GPU PCI address map", [
         t(f'max by ({HOST}, gpu, UUID, modelName, pci_bus_id) ({M_UTIL}{{{HOST}=~"$node", pci_bus_id=~"(?i)$pci_bus_id"}})',
           instant=True, fmt="table")], {HOST: "Node", "gpu": "GPU", "UUID": "UUID", "modelName": "Model", "pci_bus_id": "pci_bus_id"},
-        desc="GPUs on the selected nodes, from DCGM. Links a kernel error to a GPU through pci_bus_id (to be verified).",
         merge=False, noValue="No DCGM data for these nodes", widths={"UUID": 330}), 24, 7)
     L.add(panel("table", "Xid codes seen", [lt(
         f"sum by (xid) (count_over_time({NODE_LOGS} |= \"Xid\" | regexp `Xid \\(PCI:[^)]+\\): (?P<xid>\\d+)` [$__range]))",
         qtype="instant")],
-        "Count per Xid code in the time range, with a short meaning (to be verified, not complete). GPU health alerts "
-        "come from DCGM metrics, not from this panel.", "short", LOKI_INFRA, {}, [XID_OVR],
+        "GPU health alerts use DCGM metrics, not this panel.", "short", LOKI_INFRA, {}, [XID_OVR],
         options={"showHeader": True, "cellHeight": "sm"}, noValue="No Xid in node logs in this time range",
         transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True},
                                                         "renameByName": {"Value": "lines"}}}]), 24, 6)
-    xid_md = ("Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not "
-              "complete.** Cause as in the XID alerts: any code not listed as application or ignored counts as hardware or driver."
-              "\n\n| Xid | Meaning | Cause |\n|---|---|---|\n" +
+    xid_md = ("From the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors); unverified, not complete. Unlisted codes "
+              "count as hardware or driver, as in the XID alerts.\n\n| Xid | Meaning | Cause |\n|---|---|---|\n" +
               "".join(f"| {k} | {v} | {'application' if k in XID_APP else 'ignored, no alert' if k in XID_IGNORE else 'hardware or driver'} |\n" for k, v in XID.items()))
     L.add({"type": "text", "title": "Xid lookup",
-           "description": describe("Xid lookup", "", None, None),
+           "description": describe("Xid lookup"),
            "options": {"mode": "markdown", "content": xid_md}}, 24, 10)
 
     loki_var = {"type": "datasource", "query": "loki", "regex": "", "current": {"text": "loki", "value": "loki"},
