@@ -72,3 +72,11 @@ First capture: the single L4 was allocated to the KServe pod `my-first-model/lla
 (vLLM, Llama 3.2 3B). A separate test pod requesting `nvidia.com/gpu: 1` cannot schedule, so none was
 created. The GPU was loaded with completion requests to that model through `oc port-forward` while the
 capture ran.
+
+## LiteLLM fixture (synthetic)
+
+`fixtures/litellm.prom` is not a capture: no LiteLLM runs on the sandbox. Names and labels follow
+docs.litellm.ai/docs/proxy/prometheus (counters end in `_total`, as in the docs' PromQL examples). It holds four
+keys in three teams: `batch-bot` sends most requests and gets many 429s, team `team-vision` has 4.4 of 100 left, and
+deployment `llama-70b-b` fails (503, timeouts) with fallbacks to `llama-3-8b`. Replace it with a real scrape when
+LiteLLM is available.

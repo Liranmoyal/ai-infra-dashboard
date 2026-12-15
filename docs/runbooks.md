@@ -27,11 +27,11 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 
 - [Hardware](#hardware): [GpuXidHardware](#gpuxidhardware), [GpuFabricManagerDown](#gpufabricmanagerdown), [GpuMissingFromNode](#gpumissingfromnode), [GpuMissingFromMetrics](#gpumissingfrommetrics), [GpuRowRemapFailed](#gpurowremapfailed), [GpuRowRemapUncorrectable](#gpurowremapuncorrectable), [GpuPcieReplays](#gpupciereplays), [GpuEccDoubleBit](#gpueccdoublebit), [GpuPcieLinkDegraded](#gpupcielinkdegraded), [GpuNvlinkErrors](#gpunvlinkerrors), [GpuNvlinkRecoveryFailed](#gpunvlinkrecoveryfailed), [GpuClockThrottle](#gpuclockthrottle), [GpuTemperature](#gputemperature)
 - [Workload](#workload): [GpuXidApplication](#gpuxidapplication), [GpuMemoryUsage](#gpumemoryusage), [GpuPodRestarting](#gpupodrestarting)
-- [Serving](#serving): [VllmMetricsMissing](#vllmmetricsmissing), [VllmSaturated](#vllmsaturated), [VllmPreempting](#vllmpreempting), [ServingErrorBudgetBurn](#servingerrorbudgetburn), [VllmTtftSlo](#vllmttftslo), [VllmInterTokenLatencySlo](#vllmintertokenlatencyslo), [LlmdEppNoReadyEndpoints](#llmdeppnoreadyendpoints), [LlmdEppErrors](#llmdepperrors), [LlamaStackNotReady](#llamastacknotready), [GuardrailsOrchestratorNotReady](#guardrailsorchestratornotready)
+- [Serving](#serving): [VllmMetricsMissing](#vllmmetricsmissing), [VllmSaturated](#vllmsaturated), [VllmPreempting](#vllmpreempting), [ServingErrorBudgetBurn](#servingerrorbudgetburn), [VllmTtftSlo](#vllmttftslo), [VllmInterTokenLatencySlo](#vllmintertokenlatencyslo), [LlmdEppNoReadyEndpoints](#llmdeppnoreadyendpoints), [LlmdEppErrors](#llmdepperrors), [LlmUserSpamming](#llmuserspamming), [LlmUserRateLimited](#llmuserratelimited), [LlmBudgetNearlyExhausted](#llmbudgetnearlyexhausted), [LiteLLMDeploymentFailing](#litellmdeploymentfailing), [LlamaStackNotReady](#llamastacknotready), [GuardrailsOrchestratorNotReady](#guardrailsorchestratornotready)
 - [Scheduling](#scheduling): [KueueClientBlocked](#kueueclientblocked), [KueueAdmissionWaitHigh](#kueueadmissionwaithigh), [KueueWorkloadsEvicted](#kueueworkloadsevicted), [KueueQuotaUsage](#kueuequotausage), [KueueReservedNotAllocated](#kueuereservednotallocated), [GpuPodUnschedulable](#gpupodunschedulable)
 - [Accounting](#accounting): [ClientGpuIdle](#clientgpuidle), [GpuSharedByMultiplePods](#gpusharedbymultiplepods), [GpuResourceNotCounted](#gpuresourcenotcounted), [NamespaceWithoutOwner](#namespacewithoutowner), [FinalizedHourMissing](#finalizedhourmissing), [GpuFleetFullButIdle](#gpufleetfullbutidle), [KueueQuotaIdle](#kueuequotaidle), [FinalizedHourMissingInAgg](#finalizedhourmissinginagg)
 - [Platform](#platform): [GpuModelCapacity](#gpumodelcapacity), [GpuDriverUpgradeStuck](#gpudriverupgradestuck), [GpuNodeMaintenanceLong](#gpunodemaintenancelong)
-- [Monitoring](#monitoring): [DcgmExporterDown](#dcgmexporterdown), [GpuNodeWithoutMetrics](#gpunodewithoutmetrics), [PrometheusStorage](#prometheusstorage), [KubeStateMetricsDown](#kubestatemetricsdown), [RemoteWriteToAggFailing](#remotewritetoaggfailing), [PrometheusRuleFailures](#prometheusrulefailures), [KueueMetricsMissing](#kueuemetricsmissing), [PrometheusBadConfig](#prometheusbadconfig), [PrometheusNotificationsFailing](#prometheusnotificationsfailing), [PrometheusNotIngesting](#prometheusnotingesting), [PrometheusAggBackupStale](#prometheusaggbackupstale), [AiInfraWatchdog](#aiinfrawatchdog), [AiInfraWatchdogAgg](#aiinfrawatchdogagg)
+- [Monitoring](#monitoring): [DcgmExporterDown](#dcgmexporterdown), [GpuNodeWithoutMetrics](#gpunodewithoutmetrics), [PrometheusStorage](#prometheusstorage), [KubeStateMetricsDown](#kubestatemetricsdown), [RemoteWriteToAggFailing](#remotewritetoaggfailing), [PrometheusRuleFailures](#prometheusrulefailures), [KueueMetricsMissing](#kueuemetricsmissing), [LiteLLMDown](#litellmdown), [PrometheusBadConfig](#prometheusbadconfig), [PrometheusNotificationsFailing](#prometheusnotificationsfailing), [PrometheusNotIngesting](#prometheusnotingesting), [PrometheusAggBackupStale](#prometheusaggbackupstale), [AiInfraWatchdog](#aiinfrawatchdog), [AiInfraWatchdogAgg](#aiinfrawatchdogagg)
 
 ## Hardware
 
@@ -277,6 +277,46 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Likely causes:** engine pods failing or overloaded, too few ready endpoints.
 - **What to do:** fix the failing engine pods, add replicas if they are overloaded.
 - **Related:** none in the inhibit list; LlmdEppNoReadyEndpoints when every request fails.
+
+### LlmUserSpamming
+
+- **Means:** one LiteLLM key has sent more than 10 times its daily average, and over 1 request per second, for 10 minutes (thresholds: [operations.md](operations.md#thresholds-to-tune)). A key first used today alerts once it passes the floor.
+- **Severity:** warning, for 10m.
+- **First checks:** serving dashboard, `/d/serving-platform/serving-platform`, row "Gateway (LiteLLM)": the key's requests, refusals and spend.
+  `q 'topk(5, gateway_key:requests:rate5m)'`; ask the key's owner (team and user labels) what runs.
+- **Likely causes:** a script or agent in a retry loop, a new batch job, a leaked key.
+- **What to do:** if unplanned, block or rotate the key in LiteLLM, or give it an rpm/tpm limit; if planned, tell the owner to spread the load and leave it.
+- **Related:** LlmUserRateLimited when a limit already stops it; VllmSaturated when the backend fills up.
+
+### LlmUserRateLimited
+
+- **Means:** LiteLLM refused (429) more than 20% of one key's requests for 15 minutes.
+- **Severity:** warning, for 15m.
+- **First checks:** serving dashboard, `/d/serving-platform/serving-platform`, row "Gateway (LiteLLM)", column "Refused (429)".
+  `q 'gateway_key:rate_limited:ratio_rate5m > 0.2'`; the key's rpm/tpm limits in the LiteLLM admin UI.
+- **Likely causes:** the key is spamming and its limit works; the limit is too low for real work.
+- **What to do:** spam: nothing on the platform side, tell the owner. Real work: raise the key's or team's limit.
+- **Related:** LlmUserSpamming.
+
+### LlmBudgetNearlyExhausted
+
+- **Means:** a LiteLLM team or key has less than 10% of its `max_budget` left. At 0 LiteLLM refuses its requests until the budget resets.
+- **Severity:** warning, for 15m.
+- **First checks:** serving dashboard, `/d/serving-platform/serving-platform`, column "Spend (1h)" of the team's keys.
+  `q 'litellm_remaining_team_budget_metric'`, `q 'litellm_remaining_api_key_budget_metric'`; the budget and its reset date in the LiteLLM admin UI.
+- **Likely causes:** normal use near the end of the period, a spamming key, a budget set too low.
+- **What to do:** tell the owner; raise the budget if the use is planned, stop the key if not.
+- **Related:** LlmUserSpamming.
+
+### LiteLLMDeploymentFailing
+
+- **Means:** LiteLLM got more than 0.05 failures per second from one backend deployment (5xx, timeouts, backend 429; client mistakes like 400 not counted) for 10 minutes. Requests are retried, cooled down, or moved to a fallback model.
+- **Severity:** warning, for 10m.
+- **First checks:** serving dashboard, `/d/serving-platform/serving-platform`, panel "Gateway backend failures and fallbacks".
+  `q 'sum by (api_base, exception_status) (rate(litellm_deployment_failure_responses_total[10m]))'`; the model pods behind `api_base`.
+- **Likely causes:** model pods down, crashing or overloaded; wrong `api_base` in the LiteLLM model list.
+- **What to do:** fix the model pods (see VllmSaturated, ServingErrorBudgetBurn), or the LiteLLM model entry.
+- **Related:** ServingErrorBudgetBurn, LlmdEppNoReadyEndpoints, VllmSaturated.
 
 ### LlamaStackNotReady
 
@@ -541,6 +581,16 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
   `q 'up{job="kueue"}'`; the Kueue namespace PARAM in `manifests/base/config/prometheus-raw.yml`.
 - **Likely causes:** wrong Kueue namespace PARAM; the Kueue metrics service is missing or renamed.
 - **What to do:** fix the PARAM or the service and apply again.
+- **Related:** none in the inhibit list.
+
+### LiteLLMDown
+
+- **Means:** Prometheus found a LiteLLM pod but cannot read its `/metrics`, so the gateway alerts and panels are blind. No LiteLLM pod means no target and no alert.
+- **Severity:** warning, for 5m.
+- **First checks:** serving dashboard, `/d/serving-platform/serving-platform` ("What exactly is down" in Platform health).
+  `q 'up{job="litellm"}'`; the scrape error on the Prometheus A targets page; `oc -n ai-infra-monitoring get secret litellm-metrics-token`.
+- **Likely causes:** the Secret is missing or holds a wrong or expired key (401); the `prometheus` callback is off (404); over 20000 series (sample limit).
+- **What to do:** create or fix the Secret ([operations.md](operations.md#litellm-gateway)), enable the callback, or exclude labels.
 - **Related:** none in the inhibit list.
 
 ### PrometheusBadConfig

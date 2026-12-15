@@ -11,7 +11,7 @@ and whether the hardware, the serving stack and the scheduler are healthy.
 ![NVIDIA DCGM](https://img.shields.io/badge/NVIDIA-DCGM-76B900?logo=nvidia&logoColor=white)
 ![Prometheus](https://img.shields.io/badge/Prometheus-30d%20raw%20%2B%20180d%20hourly-E6522C?logo=prometheus&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-3%20dashboards-F46800?logo=grafana&logoColor=white)
-![Alerts](https://img.shields.io/badge/alerts-63%20in%207%20layers-blue)
+![Alerts](https://img.shields.io/badge/alerts-68%20in%207%20layers-blue)
 ![Air-gapped](https://img.shields.io/badge/install-air--gapped%20tarball-555)
 
 [Install](docs/install.md) ·

@@ -11,6 +11,7 @@ configMapGenerator:
       - ../../../rules/attribution.rules.yaml
       - ../../../rules/capacity.rules.yaml
       - ../../../rules/dashboard.rules.yaml
+      - ../../../rules/gateway.rules.yaml
       - ../../../rules/health.rules.yaml
       - ../../../rules/hourly.rules.yaml
       - ../../../rules/llamastack.rules.yaml
