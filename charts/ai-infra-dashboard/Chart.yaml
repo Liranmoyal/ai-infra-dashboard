@@ -1,0 +1,8 @@
+apiVersion: v2
+name: ai-infra-dashboard
+description: GPU usage and accounting per client on OpenShift AI or Kubernetes (Prometheus A and B, kube-state-metrics, Grafana).
+type: application
+# make package sets both from `git describe --tags --always`.
+version: 0.0.0
+appVersion: "0.0.0"
+kubeVersion: ">=1.25.0-0"

@@ -1,10 +1,10 @@
-.PHONY: check check-tools test-tools test-rules test-manifests test-dashboards test-fixtures test-docs package test-package
+.PHONY: check check-tools test-tools test-rules test-manifests test-chart test-dashboards test-fixtures test-docs chart package test-package
 .DEFAULT_GOAL := check
 
-TOOLS := promtool kubectl jq shellcheck
+TOOLS := promtool kubectl jq shellcheck helm
 KUSTOMIZE := kubectl kustomize --load-restrictor=LoadRestrictionsNone
 
-check: check-tools test-tools test-rules test-manifests test-dashboards test-fixtures test-docs
+check: check-tools test-tools test-rules test-manifests test-chart test-dashboards test-fixtures test-docs
 
 check-tools:
 	@missing=""; for t in $(TOOLS); do command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; done; \
@@ -29,6 +29,13 @@ test-rules:
 
 test-manifests:
 	@bash tests/check-manifests.sh
+
+# The Helm chart is generated from the kustomize renders; regenerate after changing manifests/, rules/ or dashboards/.
+chart:
+	@python3 -I tools/gen-chart.py && echo "regenerated charts/ai-infra-dashboard and examples/airgap/imageset-config.yaml"
+
+test-chart:
+	@bash tests/check-chart.sh
 
 test-dashboards:
 	@set -e; files=$$(ls dashboards/*.json 2>/dev/null || true); \

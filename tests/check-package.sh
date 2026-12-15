@@ -34,4 +34,13 @@ while read -r img; do
   [[ $img =~ @sha256:[0-9a-f]{64}$ ]] || { echo "FAIL: $img not pinned by digest" >&2; exit 1; }
   grep -qxF "$img" "$root/images.txt" || { echo "FAIL: $img not in images.txt" >&2; exit 1; }
 done <"$tmp/used"
-echo "package ok: $(wc -l <"$tmp/used" | tr -d ' ') rendered images, all pinned and in images.txt"
+
+# The chart: checksum, and it renders offline with the images of images.txt.
+chart=$(find . -maxdepth 1 -name "ai-infra-dashboard-*.tgz" -print -quit)
+[ -n "$chart" ] && [ -f "$chart.sha256" ] || { echo "FAIL: chart ai-infra-dashboard-*.tgz or its .sha256 missing" >&2; exit 1; }
+$sum -c "$chart.sha256" >/dev/null || { echo "FAIL: checksum of $chart does not match" >&2; exit 1; }
+helm template aid "$chart" --set backup.enabled=true --set backup.snapshotClass=x >"$tmp/chart.yaml"
+sed -nE 's/^[[:space:]]*(-[[:space:]]+)?image:[[:space:]]*"?([^"[:space:]]+)"?.*/\2/p' "$tmp/chart.yaml" | sort -u | while read -r img; do
+  grep -qxF "$img" "$root/images.txt" || { echo "FAIL: chart image $img not in images.txt" >&2; exit 1; }
+done
+echo "package ok: $(wc -l <"$tmp/used" | tr -d ' ') rendered images, all pinned and in images.txt; chart $chart renders"

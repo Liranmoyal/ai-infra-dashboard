@@ -1,0 +1,27 @@
+{{- $ns := .Release.Namespace }}{{- $c := ternary "oc" "kubectl" (eq .Values.platform "openshift") -}}
+GPU usage monitoring installed in namespace {{ $ns }} ({{ .Values.platform }}). Checks (need jq):
+
+1. Pods ready (prometheus-raw-0, prometheus-agg-0, kube-state-metrics, grafana):
+   {{ $c }} -n {{ $ns }} rollout status sts/prometheus-raw && {{ $c }} -n {{ $ns }} rollout status sts/prometheus-agg && {{ $c }} -n {{ $ns }} rollout status deploy/grafana
+
+2. Prometheus A targets (all "up"; none for dcgm-exporter = wrong gpuOperatorNamespace):
+   {{ $c }} -n {{ $ns }} exec prometheus-raw-0 -c prometheus -- wget -qO- 'http://localhost:9090/api/v1/targets?state=active' | jq -r '.data.activeTargets[] | "\(.health) \(.labels.job)"' | sort | uniq -c
+
+3. Rule evaluation errors (prints nothing when healthy):
+   for p in prometheus-raw-0 prometheus-agg-0; do {{ $c }} -n {{ $ns }} exec $p -c prometheus -- wget -qO- http://localhost:9090/api/v1/rules | jq -r --arg p $p '.data.groups[].rules[] | select(.health == "err") | "\($p) \(.name): \(.lastError)"'; done
+
+4. GPU namespaces without a client label (GPU-hours show as "unattributed"); run the printed commands you agree with:
+   {{ $c }} get pods -A -o json | jq -r '[.items[] | select(.status.phase != "Succeeded" and .status.phase != "Failed") | select([.spec.containers[], (.spec.initContainers // [])[] | .resources | (.requests // {}) + (.limits // {}) | has("nvidia.com/gpu")] | any) | .metadata.namespace] | unique[]' | while read -r n; do [ -n "$({{ $c }} get ns "$n" -o jsonpath='{.metadata.labels.client}')" ] || echo "{{ $c }} label namespace $n client=<team>"; done
+
+5. Grafana (dashboards in folder "GPU usage"):
+{{- if eq .Values.platform "openshift" }}
+   https://$(oc -n {{ $ns }} get route grafana -o jsonpath='{.spec.host}')   sign in with your OpenShift login
+{{- else }}
+{{- if .Values.ingress.host }}
+   https://{{ .Values.ingress.host }}
+{{- else }}
+   kubectl -n {{ $ns }} port-forward svc/grafana 3000:3000, then http://localhost:3000
+{{- end }}
+   user admin, password: kubectl -n {{ $ns }} get secret {{ .Values.grafana.adminSecret | default "grafana-admin" }} -o jsonpath='{.data.password}' | base64 -d
+{{- end }}
+   Loki panels answer 401: kubectl -n {{ $ns }} rollout restart deploy/grafana (the loki-token Secret was filled after Grafana started).
