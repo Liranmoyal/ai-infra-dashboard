@@ -704,7 +704,7 @@
     {
       "type": "timeseries",
       "title": "Allocated share of GPUs by model, 30-day projection",
-      "description": "How full each GPU model is (allocated GPUs out of all its GPUs), and, dashed, where the trend of the selected range puts it 30 days later. Amber and red are the 80% and 90% capacity levels. Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). Projection = predict_linear over the selected range, 30 days ahead: a straight line through the range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Filtered by GPU model only. A view, not an alert: nothing fires on the projection. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "How full each GPU model is (allocated GPUs out of all its GPUs), and, dashed, where the trend of the selected range puts it 30 days later. Amber and red are the 80% and 90% capacity levels. Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). Projection = predict_linear over the selected range, 30 days ahead: a straight line through the range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Shown between 0% and 200%, and only for models that report now. Filtered by GPU model only. A view, not an alert: nothing fires on the projection. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -727,7 +727,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "predict_linear(model:gpu_allocated:ratio{modelName=~\"$model\"}[$__range], 30 * 86400)",
+          "expr": "  clamp(predict_linear(model:gpu_allocated:ratio{modelName=~\"$model\"}[$__range], 30 * 86400), 0, 2)\nand on (modelName)\n  model:gpu_allocated:ratio{modelName=~\"$model\"}",
           "legendFormat": "{{modelName}} in 30 days",
           "range": true,
           "instant": false
@@ -821,7 +821,7 @@
     {
       "type": "table",
       "title": "Capacity forecast by model",
-      "description": "One row per GPU model: its GPUs, how many are allocated, the allocated share now and in 30 days if the trend of the selected range goes on. Amber at 80%, red at 90%: time to plan more GPUs. Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). Projection = predict_linear over the selected range, 30 days ahead: a straight line through the range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Filtered by GPU model only. A view, not an alert: nothing fires on the projection. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "One row per GPU model: its GPUs, how many are allocated, the allocated share now and in 30 days if the trend of the selected range goes on. Amber at 80%, red at 90%: time to plan more GPUs. Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). Projection = predict_linear over the selected range, 30 days ahead: a straight line through the range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Shown between 0% and 200%, and only for models that report now. Filtered by GPU model only. A view, not an alert: nothing fires on the projection. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -869,7 +869,7 @@
             "type": "prometheus",
             "uid": "prometheus-raw"
           },
-          "expr": "predict_linear(model:gpu_allocated:ratio{modelName=~\"$model\"}[$__range], 30 * 86400)",
+          "expr": "  clamp(predict_linear(model:gpu_allocated:ratio{modelName=~\"$model\"}[$__range], 30 * 86400), 0, 2)\nand on (modelName)\n  model:gpu_allocated:ratio{modelName=~\"$model\"}",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,

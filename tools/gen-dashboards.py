@@ -429,7 +429,8 @@ EFF_DESC = ("Efficiency = DCGM_FI_PROF_SM_UTIL_RATIO (formerly SM_ACTIVE), expor
             "overlay. Shown for depth only: a low value on a busy GPU (for example memory-bound LLM decoding) is not waste.")
 FORECAST_DESC = ("Allocated share = model:gpu_allocated:ratio (allocated GPUs / GPUs reporting DCGM, per model). "
                  "Projection = predict_linear over the selected range, 30 days ahead: a straight line through the "
-                 "range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Filtered by GPU "
+                 "range, so choose a range whose trend you trust (Prometheus A keeps 30 days). Shown between 0% and "
+                 "200%, and only for models that report now. Filtered by GPU "
                  "model only. A view, not an alert: nothing fires on the projection.")
 OFF_BY_DEFAULT = "n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters)."
 LIMIT_OVR = [unit_override("Memory total", "bytes"), unit_override("Power limit", "watt"),
@@ -501,7 +502,8 @@ def fleet():
 
     L.row("Capacity forecast")
     share = 'model:gpu_allocated:ratio{modelName=~"$model"}'
-    forecast = f"predict_linear({share}[$__range], 30 * 86400)"
+    # A falling line goes below 0, and a removed model keeps a projection from old samples: clamp, keep current models.
+    forecast = f"clamp(predict_linear({share}[$__range], 30 * 86400), 0, 2) and on (modelName) {share}"
     L.add(ts("Allocated share of GPUs by model, 30-day projection", [
         t(share, "{{modelName}}", "A"), t(forecast, "{{modelName}} in 30 days", "B")],
         FORECAST_DESC, "percentunit", minmax=(0, None), steps=CAP_STEPS, noValue=NO_DCGM,
