@@ -1,10 +1,10 @@
-.PHONY: check check-tools test-tools test-rules test-manifests test-dashboards test-fixtures package test-package
+.PHONY: check check-tools test-tools test-rules test-manifests test-dashboards test-fixtures test-docs package test-package
 .DEFAULT_GOAL := check
 
 TOOLS := promtool kubectl jq shellcheck
 KUSTOMIZE := kubectl kustomize --load-restrictor=LoadRestrictionsNone
 
-check: check-tools test-tools test-rules test-manifests test-dashboards test-fixtures
+check: check-tools test-tools test-rules test-manifests test-dashboards test-fixtures test-docs
 
 check-tools:
 	@missing=""; for t in $(TOOLS); do command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; done; \
@@ -43,6 +43,9 @@ test-dashboards:
 
 test-fixtures:
 	@bash tests/check-fixtures.sh >/dev/null || bash tests/check-fixtures.sh
+
+test-docs:
+	@bash tests/check-doc-links.sh
 
 package:
 	@bash scripts/build-package.sh
