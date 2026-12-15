@@ -38,3 +38,16 @@ tests:
       - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg"})
         eval_time: 4h
         exp_samples: []
+
+  # B proves its own alert path with a heartbeat that always fires.
+  - name: test_agg_watchdog
+    interval: 1m
+    input_series:
+      - series: 'up{job="prometheus-agg"}'
+        values: '1x5'
+    promql_expr_test:
+      - expr: count by (severity, layer) (ALERTS{alertname="AiInfraWatchdogAgg", alertstate="firing"})
+        eval_time: 3m
+        exp_samples:
+          - labels: '{severity="none", layer="monitoring"}'
+            value: 1

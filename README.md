@@ -121,7 +121,7 @@ Volume claims cannot be changed after the first install. To grow a volume later,
 Lines marked `PARAM` in `manifests/base/config/`:
 
 - `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere; see "Alertmanager"); the model-pod label selectors for the `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`).
-- `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends one alert, `FinalizedHourMissingInAgg`). `make check` fails if the two differ.
+- `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends `FinalizedHourMissingInAgg` and its heartbeat `AiInfraWatchdogAgg`). `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 
 Thresholds: `ClientGpuIdle` uses `idle_threshold` 0.05 and `idle_for` 2h. They are placeholders for the team to decide; they are in `rules/alerts.rules.yaml` and, for the tests, `rules/tests/alerts.test.yaml`.
@@ -308,7 +308,7 @@ Some alerts describe the same incident from two sides. Alertmanager is yours, so
 - `VllmMetricsMissing` inhibits `GpuMemoryUsage` on the same `namespace` and `pod` (a guard: the memory alert already skips vLLM scrape targets).
 - `RemoteWriteToAggFailing` inhibits `FinalizedHourMissing` and `FinalizedHourMissingInAgg`.
 
-Never inhibit `Watchdog`; route it to a dead man's switch receiver.
+Never inhibit `AiInfraWatchdog` (Prometheus A) or `AiInfraWatchdogAgg` (Prometheus B); route both to a dead man's switch receiver, and check each heartbeat on its own. They are not called `Watchdog`, so they never mix with OpenShift's own `Watchdog` in a shared Alertmanager.
 
 ## PromQL guide
 

@@ -13,9 +13,10 @@ data:
       group_by: [alertname, layer]
       group_wait: 10s
       routes:
-        # Dead man's switch: Watchdog always fires; route it to its own receiver.
+        # Dead man's switch: AiInfraWatchdog (Prometheus A) and AiInfraWatchdogAgg (B) always fire; route them to
+        # their own receiver. group_by alertname keeps them apart, so check each one at the receiver.
         - receiver: deadman
-          matchers: [alertname="Watchdog"]
+          matchers: [alertname=~"AiInfraWatchdog|AiInfraWatchdogAgg"]
           group_wait: 0s
           repeat_interval: 1m
     receivers:
@@ -56,7 +57,7 @@ data:
         equal: [namespace, pod]
       - source_matchers: [alertname="RemoteWriteToAggFailing"]
         target_matchers: [alertname=~"FinalizedHourMissing|FinalizedHourMissingInAgg"]
-    # Route Watchdog (severity none) to a dead man's switch receiver; never inhibit it.
+    # Route AiInfraWatchdog and AiInfraWatchdogAgg (severity none) to a dead man's switch receiver; never inhibit it.
 ---
 apiVersion: apps/v1
 kind: Deployment
