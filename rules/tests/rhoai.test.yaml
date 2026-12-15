@@ -1,0 +1,261 @@
+# OpenShift AI suite and MaaS rules. CustomResourceState series as ksm v2.21.0 writes them (with the
+# customresource_* labels); DSC condition types and reasons as on the sandbox (OpenShift AI 3.5.6).
+# Limitador and Istio series as in fixtures/maas.prom.
+rule_files:
+  - ../rhoai.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # Components: a Managed component that is not ready shows 0, a ready one 1; Removed components and the
+  # ComponentsReady roll-up are left out. Model servers: a stopped InferenceService is left out.
+  # Ray: suspended counts as ready, a cluster in neither state is not ready.
+  - name: test_ready_objects_and_alerts
+    interval: 1m
+    input_series:
+      - series: 'ocpai_dsc_condition{job="kube-state-metrics", customresource_group="datasciencecluster.opendatahub.io", customresource_kind="DataScienceCluster", customresource_version="v2", dsc="default-dsc", condition="KserveReady"}'
+        values: '1x20'
+      - series: 'ocpai_dsc_condition{job="kube-state-metrics", customresource_group="datasciencecluster.opendatahub.io", customresource_kind="DataScienceCluster", customresource_version="v2", dsc="default-dsc", condition="WorkbenchesReady", reason="Error"}'
+        values: '0x20'
+      - series: 'ocpai_dsc_condition{job="kube-state-metrics", customresource_group="datasciencecluster.opendatahub.io", customresource_kind="DataScienceCluster", customresource_version="v2", dsc="default-dsc", condition="ModelsAsAServiceReady", reason="Removed"}'
+        values: '0x20'
+      - series: 'ocpai_dsc_condition{job="kube-state-metrics", customresource_group="datasciencecluster.opendatahub.io", customresource_kind="DataScienceCluster", customresource_version="v2", dsc="default-dsc", condition="ComponentsReady", reason="NotReady"}'
+        values: '0x20'
+      - series: 'ocpai_dsc_condition{job="kube-state-metrics", customresource_group="datasciencecluster.opendatahub.io", customresource_kind="DataScienceCluster", customresource_version="v2", dsc="default-dsc", condition="Ready"}'
+        values: '0x20'
+      - series: 'ocpai_isvc_condition{job="kube-state-metrics", namespace="ns-a", isvc="good", condition="Ready"}'
+        values: '1x20'
+      - series: 'ocpai_isvc_condition{job="kube-state-metrics", namespace="ns-a", isvc="broken", condition="Ready"}'
+        values: '0x20'
+      - series: 'ocpai_isvc_condition{job="kube-state-metrics", namespace="ns-a", isvc="broken", condition="Stopped"}'
+        values: '0x20'
+      - series: 'ocpai_isvc_condition{job="kube-state-metrics", namespace="ns-a", isvc="parked", condition="Ready"}'
+        values: '0x20'
+      - series: 'ocpai_isvc_condition{job="kube-state-metrics", namespace="ns-a", isvc="parked", condition="Stopped"}'
+        values: '1x20'
+      - series: 'ocpai_llmisvc_condition{job="kube-state-metrics", namespace="ns-b", llmisvc="llm", condition="Ready"}'
+        values: '0x20'
+      - series: 'ocpai_raycluster_state{job="kube-state-metrics", namespace="ns-b", raycluster="rc", state="ready"}'
+        values: '0x20'
+      - series: 'ocpai_raycluster_state{job="kube-state-metrics", namespace="ns-b", raycluster="rc", state="suspended"}'
+        values: '0x20'
+      - series: 'ocpai_raycluster_state{job="kube-state-metrics", namespace="ns-b", raycluster="paused", state="ready"}'
+        values: '0x20'
+      - series: 'ocpai_raycluster_state{job="kube-state-metrics", namespace="ns-b", raycluster="paused", state="suspended"}'
+        values: '1x20'
+      - series: 'namespace:client:info{namespace="ns-a", client="team-a", attribution_source="label"}'
+        values: '1x20'
+      - series: 'namespace:client:info{namespace="ns-b", client="team-b", attribution_source="label"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: rhoai_object:ready:bool
+        eval_time: 5m
+        exp_samples:
+          - labels: 'rhoai_object:ready:bool{kind="component", name="Kserve"}'
+            value: 1
+          - labels: 'rhoai_object:ready:bool{kind="component", name="Workbenches", reason="Error"}'
+            value: 0
+          - labels: 'rhoai_object:ready:bool{kind="InferenceService", namespace="ns-a", name="good", client="team-a"}'
+            value: 1
+          - labels: 'rhoai_object:ready:bool{kind="InferenceService", namespace="ns-a", name="broken", client="team-a"}'
+            value: 0
+          - labels: 'rhoai_object:ready:bool{kind="LLMInferenceService", namespace="ns-b", name="llm", client="team-b"}'
+            value: 0
+          - labels: 'rhoai_object:ready:bool{kind="RayCluster", namespace="ns-b", name="rc", client="team-b"}'
+            value: 0
+          - labels: 'rhoai_object:ready:bool{kind="RayCluster", namespace="ns-b", name="paused", client="team-b"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RhoaiComponentNotReady
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: RhoaiComponentNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: platform, kind: component, name: Workbenches, reason: Error}
+            exp_annotations:
+              summary: OpenShift AI component Workbenches is not ready
+              description: The DataScienceCluster condition WorkbenchesReady has been False for 15 minutes (reason Error).
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#rhoaicomponentnotready
+      - eval_time: 10m
+        alertname: InferenceServiceNotReady
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: InferenceServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: serving, kind: InferenceService, namespace: ns-a, name: broken, client: team-a}
+            exp_annotations:
+              summary: InferenceService ns-a/broken of client team-a is not ready
+              description: The InferenceService ns-a/broken (client team-a) has had Ready=False for 15 minutes and is not stopped.
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#inferenceservicenotready
+          - exp_labels: {severity: warning, layer: serving, kind: LLMInferenceService, namespace: ns-b, name: llm, client: team-b}
+            exp_annotations:
+              summary: LLMInferenceService ns-b/llm of client team-b is not ready
+              description: The LLMInferenceService ns-b/llm (client team-b) has had Ready=False for 15 minutes and is not stopped.
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#inferenceservicenotready
+
+  # An idle workbench fires after 2h; a busy workbench and an idle inference pod (ClientGpuIdle's job) do not.
+  - name: test_workbench_gpu_idle
+    interval: 5m
+    input_series:
+      - series: 'gpu:busy:ratio{UUID="GPU-1", gpu="0", namespace="ns-a", pod="nb-idle-0", degraded="false"}'
+        values: '0.01x30'
+      - series: 'gpu:allocated:share{UUID="GPU-1", gpu="0", namespace="ns-a", pod="nb-idle-0", client="team-a", workload_type="workbench"}'
+        values: '1x30'
+      - series: 'gpu:busy:ratio{UUID="GPU-2", gpu="1", namespace="ns-a", pod="nb-busy-0", degraded="false"}'
+        values: '0.5x30'
+      - series: 'gpu:allocated:share{UUID="GPU-2", gpu="1", namespace="ns-a", pod="nb-busy-0", client="team-a", workload_type="workbench"}'
+        values: '1x30'
+      - series: 'gpu:busy:ratio{UUID="GPU-3", gpu="2", namespace="ns-a", pod="model-7f9", degraded="false"}'
+        values: '0x30'
+      - series: 'gpu:allocated:share{UUID="GPU-3", gpu="2", namespace="ns-a", pod="model-7f9", client="team-a", workload_type="inference"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: WorkbenchGpuIdle
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: WorkbenchGpuIdle
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: accounting, client: team-a, namespace: ns-a, pod: nb-idle-0, workbench: nb-idle}
+            exp_annotations:
+              summary: Workbench ns-a/nb-idle holds GPUs that are almost idle
+              description: Workbench ns-a/nb-idle (client team-a) kept its GPUs 1% busy for the idle duration. Stop it to free the GPUs.
+              dashboard: /d/gpu-clients/gpu-clients?var-client=team-a
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#workbenchgpuidle
+
+  # MaaS usage and rate limiting. Limitador namespace a/route-1 refuses 3 of 9 requests a minute (fires),
+  # a/route-2 refuses 1 of 100 (does not). Without captureUser the user label is absent.
+  - name: test_maas_usage_and_rate_limited
+    interval: 1m
+    input_series:
+      - series: 'authorized_hits_total{job="maas-limitador", limitador_namespace="a/route-1", subscription="gold", model="granite", organization_id="org1"}'
+        values: '0+600x30'
+      - series: 'authorized_calls_total{job="maas-limitador", limitador_namespace="a/route-1", subscription="gold"}'
+        values: '0+6x30'
+      - series: 'limited_calls_total{job="maas-limitador", limitador_namespace="a/route-1"}'
+        values: '0+3x30'
+      - series: 'authorized_calls_total{job="maas-limitador", limitador_namespace="a/route-2", subscription="free"}'
+        values: '0+99x30'
+      - series: 'limited_calls_total{job="maas-limitador", limitador_namespace="a/route-2"}'
+        values: '0+1x30'
+    promql_expr_test:
+      - expr: maas_subscription:tokens:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'maas_subscription:tokens:rate5m{subscription="gold", model="granite"}'
+            value: 10
+      - expr: maas_subscription:requests:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'maas_subscription:requests:rate5m{subscription="gold"}'
+            value: 0.1
+          - labels: 'maas_subscription:requests:rate5m{subscription="free"}'
+            value: 1.65
+      - expr: maas_limit:limited:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'maas_limit:limited:ratio_rate5m{limitador_namespace="a/route-1"}'
+            value: 0.3333333333333333
+          - labels: 'maas_limit:limited:ratio_rate5m{limitador_namespace="a/route-2"}'
+            value: 0.01
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MaasRateLimited
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: MaasRateLimited
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: serving, limitador_namespace: a/route-1}
+            exp_annotations:
+              summary: MaaS rate limits refuse 33.33% of the requests in a/route-1
+              description: For 15 minutes Limitador refused (HTTP 429) 33.33% of the requests it checked in a/route-1. A subscription is too small for its users, or a client loops.
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#maasratelimited
+
+  # Gateway: service m1 answers 12 of 72 requests a minute with 503 (fires after 10m), m2 1 in 601 (does not).
+  - name: test_maas_gateway_errors
+    interval: 1m
+    input_series:
+      - series: 'istio_requests_total{job="maas-gateway", namespace="openshift-ingress", pod="gw-0", destination_service_namespace="llm", destination_service_name="m1", response_code="200"}'
+        values: '0+60x30'
+      - series: 'istio_requests_total{job="maas-gateway", namespace="openshift-ingress", pod="gw-0", destination_service_namespace="llm", destination_service_name="m1", response_code="503"}'
+        values: '0+12x30'
+      - series: 'istio_requests_total{job="maas-gateway", namespace="openshift-ingress", pod="gw-0", destination_service_namespace="llm", destination_service_name="m2", response_code="200"}'
+        values: '0+600x30'
+      - series: 'istio_requests_total{job="maas-gateway", namespace="openshift-ingress", pod="gw-0", destination_service_namespace="llm", destination_service_name="m2", response_code="500"}'
+        values: '0+1x30'
+    promql_expr_test:
+      - expr: maas_gateway:requests:rate5m{destination_service_name="m1"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'maas_gateway:requests:rate5m{destination_service_namespace="llm", destination_service_name="m1", code_class="2xx"}'
+            value: 1
+          - labels: 'maas_gateway:requests:rate5m{destination_service_namespace="llm", destination_service_name="m1", code_class="5xx"}'
+            value: 0.2
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: MaasGatewayErrors
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MaasGatewayErrors
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: serving, destination_service_namespace: llm, destination_service_name: m1}
+            exp_annotations:
+              summary: MaaS gateway returns 16.67% server errors for llm/m1
+              description: 16.67% of the MaaS gateway answers for service llm/m1 were 5xx over the last 10 minutes.
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#maasgatewayerrors
+
+  # The DSC manages MaaS: Limitador is up, Authorino has no target (fires). Then Limitador's only target goes down.
+  - name: test_maas_policy_enforcer_down
+    interval: 1m
+    input_series:
+      - series: 'ocpai_dsc_condition{job="kube-state-metrics", dsc="default-dsc", condition="ModelsAsAServiceReady"}'
+        values: '1x30'
+      - series: 'up{job="maas-limitador", instance="10.0.0.1:8080"}'
+        values: '1x10 0x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: MaasPolicyEnforcerDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: MaasPolicyEnforcerDown
+        exp_alerts:
+          - exp_labels: {severity: critical, layer: serving, job: maas-authorino}
+            exp_annotations: &enforcer_down
+              summary: MaaS policy enforcer maas-authorino is down
+              description: Prometheus has no healthy maas-authorino target for 5 minutes while MaaS is configured. MaaS requests are refused or not rate limited, and token usage is not counted.
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#maaspolicyenforcerdown
+      - eval_time: 20m
+        alertname: MaasPolicyEnforcerDown
+        exp_alerts:
+          - exp_labels: {severity: critical, layer: serving, job: maas-authorino}
+            exp_annotations: *enforcer_down
+          - exp_labels: {severity: critical, layer: serving, job: maas-limitador}
+            exp_annotations:
+              summary: MaaS policy enforcer maas-limitador is down
+              description: Prometheus has no healthy maas-limitador target for 5 minutes while MaaS is configured. MaaS requests are refused or not rate limited, and token usage is not counted.
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#maaspolicyenforcerdown
+
+  # MaaS Removed in the DSC and no MaaS targets: nothing fires.
+  - name: test_maas_absent_is_silent
+    interval: 1m
+    input_series:
+      - series: 'ocpai_dsc_condition{job="kube-state-metrics", dsc="default-dsc", condition="ModelsAsAServiceReady", reason="Removed"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MaasPolicyEnforcerDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MaasRateLimited
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MaasGatewayErrors
+        exp_alerts: []

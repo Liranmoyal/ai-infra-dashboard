@@ -1,0 +1,23 @@
+# Models-as-a-Service series as Prometheus A stores them (after the metric_relabel_configs of the maas-limitador and
+# maas-gateway jobs in manifests/base/config/prometheus-raw.yml). Not captured live: the sandbox has MaaS Removed.
+# Limitador (github.com/Kuadrant/limitador limitador-server/src/prometheus_metrics.rs) exports authorized_hits,
+# authorized_calls and limited_calls without _total and always adds limitador_namespace; the scrape job stores them
+# with _total (the name the OpenShift AI 3.5 docs show). subscription, model, organization_id come from the MaaS
+# TelemetryPolicy maas-telemetry (user only with captureUser); limited_calls has only limitador_namespace
+# (opendatahub-io/models-as-a-service docs/content/observability/metrics-and-dashboards.md).
+# istio_requests_total: label names from a live scrape of the data-science-gateway Envoy (:15090/stats/prometheus)
+# on the sandbox, 2026-12-15, reduced to the labels the job keeps.
+# TYPE authorized_hits_total counter
+authorized_hits_total{job="maas-limitador",instance="10.128.2.31:8080",limitador_namespace="openshift-ingress/maas-default-gateway",subscription="premium",model="granite-3-8b-instruct",organization_id="org-a"} 1.84e+06
+authorized_hits_total{job="maas-limitador",instance="10.128.2.31:8080",limitador_namespace="openshift-ingress/maas-default-gateway",subscription="free",model="qwen25-05b-instruct",organization_id="org-b"} 52310
+# HELP authorized_calls_total Authorized calls
+# TYPE authorized_calls_total counter
+authorized_calls_total{job="maas-limitador",instance="10.128.2.31:8080",limitador_namespace="openshift-ingress/maas-default-gateway",subscription="premium",organization_id="org-a"} 4211
+authorized_calls_total{job="maas-limitador",instance="10.128.2.31:8080",limitador_namespace="openshift-ingress/maas-default-gateway",subscription="free",organization_id="org-b"} 980
+# HELP limited_calls_total Limited calls
+# TYPE limited_calls_total counter
+limited_calls_total{job="maas-limitador",instance="10.128.2.31:8080",limitador_namespace="openshift-ingress/maas-default-gateway"} 37
+# TYPE istio_requests_total counter
+istio_requests_total{job="maas-gateway",instance="10.128.0.45:15090",namespace="openshift-ingress",pod="maas-default-gateway-openshift-default-6d9f7c8b4-x2k7p",destination_service_namespace="llm",destination_service_name="granite-3-8b-instruct-kserve-workload-svc",response_code="200"} 4170
+istio_requests_total{job="maas-gateway",instance="10.128.0.45:15090",namespace="openshift-ingress",pod="maas-default-gateway-openshift-default-6d9f7c8b4-x2k7p",destination_service_namespace="llm",destination_service_name="granite-3-8b-instruct-kserve-workload-svc",response_code="429"} 37
+istio_requests_total{job="maas-gateway",instance="10.128.0.45:15090",namespace="openshift-ingress",pod="maas-default-gateway-openshift-default-6d9f7c8b4-x2k7p",destination_service_namespace="llm",destination_service_name="granite-3-8b-instruct-kserve-workload-svc",response_code="503"} 41

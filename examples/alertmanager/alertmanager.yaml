@@ -43,6 +43,10 @@ data:
       - source_matchers: [alertname="KueueQuotaIdle"]
         target_matchers: [alertname="ClientGpuIdle"]
         equal: [client]
+      # A named idle workbench is the same incident as its client's idle workbench GPUs: keep the one that names it.
+      - source_matchers: [alertname="WorkbenchGpuIdle"]
+        target_matchers: [alertname="ClientGpuIdle", workload_type="workbench"]
+        equal: [client]
       # GpuFleetFullButIdle is not used to inhibit ClientGpuIdle: it has no client label, and
       # ClientGpuIdle names whom to ask. Both stay; the fleet alert only inhibits GpuModelCapacity.
       # A hardware XID explains the other symptoms of the same GPU.
@@ -59,7 +63,7 @@ data:
         equal: [UUID]
       # A broken collector makes the alerts that depend on it noise.
       - source_matchers: [alertname="KubeStateMetricsDown"]
-        target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
+        target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|WorkbenchGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
       - source_matchers: [alertname="DcgmExporterDown"]
         target_matchers: [alertname="GpuNodeWithoutMetrics"]
         equal: [node]

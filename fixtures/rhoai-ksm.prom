@@ -1,0 +1,49 @@
+# kube-state-metrics v2.21.0 CustomResourceState series of manifests/base/config/ksm-crs.yaml, in the exposition format.
+# ocpai_dsc_condition and ocpai_isvc_condition: built with jq from the live objects on the sandbox (OpenShift AI 3.5.6,
+# oc get dsc,isvc -o json, 2026-12-15). ocpai_llmisvc_condition and ocpai_raycluster_state: written by hand (the sandbox
+# has no LLMInferenceService or RayCluster objects). Status True -> 1, False and Unknown -> 0. TYPE lines say gauge,
+# as the live ksm writes for its Info series (ocpai_localqueue_info on the sandbox).
+# HELP ocpai_dsc_condition DataScienceCluster status conditions, 1 = True.
+# TYPE ocpai_dsc_condition gauge
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="Ready"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="ProvisioningSucceeded"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="ComponentsReady",reason="NoManagedComponents"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="ModulesReady"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="AIGatewayReady",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="AIPipelinesReady",reason="Ready"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="BatchGatewayReady",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="DashboardReady",reason="AllDependentsHealthy"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="FeastOperatorReady"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="KserveLLMInferenceServiceDependencies",reason="PreConditionFailed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="KserveLLMInferenceServiceWideEPDependencies",reason="PreConditionFailed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="KserveReady"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="KueueReady",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="MCPLifecycleOperatorReady",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="MLflowOperatorReady",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="MaaSConsumerPortalAvailable",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="ModelRegistryReady",reason="AllDependentsHealthy"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="ModelsAsAServiceReady",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="OGXReady",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="RayReady"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="SparkOperatorReady",reason="Removed"} 0
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="TrainerReady"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="TrustyAIReady",reason="AllServicesHealthy"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="WorkbenchesReady",reason="ReconcileSuccess"} 1
+ocpai_dsc_condition{customresource_group="datasciencecluster.opendatahub.io",customresource_kind="DataScienceCluster",customresource_version="v2",dsc="default-dsc",condition="WorkbenchesV2Ready",reason="Removed"} 0
+# HELP ocpai_isvc_condition InferenceService status conditions (Ready, Stopped, PredictorReady, ...), 1 = True.
+# TYPE ocpai_isvc_condition gauge
+ocpai_isvc_condition{customresource_group="serving.kserve.io",customresource_kind="InferenceService",customresource_version="v1beta1",namespace="aid-demo",isvc="qwen25-05b-instruct",condition="IngressReady"} 1
+ocpai_isvc_condition{customresource_group="serving.kserve.io",customresource_kind="InferenceService",customresource_version="v1beta1",namespace="aid-demo",isvc="qwen25-05b-instruct",condition="LatestDeploymentReady"} 0
+ocpai_isvc_condition{customresource_group="serving.kserve.io",customresource_kind="InferenceService",customresource_version="v1beta1",namespace="aid-demo",isvc="qwen25-05b-instruct",condition="PredictorReady"} 1
+ocpai_isvc_condition{customresource_group="serving.kserve.io",customresource_kind="InferenceService",customresource_version="v1beta1",namespace="aid-demo",isvc="qwen25-05b-instruct",condition="Ready"} 1
+ocpai_isvc_condition{customresource_group="serving.kserve.io",customresource_kind="InferenceService",customresource_version="v1beta1",namespace="aid-demo",isvc="qwen25-05b-instruct",condition="Stopped"} 0
+ocpai_isvc_condition{customresource_group="serving.kserve.io",customresource_kind="InferenceService",customresource_version="v1beta1",namespace="my-first-model",isvc="llama-32-3b-instruct",condition="PredictorReady"} 0
+ocpai_isvc_condition{customresource_group="serving.kserve.io",customresource_kind="InferenceService",customresource_version="v1beta1",namespace="my-first-model",isvc="llama-32-3b-instruct",condition="Ready"} 0
+ocpai_isvc_condition{customresource_group="serving.kserve.io",customresource_kind="InferenceService",customresource_version="v1beta1",namespace="my-first-model",isvc="llama-32-3b-instruct",condition="Stopped"} 1
+# HELP ocpai_llmisvc_condition LLMInferenceService status conditions, 1 = True.
+# TYPE ocpai_llmisvc_condition gauge
+ocpai_llmisvc_condition{customresource_group="serving.kserve.io",customresource_kind="LLMInferenceService",customresource_version="v1alpha1",namespace="aid-llmd",llmisvc="qwen-llmd",condition="Ready"} 1
+# HELP ocpai_raycluster_state RayCluster status.state, 1 for the current state.
+# TYPE ocpai_raycluster_state gauge
+ocpai_raycluster_state{customresource_group="ray.io",customresource_kind="RayCluster",customresource_version="v1",namespace="team-ray",raycluster="raycluster-demo",state="ready"} 1
+ocpai_raycluster_state{customresource_group="ray.io",customresource_kind="RayCluster",customresource_version="v1",namespace="team-ray",raycluster="raycluster-demo",state="suspended"} 0

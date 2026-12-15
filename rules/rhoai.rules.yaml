@@ -1,0 +1,219 @@
+# OpenShift AI suite and Models-as-a-Service (MaaS), evaluated on Prometheus A.
+# Raw inputs read here:
+#   ocpai_dsc_condition, ocpai_isvc_condition, ocpai_llmisvc_condition, ocpai_raycluster_state
+#     (kube-state-metrics CustomResourceState, manifests/base/config/ksm-crs.yaml; absent CRD = no series)
+#   authorized_hits_total, authorized_calls_total, limited_calls_total (job maas-limitador; Limitador counters with
+#     the labels the MaaS TelemetryPolicy adds: subscription, model, organization_id, user only with captureUser)
+#   istio_requests_total (job maas-gateway, the Envoy of Gateway maas-default-gateway)
+#   up of jobs maas-limitador and maas-authorino
+#   namespace:client:info (attribution.rules.yaml), gpu:busy:ratio and gpu:allocated:share (attribution.rules.yaml)
+# MaaS identities (subscription, user) are kept as they are: there is no clean join from a subscription to a client.
+# Without OpenShift AI or MaaS every series here is empty and nothing fires.
+groups:
+  - name: rhoai
+    interval: 1m
+    rules:
+      # Which OpenShift AI components, model servers and Ray clusters are ready (1) or not (0)?
+      # kind="component": each <Component>Ready condition of the DataScienceCluster, without the Removed or Unmanaged
+      # ones and without the ComponentsReady/ModulesReady roll-ups. A stopped InferenceService is left out.
+      # A RayCluster counts as ready in state ready or suspended (suspended on purpose).
+      - record: rhoai_object:ready:bool
+        expr: |2
+              max by (kind, name, reason) (
+                label_replace(
+                  label_replace(
+                    ocpai_dsc_condition{job="kube-state-metrics", condition=~".+Ready", condition!~"ComponentsReady|ModulesReady", reason!~"Removed|Unmanaged"},
+                    "name", "$1", "condition", "(.+)Ready"
+                  ),
+                  "kind", "component", "", ""
+                )
+              )
+            or
+              max by (kind, namespace, name, client) (
+                  (
+                      label_replace(
+                        label_replace(
+                            max by (namespace, isvc) (ocpai_isvc_condition{job="kube-state-metrics", condition="Ready"})
+                          unless on (namespace, isvc)
+                            (ocpai_isvc_condition{job="kube-state-metrics", condition="Stopped"} == 1),
+                          "name", "$1", "isvc", "(.+)"
+                        ),
+                        "kind", "InferenceService", "", ""
+                      )
+                    or
+                      label_replace(
+                        label_replace(
+                          max by (namespace, llmisvc) (ocpai_llmisvc_condition{job="kube-state-metrics", condition="Ready"}),
+                          "name", "$1", "llmisvc", "(.+)"
+                        ),
+                        "kind", "LLMInferenceService", "", ""
+                      )
+                    or
+                      label_replace(
+                        label_replace(
+                          max by (namespace, raycluster) (ocpai_raycluster_state{job="kube-state-metrics", state=~"ready|suspended"}),
+                          "name", "$1", "raycluster", "(.+)"
+                        ),
+                        "kind", "RayCluster", "", ""
+                      )
+                  )
+                * on (namespace) group_left (client)
+                  topk by (namespace) (1, namespace:client:info)
+              )
+
+  - name: maas
+    interval: 1m
+    rules:
+      # How many tokens per second does each MaaS subscription (and user, when captureUser is on) use, per model?
+      - record: maas_subscription:tokens:rate5m
+        expr: |
+          sum by (subscription, user, model) (rate(authorized_hits_total{job="maas-limitador"}[5m]))
+
+      # How many requests per second does each MaaS subscription (and user) get through the rate limiter?
+      - record: maas_subscription:requests:rate5m
+        expr: |
+          sum by (subscription, user) (rate(authorized_calls_total{job="maas-limitador"}[5m]))
+
+      # How many MaaS requests per second are refused by a rate limit (HTTP 429), per Limitador namespace?
+      # limited_calls carries only limitador_namespace (no subscription or user).
+      - record: maas_limit:limited:rate5m
+        expr: |
+          sum by (limitador_namespace) (rate(limited_calls_total{job="maas-limitador"}[5m]))
+
+      # What share of the MaaS requests checked by each Limitador namespace is refused by a rate limit?
+      - record: maas_limit:limited:ratio_rate5m
+        expr: |2
+              maas_limit:limited:rate5m
+            /
+              sum by (limitador_namespace) (rate({__name__=~"limited_calls_total|authorized_calls_total", job="maas-limitador"}[5m]))
+
+      # How many requests per second reach the MaaS gateway, per backend service and status class (2xx, 4xx, 5xx)?
+      # code_class "0xx" = Envoy sent no status (client went away or the upstream reset).
+      - record: maas_gateway:requests:rate5m
+        expr: |
+          sum by (destination_service_namespace, destination_service_name, code_class) (
+            label_replace(rate(istio_requests_total{job="maas-gateway"}[5m]), "code_class", "${1}xx", "response_code", "([0-9]).*")
+          )
+
+      # What share of the MaaS gateway's answers for each backend service are server errors (5xx)?
+      - record: maas_gateway:errors:ratio_rate5m
+        expr: |2
+              sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m{code_class="5xx"})
+            /
+              sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m)
+
+  - name: rhoai-alerts
+    interval: 1m
+    rules:
+      # Alert: an OpenShift AI component the DataScienceCluster manages is not ready.
+      - alert: RhoaiComponentNotReady
+        expr: |
+          rhoai_object:ready:bool{kind="component"} == 0
+        for: 15m
+        labels:
+          severity: warning
+          layer: platform
+        annotations:
+          summary: OpenShift AI component {{ $labels.name }} is not ready
+          description: The DataScienceCluster condition {{ $labels.name }}Ready has been False for 15 minutes{{ if $labels.reason }} (reason {{ $labels.reason }}){{ end }}.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#rhoaicomponentnotready
+
+      # Alert: a model server (InferenceService or LLMInferenceService) that is not stopped is not ready.
+      - alert: InferenceServiceNotReady
+        expr: |
+          rhoai_object:ready:bool{kind=~"InferenceService|LLMInferenceService"} == 0
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: '{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} of client {{ $labels.client }} is not ready'
+          description: The {{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} (client {{ $labels.client }}) has had Ready=False for 15 minutes and is not stopped.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#inferenceservicenotready
+
+      # Alert: a workbench holds GPUs that stay almost idle.
+      # PLACEHOLDER, same as ClientGpuIdle (see docs/operations.md): busy below 0.05 of its GPUs for 2h.
+      # The workbench name is the pod name without the StatefulSet ordinal (<notebook>-0).
+      # Alertmanager: WorkbenchGpuIdle inhibits ClientGpuIdle{workload_type="workbench"} of the same client.
+      - alert: WorkbenchGpuIdle
+        expr: |2
+            label_replace(
+                sum by (client, namespace, pod) (
+                    gpu:busy:ratio
+                  * ignoring (degraded, client, workload_type) group_left (client)
+                    topk by (UUID, namespace, pod) (1, gpu:allocated:share{workload_type="workbench"})
+                )
+              /
+                sum by (client, namespace, pod) (topk by (UUID, namespace, pod) (1, gpu:allocated:share{workload_type="workbench"}))
+              < 0.05,
+              "workbench", "$1", "pod", "(.+)-[0-9]+"
+            )
+        for: 2h
+        labels:
+          severity: warning
+          layer: accounting
+        annotations:
+          summary: Workbench {{ $labels.namespace }}/{{ $labels.workbench }} holds GPUs that are almost idle
+          description: Workbench {{ $labels.namespace }}/{{ $labels.workbench }} (client {{ $labels.client }}) kept its GPUs {{ $value | humanizePercentage }} busy for the idle duration. Stop it to free the GPUs.
+          dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#workbenchgpuidle
+
+      # Alert: MaaS refuses a large share of requests with a rate limit.
+      # PLACEHOLDER (see docs/operations.md): more than 0.2 of the checked requests refused for 15m.
+      - alert: MaasRateLimited
+        expr: |
+          maas_limit:limited:ratio_rate5m > 0.2
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: MaaS rate limits refuse {{ $value | humanizePercentage }} of the requests in {{ $labels.limitador_namespace }}
+          description: For 15 minutes Limitador refused (HTTP 429) {{ $value | humanizePercentage }} of the requests it checked in {{ $labels.limitador_namespace }}. A subscription is too small for its users, or a client loops.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#maasratelimited
+
+      # Alert: the MaaS gateway answers a backend's requests with server errors.
+      # More than 5% 5xx over 5 minutes, held 10 minutes, with more than 0.1 requests per second.
+      - alert: MaasGatewayErrors
+        expr: |2
+              maas_gateway:errors:ratio_rate5m > 0.05
+            and on (destination_service_namespace, destination_service_name)
+              sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: MaaS gateway returns {{ $value | humanizePercentage }} server errors for {{ $labels.destination_service_namespace }}/{{ $labels.destination_service_name }}
+          description: '{{ $value | humanizePercentage }} of the MaaS gateway answers for service {{ $labels.destination_service_namespace }}/{{ $labels.destination_service_name }} were 5xx over the last 10 minutes.'
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#maasgatewayerrors
+
+      # Alert: Limitador or Authorino, which enforce the MaaS policies, are down.
+      # Fires when every target of the job is down, or when the DataScienceCluster manages MaaS
+      # (ModelsAsAServiceReady not Removed) but the job has no target up at all.
+      - alert: MaasPolicyEnforcerDown
+        expr: |2
+              max by (job) (up{job=~"maas-limitador|maas-authorino"}) == 0
+            or
+              (
+                  (
+                      label_replace(group(ocpai_dsc_condition{job="kube-state-metrics", condition="ModelsAsAServiceReady", reason!~"Removed|Unmanaged"}), "job", "maas-limitador", "", "")
+                    or
+                      label_replace(group(ocpai_dsc_condition{job="kube-state-metrics", condition="ModelsAsAServiceReady", reason!~"Removed|Unmanaged"}), "job", "maas-authorino", "", "")
+                  )
+                unless on (job)
+                  (max by (job) (up{job=~"maas-limitador|maas-authorino"}) == 1)
+              )
+        for: 5m
+        labels:
+          severity: critical
+          layer: serving
+        annotations:
+          summary: MaaS policy enforcer {{ $labels.job }} is down
+          description: Prometheus has no healthy {{ $labels.job }} target for 5 minutes while MaaS is configured. MaaS requests are refused or not rate limited, and token usage is not counted.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#maaspolicyenforcerdown

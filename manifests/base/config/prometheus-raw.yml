@@ -220,3 +220,68 @@ scrape_configs:
       - source_labels: [__name__]
         regex: litellm_(proxy_total_requests_metric|total_tokens_metric|spend_metric|deployment_failure_responses|deployment_(successful|failed)_fallbacks)_total|litellm_(remaining_team_budget|team_max_budget|remaining_api_key_budget|api_key_max_budget)_metric
         action: keep
+
+  # OpenShift AI Models-as-a-Service (optional). MaaS puts Kuadrant (Red Hat Connectivity Link) policies on the
+  # Gateway maas-default-gateway: Authorino checks the API key or token, Limitador counts requests and tokens per
+  # subscription (TokenRateLimitPolicy). No MaaS = no endpoints or pods found = no target, so nothing fires.
+  # Names and ports as in github.com/opendatahub-io/models-as-a-service deployment/base/observability.
+  # Limitador: plain HTTP /metrics on the service port named http (8080) of service label app=limitador.
+  - job_name: maas-limitador
+    kubernetes_sd_configs: &maas_policy_sd
+      - role: endpointslice
+        namespaces:
+          names: [kuadrant-system, rh-connectivity-link] # PARAM Kuadrant (Limitador, Authorino) namespace
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_label_app, __meta_kubernetes_endpointslice_port_name]
+        regex: limitador;http
+        action: keep
+    metric_relabel_configs:
+      # Limitador exports its counters without _total (authorized_hits); the OpenShift AI 3.5 docs show
+      # authorized_hits_total. Keep both spellings and store the _total one.
+      - source_labels: [__name__]
+        regex: (authorized_hits|authorized_calls|limited_calls)(_total)?
+        target_label: __name__
+        replacement: ${1}_total
+      - source_labels: [__name__]
+        regex: authorized_hits_total|authorized_calls_total|limited_calls_total
+        action: keep
+
+  # Authorino: scraped only for up (MaasPolicyEnforcerDown); its /server-metrics series are dropped.
+  - job_name: maas-authorino
+    metrics_path: /server-metrics
+    kubernetes_sd_configs: *maas_policy_sd
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_service_label_authorino_resource, __meta_kubernetes_service_label_control_plane, __meta_kubernetes_endpointslice_port_name]
+        regex: authorino;controller-manager;http
+        action: keep
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: .+
+        action: drop
+
+  # The MaaS gateway's Envoy (Istio) request counter: requests and 5xx answers. PARAM gateway name.
+  - job_name: maas-gateway
+    metrics_path: /stats/prometheus
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [openshift-ingress]
+        selectors:
+          - role: pod
+            label: gateway.networking.k8s.io/gateway-name=maas-default-gateway
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: Running
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        regex: http-envoy-prom
+        action: keep
+      - *ns_label
+      - *pod_label
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: istio_requests_total
+        action: keep
+      # Only the labels the rules read; the ~25 Istio labels would multiply the series.
+      - regex: __name__|job|instance|namespace|pod|response_code|destination_service_namespace|destination_service_name
+        action: labelkeep

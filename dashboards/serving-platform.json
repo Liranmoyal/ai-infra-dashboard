@@ -165,25 +165,6 @@
         "hide": 2
       },
       {
-        "type": "textbox",
-        "name": "llmd_pod_regex",
-        "label": "llm-d scheduler pod regex",
-        "query": ".*-(epp|router-scheduler).*",
-        "description": "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it <LLMInferenceService>-kserve-router-scheduler-<hash>.",
-        "hide": 2,
-        "current": {
-          "text": ".*-(epp|router-scheduler).*",
-          "value": ".*-(epp|router-scheduler).*"
-        },
-        "options": [
-          {
-            "selected": true,
-            "text": ".*-(epp|router-scheduler).*",
-            "value": ".*-(epp|router-scheduler).*"
-          }
-        ]
-      },
-      {
         "type": "query",
         "name": "gpu_operator_ns",
         "label": "GPU Operator namespace",
@@ -1923,231 +1904,6 @@
         },
         {
           "type": "stat",
-          "title": "OpenShift AI ready",
-          "description": "Ready pods / pods (completed pods excluded). Equal is healthy.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$rhoai_operator_ns\",pod=~\".*\"})",
-              "legendFormat": "ready",
-              "range": false,
-              "instant": true
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$rhoai_operator_ns\",pod=~\".*\"})",
-              "legendFormat": "pods",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "decimals": 0,
-              "noValue": "No pods found",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "text",
-                    "value": null
-                  }
-                ]
-              },
-              "color": {
-                "mode": "thresholds"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "value_and_name",
-            "justifyMode": "center",
-            "wideLayout": true,
-            "showPercentChange": false
-          },
-          "id": 22,
-          "gridPos": {
-            "h": 4,
-            "w": 4,
-            "x": 0,
-            "y": 35
-          }
-        },
-        {
-          "type": "stat",
-          "title": "Model serving controller (KServe) ready",
-          "description": "Ready pods / pods (completed pods excluded). Equal is healthy.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"$rhoai_apps_ns\",pod=~\"kserve-controller-manager-.*\"})",
-              "legendFormat": "ready",
-              "range": false,
-              "instant": true
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "count(pod:status_ready:bool{namespace=~\"$rhoai_apps_ns\",pod=~\"kserve-controller-manager-.*\"})",
-              "legendFormat": "pods",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "decimals": 0,
-              "noValue": "No pods found",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "text",
-                    "value": null
-                  }
-                ]
-              },
-              "color": {
-                "mode": "thresholds"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "value_and_name",
-            "justifyMode": "center",
-            "wideLayout": true,
-            "showPercentChange": false
-          },
-          "id": 23,
-          "gridPos": {
-            "h": 4,
-            "w": 4,
-            "x": 4,
-            "y": 35
-          }
-        },
-        {
-          "type": "stat",
-          "title": "llm-d scheduler ready",
-          "description": "Ready pods / pods (completed pods excluded). Equal is healthy. 'No pods found' is normal without llm-d.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum(pod:status_ready:bool{namespace=~\"${llmd_ns:pipe}\",pod=~\"$llmd_pod_regex\"})",
-              "legendFormat": "ready",
-              "range": false,
-              "instant": true
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "count(pod:status_ready:bool{namespace=~\"${llmd_ns:pipe}\",pod=~\"$llmd_pod_regex\"})",
-              "legendFormat": "pods",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "decimals": 0,
-              "noValue": "No pods found",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "text",
-                    "value": null
-                  }
-                ]
-              },
-              "color": {
-                "mode": "thresholds"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "value_and_name",
-            "justifyMode": "center",
-            "wideLayout": true,
-            "showPercentChange": false
-          },
-          "id": 24,
-          "gridPos": {
-            "h": 4,
-            "w": 4,
-            "x": 8,
-            "y": 35
-          }
-        },
-        {
-          "type": "stat",
           "title": "Billing monitor blind spots",
           "description": "Scrape targets Prometheus B cannot reach. 0 is good.",
           "datasource": {
@@ -2206,11 +1962,11 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 25,
+          "id": 22,
           "gridPos": {
             "h": 4,
-            "w": 4,
-            "x": 12,
+            "w": 8,
+            "x": 0,
             "y": 35
           }
         },
@@ -2278,11 +2034,11 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 26,
+          "id": 23,
           "gridPos": {
             "h": 4,
-            "w": 4,
-            "x": 16,
+            "w": 8,
+            "x": 8,
             "y": 35
           }
         },
@@ -2346,11 +2102,11 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 27,
+          "id": 24,
           "gridPos": {
             "h": 4,
-            "w": 4,
-            "x": 20,
+            "w": 8,
+            "x": 16,
             "y": 35
           }
         },
@@ -2435,7 +2191,7 @@
               }
             }
           ],
-          "id": 28,
+          "id": 25,
           "gridPos": {
             "h": 7,
             "w": 24,
@@ -2526,7 +2282,7 @@
               }
             }
           ],
-          "id": 29,
+          "id": 26,
           "gridPos": {
             "h": 7,
             "w": 24,
@@ -2627,7 +2383,7 @@
               "sort": "desc"
             }
           },
-          "id": 31,
+          "id": 28,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -2692,7 +2448,7 @@
               "sort": "desc"
             }
           },
-          "id": 32,
+          "id": 29,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -2779,7 +2535,7 @@
               "sort": "desc"
             }
           },
-          "id": 33,
+          "id": 30,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -2844,7 +2600,7 @@
               "sort": "desc"
             }
           },
-          "id": 34,
+          "id": 31,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -2853,7 +2609,7 @@
           }
         }
       ],
-      "id": 30,
+      "id": 27,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -2922,7 +2678,7 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 36,
+          "id": 33,
           "gridPos": {
             "h": 8,
             "w": 6,
@@ -3014,7 +2770,7 @@
               "sort": "desc"
             }
           },
-          "id": 37,
+          "id": 34,
           "gridPos": {
             "h": 8,
             "w": 9,
@@ -3101,7 +2857,7 @@
               "sort": "desc"
             }
           },
-          "id": 38,
+          "id": 35,
           "gridPos": {
             "h": 8,
             "w": 9,
@@ -3110,7 +2866,7 @@
           }
         }
       ],
-      "id": 35,
+      "id": 32,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -3343,7 +3099,7 @@
               }
             }
           ],
-          "id": 40,
+          "id": 37,
           "gridPos": {
             "h": 8,
             "w": 24,
@@ -3461,7 +3217,7 @@
               "sort": "desc"
             }
           },
-          "id": 41,
+          "id": 38,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -3564,7 +3320,7 @@
               "sort": "desc"
             }
           },
-          "id": 42,
+          "id": 39,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -3573,7 +3329,7 @@
           }
         }
       ],
-      "id": 39,
+      "id": 36,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -3667,7 +3423,7 @@
               }
             }
           ],
-          "id": 44,
+          "id": 41,
           "gridPos": {
             "h": 7,
             "w": 24,
@@ -3676,12 +3432,379 @@
           }
         }
       ],
-      "id": 43,
+      "id": 40,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
         "y": 96
+      }
+    },
+    {
+      "type": "row",
+      "title": "OpenShift AI and MaaS",
+      "collapsed": true,
+      "panels": [
+        {
+          "type": "table",
+          "title": "OpenShift AI parts not ready",
+          "description": "OpenShift AI components the DataScienceCluster manages, model servers (InferenceService, LLMInferenceService; stopped ones left out) and Ray clusters whose Ready state is False. Removed components are not listed.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "rhoai_object:ready:bool == 0",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "All ready (or OpenShift AI not detected)",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*"
+                },
+                "properties": [
+                  {
+                    "id": "noValue",
+                    "value": "-"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "kind",
+                    "client",
+                    "namespace",
+                    "name",
+                    "reason"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "renameByName": {
+                  "kind": "Kind",
+                  "client": "User",
+                  "namespace": "Namespace",
+                  "name": "Name",
+                  "reason": "Reason"
+                },
+                "indexByName": {
+                  "kind": 0,
+                  "client": 1,
+                  "namespace": 2,
+                  "name": 3,
+                  "reason": 4
+                }
+              }
+            }
+          ],
+          "id": 43,
+          "gridPos": {
+            "h": 6,
+            "w": 24,
+            "x": 0,
+            "y": 105
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "MaaS requests, rate-limited, errors",
+          "description": "Models-as-a-Service gateway: all requests, requests refused by a rate limit (429, Limitador) and server errors (5xx).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum(maas_gateway:requests:rate5m)",
+              "legendFormat": "requests",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum(maas_limit:limited:rate5m)",
+              "legendFormat": "rate-limited (429)",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum(maas_gateway:requests:rate5m{code_class=\"5xx\"})",
+              "legendFormat": "server errors (5xx)",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "decimals": 2,
+              "noValue": "MaaS not detected (no Limitador or MaaS gateway metrics)",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "rate-limited.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "orange"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "server errors.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "red"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 44,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 111
+          }
+        },
+        {
+          "type": "table",
+          "title": "Top MaaS users and subscriptions",
+          "description": "Tokens and requests per MaaS subscription in the time range, from Limitador. The user column fills only with MaaS captureUser on.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "topk(20, sum by (subscription, user) (increase(authorized_hits_total{job=\"maas-limitador\"}[$__range])))",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum by (subscription, user) (increase(authorized_calls_total{job=\"maas-limitador\"}[$__range]))",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "MaaS not detected (no Limitador or MaaS gateway metrics)",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*"
+                },
+                "properties": [
+                  {
+                    "id": "noValue",
+                    "value": "-"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Tokens"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Requests"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "subscription",
+                    "user",
+                    "Value #A",
+                    "Value #B"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "renameByName": {
+                  "subscription": "Subscription",
+                  "user": "User",
+                  "Value #A": "Tokens",
+                  "Value #B": "Requests"
+                },
+                "indexByName": {
+                  "subscription": 0,
+                  "user": 1,
+                  "Value #A": 2,
+                  "Value #B": 3
+                }
+              }
+            }
+          ],
+          "id": 45,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 111
+          }
+        }
+      ],
+      "id": 42,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 104
       }
     },
     {
@@ -3748,12 +3871,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 46,
+          "id": 47,
           "gridPos": {
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 105
+            "y": 120
           }
         },
         {
@@ -3878,12 +4001,12 @@
               "sort": "desc"
             }
           },
-          "id": 47,
+          "id": 48,
           "gridPos": {
             "h": 8,
             "w": 9,
             "x": 6,
-            "y": 105
+            "y": 120
           }
         },
         {
@@ -3938,12 +4061,12 @@
               "sort": "desc"
             }
           },
-          "id": 48,
+          "id": 49,
           "gridPos": {
             "h": 8,
             "w": 9,
             "x": 15,
-            "y": 105
+            "y": 120
           }
         },
         {
@@ -4133,12 +4256,12 @@
               }
             }
           ],
-          "id": 49,
+          "id": 50,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 113
+            "y": 128
           }
         },
         {
@@ -4183,12 +4306,12 @@
             "wrapLogMessage": true,
             "enableLogDetails": true
           },
-          "id": 50,
+          "id": 51,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 121
+            "y": 136
           }
         },
         {
@@ -4276,12 +4399,12 @@
               }
             }
           ],
-          "id": 51,
+          "id": 52,
           "gridPos": {
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 131
+            "y": 146
           }
         },
         {
@@ -4292,21 +4415,21 @@
             "mode": "markdown",
             "content": "From the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors); unverified, not complete. Unlisted codes count as hardware or driver, as in the XID alerts.\n\n| Xid | Meaning | Cause |\n|---|---|---|\n| 13 | Graphics engine exception | application |\n| 31 | GPU memory page fault | application |\n| 32 | Invalid or corrupted push buffer stream | hardware or driver |\n| 43 | GPU stopped processing (often an application fault) | application |\n| 45 | Preemptive cleanup after earlier errors | application |\n| 48 | Double-bit ECC error | hardware or driver |\n| 61 | Internal micro-controller breakpoint or warning | hardware or driver |\n| 62 | Internal micro-controller halt | hardware or driver |\n| 63 | ECC page retirement or row remapping event | hardware or driver |\n| 64 | ECC page retirement or row remapping failure | hardware or driver |\n| 74 | NVLink error | hardware or driver |\n| 79 | GPU has fallen off the bus | hardware or driver |\n| 92 | High single-bit ECC error rate | hardware or driver |\n| 94 | Contained ECC error | application |\n| 95 | Uncontained ECC error | hardware or driver |\n| 108 | Ignored by NVIDIA (not fatal) | ignored, no alert |\n| 109 | Context switch timeout (read with 154) | application |\n| 119 | GSP RPC timeout | hardware or driver |\n| 120 | GSP error | hardware or driver |\n| 137 | NVLink privilege error (illegal peer access) | application |\n| 144 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 145 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 146 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 147 | Ignored by NVIDIA (not fatal) | ignored, no alert |\n| 148 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 149 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 150 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 154 | GPU recovery action changed | hardware or driver |\n| 155 | Hardware or driver error (Blackwell) | hardware or driver |\n"
           },
-          "id": 52,
+          "id": 53,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 138
+            "y": 153
           }
         }
       ],
-      "id": 45,
+      "id": 46,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 104
+        "y": 119
       }
     }
   ]

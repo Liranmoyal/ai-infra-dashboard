@@ -222,9 +222,13 @@ PANEL_HELP = {
     "GPU metrics exporter ready": READY_HELP + " A gap = missing GPU metrics.",
     "GPU validator ready": READY_HELP,
     "Node labeler (NFD) ready": READY_HELP,
-    "OpenShift AI ready": READY_HELP,
-    "Model serving controller (KServe) ready": READY_HELP,
-    "llm-d scheduler ready": READY_HELP + " 'No pods found' is normal without llm-d.",
+    "OpenShift AI parts not ready": "OpenShift AI components the DataScienceCluster manages, model servers "
+                                    "(InferenceService, LLMInferenceService; stopped ones left out) and Ray clusters "
+                                    "whose Ready state is False. Removed components are not listed.",
+    "MaaS requests, rate-limited, errors": "Models-as-a-Service gateway: all requests, requests refused by a rate "
+                                           "limit (429, Limitador) and server errors (5xx).",
+    "Top MaaS users and subscriptions": "Tokens and requests per MaaS subscription in the time range, from Limitador. "
+                                        "The user column fills only with MaaS captureUser on.",
     "Monitoring disk used": "Disk use of each Prometheus over its PVC. Amber and red = PrometheusStorage alert levels. "
         "If prometheus-agg fills, billing history is lost.",
     "Billing monitor blind spots": "Scrape targets Prometheus B cannot reach. 0 is good.",
@@ -865,10 +869,9 @@ COMPONENTS = [("GPU Operator ready", "$gpu_operator_ns", "gpu-operator-.*"),
               ("GPU device plugin ready", "$gpu_operator_ns", "nvidia-device-plugin-daemonset-.*"),
               ("GPU metrics exporter ready", "$gpu_operator_ns", "nvidia-dcgm-exporter-.*"),
               ("GPU validator ready", "$gpu_operator_ns", "nvidia-operator-validator-.*"),
-              ("Node labeler (NFD) ready", "$nfd_ns", ".*"),
-              ("OpenShift AI ready", "$rhoai_operator_ns", ".*"),
-              ("Model serving controller (KServe) ready", "$rhoai_apps_ns", "kserve-controller-manager-.*"),
-              ("llm-d scheduler ready", "${llmd_ns:pipe}", "$llmd_pod_regex")]
+              ("Node labeler (NFD) ready", "$nfd_ns", ".*")]
+# OpenShift AI operator, KServe and llm-d readiness: the "OpenShift AI parts not ready" table (DSC conditions,
+# InferenceService / LLMInferenceService Ready); their pods stay in "What exactly is down".
 # Loki: label names and tenants are variables; node journal lines have an empty namespace label.
 NODE_LOGS = '{${log_type_label}="${infra_log_type}", ${ns_label}="", ${host_label}=~`${node:regex}`}'
 # Namespace names only, no wildcards: the LokiStack gateway answers 400 to a wildcard namespace matcher in the
@@ -913,6 +916,29 @@ def quantiles(metric, by, sel, qs=(0.5, 0.95, 0.99)):
 def count_lines(sel, rng, by=None, filt=""):
     agg = f"sum by ({by})" if by else "sum"
     return f"{agg} (count_over_time({sel}{filt} [{rng}]))"
+
+
+def rhoai_maas(L):
+    """OpenShift AI suite readiness and Models-as-a-Service traffic (rules/rhoai.rules.yaml, job maas-limitador)."""
+    no_maas = "MaaS not detected (no Limitador or MaaS gateway metrics)"
+    L.row("OpenShift AI and MaaS", collapsed=True)
+    L.add(table("OpenShift AI parts not ready", [t("rhoai_object:ready:bool == 0", ref="A", instant=True, fmt="table")],
+                {"kind": "Kind", "client": "User", "namespace": "Namespace", "name": "Name", "reason": "Reason"},
+                noValue="All ready (or OpenShift AI not detected)", cell_noValue="-"), 24, 6)
+    L.add(ts("MaaS requests, rate-limited, errors", [
+        t("sum(maas_gateway:requests:rate5m)", "requests", "A"),
+        t("sum(maas_limit:limited:rate5m)", "rate-limited (429)", "B"),
+        t('sum(maas_gateway:requests:rate5m{code_class="5xx"})', "server errors (5xx)", "C")],
+        unit="reqps", overrides=[fixed("rate-limited.*", "orange", regex=True), fixed("server errors.*", "red", regex=True)],
+        noValue=no_maas), 12, 8)
+    mlim = '{job="maas-limitador"}'
+    L.add(table("Top MaaS users and subscriptions", [
+        t(f"topk(20, sum by (subscription, user) (increase(authorized_hits_total{mlim}[$__range])))",
+          ref="A", instant=True, fmt="table"),
+        t(f"sum by (subscription, user) (increase(authorized_calls_total{mlim}[$__range]))", ref="B", instant=True, fmt="table")],
+        {"subscription": "Subscription", "user": "User", "Value #A": "Tokens", "Value #B": "Requests"},
+        noValue=no_maas, cell_noValue="-",
+        overrides=[unit_override("Tokens", "short"), unit_override("Requests", "short")]), 12, 8)
 
 
 def serving_platform():
@@ -966,9 +992,8 @@ def serving_platform():
         return stat(title, "", "", "short", noValue="No pods found",
                     targets=[t(f"sum({sel})", "ready", "A", instant=True), t(f"count({sel})", "pods", "B", instant=True)],
                     text_mode="value_and_name")
-    L.tiles(*[ready(*c) for c in COMPONENTS[:6]])
-    L.tiles(*[ready(*c) for c in COMPONENTS[6:]],
-            stat("Billing monitor blind spots", or_zero("count(up == 0)", "count(up)"), unit="short", ds=AGG,
+    L.tiles(*[ready(*c) for c in COMPONENTS])
+    L.tiles(stat("Billing monitor blind spots", or_zero("count(up == 0)", "count(up)"), unit="short", ds=AGG,
                  steps=GREEN_RED, noValue="Prometheus B not answering"),
             stat("Monitoring disk used", "", "", "percentunit", steps=CAP_STEPS, noValue="No storage metrics",
                  targets=[t("prometheus:storage_used:ratio", "{{job}}", instant=True)], text_mode="value_and_name"),
@@ -1047,6 +1072,7 @@ def serving_platform():
         "One row per LlamaStackDistribution and GuardrailsOrchestrator (phase from the custom resource). Neither product exposes Prometheus metrics, so request and blocked counts are not shown; "
         "their detector and model pods appear in the vLLM panels and GPU attribution like any model.",
         merge=False, noValue="Llama Stack not detected / Guardrails not detected"), 24, 7)
+    rhoai_maas(L)
 
     L.row("GPU and system errors (logs)", collapsed=True)
     log_stat = {"thresholds": {"mode": "absolute", "steps": TXT}, "color": {"mode": "thresholds"}}
@@ -1105,9 +1131,6 @@ def serving_platform():
         qvar("vllm_pod", "Pod",
              'label_values(vllm:num_requests_running{namespace=~"$serving_ns", model_name=~"$vllm_model"}, pod)'),
         qvar("llmd_ns", "llm-d namespace", "label_values(llm_d_epp_ready_endpoints, namespace)"),
-        textvar("llmd_pod_regex", "llm-d scheduler pod regex", ".*-(epp|router-scheduler).*",
-                "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it "
-                "<LLMInferenceService>-kserve-router-scheduler-<hash>."),
         nsvar("gpu_operator_ns", "GPU Operator namespace",
               "nvidia-(dcgm-exporter|device-plugin-daemonset|operator-validator)-.*", "nvidia-gpu-operator"),
         nsvar("nfd_ns", "NFD namespace",

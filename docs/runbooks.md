@@ -31,7 +31,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - [Scheduling](#scheduling): [KueueClientBlocked](#kueueclientblocked), [KueueAdmissionWaitHigh](#kueueadmissionwaithigh), [KueueWorkloadsEvicted](#kueueworkloadsevicted), [KueueQuotaUsage](#kueuequotausage), [KueueReservedNotAllocated](#kueuereservednotallocated), [GpuPodUnschedulable](#gpupodunschedulable)
 - [Accounting](#accounting): [ClientGpuIdle](#clientgpuidle), [GpuSharedByMultiplePods](#gpusharedbymultiplepods), [GpuResourceNotCounted](#gpuresourcenotcounted), [NamespaceWithoutOwner](#namespacewithoutowner), [FinalizedHourMissing](#finalizedhourmissing), [GpuFleetFullButIdle](#gpufleetfullbutidle), [KueueQuotaIdle](#kueuequotaidle), [FinalizedHourMissingInAgg](#finalizedhourmissinginagg)
 - [Platform](#platform): [GpuModelCapacity](#gpumodelcapacity), [GpuDriverUpgradeStuck](#gpudriverupgradestuck), [GpuNodeMaintenanceLong](#gpunodemaintenancelong)
-- [Monitoring](#monitoring): [DcgmExporterDown](#dcgmexporterdown), [GpuNodeWithoutMetrics](#gpunodewithoutmetrics), [PrometheusStorage](#prometheusstorage), [KubeStateMetricsDown](#kubestatemetricsdown), [RemoteWriteToAggFailing](#remotewritetoaggfailing), [PrometheusRuleFailures](#prometheusrulefailures), [KueueMetricsMissing](#kueuemetricsmissing), [LiteLLMDown](#litellmdown), [PrometheusBadConfig](#prometheusbadconfig), [PrometheusNotificationsFailing](#prometheusnotificationsfailing), [PrometheusNotIngesting](#prometheusnotingesting), [PrometheusAggBackupStale](#prometheusaggbackupstale), [AiInfraWatchdog](#aiinfrawatchdog), [AiInfraWatchdogAgg](#aiinfrawatchdogagg)
+- [Monitoring](#monitoring): [DcgmExporterDown](#dcgmexporterdown), [GpuNodeWithoutMetrics](#gpunodewithoutmetrics), [PrometheusStorage](#prometheusstorage), [KubeStateMetricsDown](#kubestatemetricsdown), [RemoteWriteToAggFailing](#remotewritetoaggfailing), [PrometheusRuleFailures](#prometheusrulefailures), [KueueMetricsMissing](#kueuemetricsmissing), [LiteLLMDown](#litellmdown), [PrometheusBadConfig](#prometheusbadconfig), [PrometheusNotificationsFailing](#prometheusnotificationsfailing), [PrometheusNotIngesting](#prometheusnotingesting), [PrometheusAggBackupStale](#prometheusaggbackupstale), [AiInfraWatchdog](#aiinfrawatchdog), [AiInfraWatchdogAgg](#aiinfrawatchdogagg), [InferenceServiceNotReady](#inferenceservicenotready), [MaasRateLimited](#maasratelimited), [MaasGatewayErrors](#maasgatewayerrors), [MaasPolicyEnforcerDown](#maaspolicyenforcerdown), [WorkbenchGpuIdle](#workbenchgpuidle), [RhoaiComponentNotReady](#rhoaicomponentnotready)
 
 ## Hardware
 
@@ -336,6 +336,45 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **What to do:** fix the condition message's cause; bring the detector or generator model back.
 - **Related:** none in the inhibit list. The orchestrator exports no Prometheus metrics, so detector errors and blocked requests are not watched.
 
+### InferenceServiceNotReady
+
+- **Means:** a KServe InferenceService or llm-d LLMInferenceService that is not stopped has had `Ready=False` for 15 minutes; its users get errors or no endpoint.
+- **Severity:** warning, for 15m.
+- **First checks:** serving dashboard, `/d/serving-platform/serving-platform` (row "OpenShift AI and MaaS", table "OpenShift AI parts not ready").
+  `oc -n <namespace> get inferenceservice <name> -o yaml` (or `llminferenceservice`): the False conditions and their messages; `oc -n <namespace> get pods`.
+- **Likely causes:** the model pod cannot start (no free GPU, image pull, storage initializer cannot reach the model), it crashes loading the model, or the route/gateway is not ready.
+- **What to do:** fix what the condition message names. To park a model on purpose, stop it (annotation `serving.kserve.io/stop=true`): stopped models do not alert.
+- **Related:** VllmMetricsMissing for the same pods; GpuPodUnschedulable when no GPU is free.
+
+### MaasRateLimited
+
+- **Means:** Limitador refused (HTTP 429) more than 20% of the MaaS requests it checked in one Limitador namespace for 15 minutes.
+- **Severity:** warning, for 15m.
+- **First checks:** serving dashboard, row "OpenShift AI and MaaS" ("MaaS requests, rate-limited, errors" and "Top MaaS users and subscriptions").
+  `q 'maas_limit:limited:ratio_rate5m'`; `oc get tokenratelimitpolicy,ratelimitpolicy -A`; the subscriptions in the OpenShift AI dashboard.
+- **Likely causes:** a subscription's token or request limit is too small for its users; one client or agent loops and burns the quota.
+- **What to do:** find the subscription in the top users table; raise its limit or move the users to a larger subscription, or stop the looping client.
+- **Related:** none in the inhibit list. Refusals have no user label (Limitador `limited_calls`), so the table shows who used the tokens, not who was refused.
+
+### MaasGatewayErrors
+
+- **Means:** more than 5% of the MaaS gateway's answers for one backend service were 5xx over 10 minutes (needs more than 0.1 requests per second).
+- **Severity:** warning, for 10m.
+- **First checks:** serving dashboard, row "OpenShift AI and MaaS"; the vLLM panels for the same model.
+  `q 'maas_gateway:errors:ratio_rate5m'`; `oc -n openshift-ingress logs -l gateway.networking.k8s.io/gateway-name=maas-default-gateway`.
+- **Likely causes:** the model server behind the route fails or is not ready (503 no healthy upstream), it times out, or Authorino/Limitador fail closed.
+- **What to do:** if the model is not ready, see InferenceServiceNotReady; if vLLM reports errors, see ServingErrorBudgetBurn; if Limitador or Authorino are down, see MaasPolicyEnforcerDown.
+- **Related:** InferenceServiceNotReady and MaasPolicyEnforcerDown often explain it.
+
+### MaasPolicyEnforcerDown
+
+- **Means:** Limitador (rate limits, token counting) or Authorino (API key and token checks) has no healthy target for 5 minutes while MaaS is configured. MaaS requests fail or go unlimited, and token usage is not counted.
+- **Severity:** critical, for 5m.
+- **First checks:** `q 'up{job=~"maas-limitador|maas-authorino"}'`; `oc -n kuadrant-system get pods,svc` (or `rh-connectivity-link`); `oc get dsc -o jsonpath='{.items[0].status.conditions}'` (ModelsAsAServiceReady).
+- **Likely causes:** the pods crash or are not scheduled; Limitador lost its storage (Redis); the Kuadrant namespace PARAM in `manifests/base/config/prometheus-raw.yml` is wrong; a NetworkPolicy in that namespace blocks Prometheus A.
+- **What to do:** get the pods running (`oc -n <ns> describe pod`, `oc -n <ns> logs`). If they are fine, fix the PARAM or allow ingress from the `ai-infra-monitoring` namespace to port 8080, and apply again.
+- **Related:** MaasGatewayErrors usually follows.
+
 ## Scheduling
 
 ### KueueClientBlocked
@@ -479,6 +518,16 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **What to do:** if FinalizedHourMissing does not fire, A has the hour: re-sync it to B ([operations.md](operations.md#re-sync-prometheus-b-from-a)) before A's retention drops it.
 - **Related:** inhibited by RemoteWriteToAggFailing.
 
+### WorkbenchGpuIdle
+
+- **Means:** a workbench (notebook) kept the GPUs it holds less than 5% busy for 2 hours; nobody else can use them.
+- **Severity:** warning, for 2h.
+- **First checks:** clients dashboard, `/d/gpu-clients/gpu-clients?var-client=<client>` ("Which GPUs each team holds", Workload = workbench).
+  `oc -n <namespace> get notebook <workbench>`.
+- **Likely causes:** a workbench left running after the work ended; idle culling (OpenShift AI dashboard, cluster settings) is off or longer than 2 hours.
+- **What to do:** ask the owner to stop the workbench (OpenShift AI dashboard, or `oc -n <namespace> annotate notebook <workbench> kubeflow-resource-stopped=$(date -u +%FT%TZ)`); enable idle culling.
+- **Related:** inhibits ClientGpuIdle (workload_type workbench) of the same client; inhibited by KubeStateMetricsDown.
+
 ## Platform
 
 ### GpuModelCapacity
@@ -510,6 +559,16 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Likely causes:** a repair that was finished but not uncordoned; a stuck upgrade.
 - **What to do:** uncordon the node if the work is done (`oc adm uncordon <node>`), or finish the repair.
 - **Related:** none in the inhibit list.
+
+### RhoaiComponentNotReady
+
+- **Means:** a component the DataScienceCluster manages (KServe, Workbenches, Ray, Trainer, ModelRegistry, TrustyAI, AIPipelines, ModelsAsAService, ...) has had its `<Component>Ready` condition False for 15 minutes. Removed components never alert.
+- **Severity:** warning, for 15m.
+- **First checks:** serving dashboard, row "OpenShift AI and MaaS" (the reason column). `oc get dsc -o yaml` (the condition message);
+  `oc -n redhat-ods-operator logs deploy/rhods-operator`; `oc -n redhat-ods-applications get pods`.
+- **Likely causes:** a missing dependency operator (for example Red Hat Connectivity Link for MaaS and llm-d, Kueue), a component pod that crashes, an upgrade in progress.
+- **What to do:** install or fix what the condition message names, or set the component to Removed if it is not used.
+- **Related:** InferenceServiceNotReady when the KServe component is the cause.
 
 ## Monitoring
 
