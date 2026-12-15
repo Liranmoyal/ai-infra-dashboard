@@ -7,7 +7,8 @@
 #     allowlist), kube_pod_status_unschedulable, kube_pod_container_resource_requests
 #                                                             -> KueueReservedNotAllocated
 #   up{job=...}, prometheus_remote_storage_samples_failed_total,
-#   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_start_time,
+#   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_status_ready_time, kube_pod_info,
+#   kube_pod_labels, kube_pod_container_info,
 #   prometheus_rule_evaluation_failures_total, prometheus_rule_group_iterations_missed_total,
 #   prometheus_remote_storage_samples_{retried,dropped}_total, prometheus_config_last_reload_successful,
 #   prometheus_notifications_{errors,sent,dropped}_total, prometheus_tsdb_head_samples_appended_total
@@ -160,25 +161,47 @@ groups:
           description: 'Rule group {{ $labels.rule_group }} on {{ $labels.job }} had {{ $value }} failed or missed evaluations in the last 10 minutes. Recorded series and alerts of that group have gaps; a gap at minute 0 of gpu-hourly-v1 loses a finalized hour. Check the Prometheus log for the rule error, or CPU limits if evaluations are missed.'
           dashboard: /d/serving-platform/serving-platform
 
-      # Alert: a Ready model pod has had no successful metrics scrape for 10 minutes.
-      # Model pods: KServe vLLM (vllm job), llm-d vLLM engine (llm-d) and llm-d scheduler (llm-d-epp).
-      # Pods younger than 15 minutes (loading the model) and nodes in GPU maintenance are left out.
+      # Alert: a Ready model pod has had no serving metrics for 10 minutes.
+      # Two cases: the scrape fails (up == 0 for the vllm, llm-d and llm-d-epp jobs), or the pod has no `up`
+      # series at all because service discovery never found it (a vLLM or llm-d pod from kube-state-metrics:
+      # KServe or llm-d label, a vllm or llm-d image, a GPU request, no vllm or llm-d target).
+      # PARAM: the image regex must match your vLLM runtime images (Triton and other runtimes are left out).
+      # A pod counts after it has been Ready for 5 minutes (readiness gates on the model being loaded,
+      # so there is no fixed load time to guess); nodes in GPU maintenance are left out.
       - alert: VllmMetricsMissing
         expr: |2
-              up{job=~"vllm|llm-d|llm-d-epp"} == 0
-            and on (namespace, pod)
-              kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
-            and on (namespace, pod)
-              time() - kube_pod_start_time{job="kube-state-metrics"} > 900
-          unless on (node)
-            node:gpu_maintenance:info
+                (
+                    up{job=~"vllm|llm-d|llm-d-epp"} == 0
+                  or
+                      group by (namespace, pod, node) (
+                            kube_pod_info{job="kube-state-metrics"}
+                          and on (namespace, pod)
+                            group by (namespace, pod) (
+                                kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}
+                              or
+                                kube_pod_labels{job="kube-state-metrics", label_app_kubernetes_io_part_of="llminferenceservice"}
+                            )
+                          and on (namespace, pod)
+                            group by (namespace, pod) (kube_pod_container_info{job="kube-state-metrics", image=~"(?i).*(vllm|llm-d).*"})
+                          and on (namespace, pod)
+                            kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+                      )
+                    unless on (namespace, pod)
+                      group by (namespace, pod) (up{job=~"vllm|llm-d"})
+                )
+              and on (namespace, pod)
+                kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
+              and on (namespace, pod)
+                time() - kube_pod_status_ready_time{job="kube-state-metrics"} > 300
+            unless on (node)
+              node:gpu_maintenance:info
         for: 10m
         labels:
           severity: warning
           layer: serving
         annotations:
           summary: No serving metrics from {{ $labels.namespace }}/{{ $labels.pod }}
-          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is Ready but its metrics endpoint fails. Its tokens, KV cache and latency (or, for the llm-d scheduler, its router panels) are not counted and its serving alerts cannot fire. Check the prometheus.io annotations and the metrics port; for llm-d, the HTTPS port 8000 of the engine and the metrics-reader token for the scheduler.
+          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is Ready but no serving metrics arrive from it (the scrape fails or the pod is not a scrape target at all). Its tokens, KV cache and latency (or, for the llm-d scheduler, its router panels) are not counted and its serving alerts cannot fire. Check the prometheus.io annotations and the metrics port; for llm-d, the HTTPS port 8000 of the engine and the metrics-reader token for the scheduler.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
 
       # Alert: Kueue is in use (LocalQueues exist) but its metrics do not arrive.

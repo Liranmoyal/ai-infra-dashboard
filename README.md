@@ -126,6 +126,8 @@ Lines marked `PARAM` in `manifests/base/config/`:
 
 Thresholds: `ClientGpuIdle` uses `idle_threshold` 0.05 and `idle_for` 2h. They are placeholders for the team to decide; they are in `rules/alerts.rules.yaml` and, for the tests, `rules/tests/alerts.test.yaml`.
 
+Serving alerts are in `rules/serving.rules.yaml`. The success target (`serving:slo:ratio`, 99%) and the latency target (`serving:latency_slo:ratio`, 95%; the 2.5 s and 0.1 s limits are `le` literals in the two `*_good` records) are constants at the top of that file. `VllmMetricsMissing` also finds Ready vLLM and llm-d pods that have no `up` series, by image name: change the `vllm|llm-d` image regex in `rules/health.rules.yaml` if your runtime image has another name. The `llm-d-epp` job drops the request-body label `model_name` and fails the scrape above 5000 series.
+
 ## Label namespaces by client
 
 Usage is attributed to a client in this order: namespace label `client`, else annotation `openshift.io/requester` on the namespace, else `client="unattributed"`. Set the label on every namespace that runs GPU workloads:

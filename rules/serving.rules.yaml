@@ -1,0 +1,247 @@
+# Model serving alerts (evaluated on Prometheus A): queue, preemption, error and
+# latency SLOs for vLLM, and the llm-d router (endpoint picker, EPP).
+# SLO targets are two recorded constants at the top of the group: change them
+# there. The latency bucket edges (le="2.5" for the first token, le="0.1" between
+# tokens) are literals in the two *_good records; they must be an `le` that
+# exists in the vLLM histograms (see fixtures/vllm.prom).
+# Raw inputs read here:
+#   vllm:num_requests_waiting_by_reason, vllm:num_preemptions_total,
+#   vllm:request_success_total, vllm:time_to_first_token_seconds_bucket,
+#   vllm:inter_token_latency_seconds_bucket (jobs vllm and llm-d)
+#   llm_d_epp_request_total, llm_d_epp_request_error_total, llm_d_epp_ready_endpoints (job llm-d-epp)
+#   namespace:client:info (dashboard.rules.yaml)
+# Nothing here is hidden by another alert: each signal fires on its own.
+groups:
+  - name: serving
+    interval: 1m
+    rules:
+      # What share of finished requests must end without an engine error? 99%.
+      # The error budget (1 - this) is what ServingErrorBudgetBurn spends.
+      - record: serving:slo:ratio
+        expr: |
+          vector(0.99)
+
+      # What share of requests must meet a latency target (first token under 2.5 s, gap between tokens under 0.1 s)? 95%.
+      - record: serving:latency_slo:ratio
+        expr: |
+          vector(0.95)
+
+      # How many requests wait for capacity in each vLLM pod, and whose pod is it?
+      # reason="deferred" (held back on purpose, for example by a dependency) is not a capacity problem and is left out.
+      - record: pod:vllm_queued:count
+        expr: |2
+              sum by (namespace, pod, model_name) (vllm:num_requests_waiting_by_reason{reason="capacity"})
+            * on (namespace) group_left (client)
+              (
+                  topk by (namespace) (1, namespace:client:info)
+                or on (namespace)
+                  label_replace(group by (namespace) (vllm:num_requests_waiting_by_reason), "client", "unattributed", "", "")
+              )
+
+      # What share of finished requests of each model ended with an engine error in the last 5 minutes?
+      # finished_reason="abort" (client left) and "length" or "stop" are not errors.
+      - record: serving:request_errors:ratio_rate5m
+        expr: |2
+              sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[5m]))
+            /
+              sum by (namespace, model_name) (rate(vllm:request_success_total[5m]))
+
+      # What share of finished requests of each model ended with an engine error in the last 30 minutes?
+      - record: serving:request_errors:ratio_rate30m
+        expr: |2
+              sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[30m]))
+            /
+              sum by (namespace, model_name) (rate(vllm:request_success_total[30m]))
+
+      # What share of finished requests of each model ended with an engine error in the last hour?
+      - record: serving:request_errors:ratio_rate1h
+        expr: |2
+              sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[1h]))
+            /
+              sum by (namespace, model_name) (rate(vllm:request_success_total[1h]))
+
+      # What share of finished requests of each model ended with an engine error in the last 2 hours?
+      - record: serving:request_errors:ratio_rate2h
+        expr: |2
+              sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[2h]))
+            /
+              sum by (namespace, model_name) (rate(vllm:request_success_total[2h]))
+
+      # What share of finished requests of each model ended with an engine error in the last 6 hours?
+      - record: serving:request_errors:ratio_rate6h
+        expr: |2
+              sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[6h]))
+            /
+              sum by (namespace, model_name) (rate(vllm:request_success_total[6h]))
+
+      # What share of finished requests of each model ended with an engine error in the last day?
+      - record: serving:request_errors:ratio_rate1d
+        expr: |2
+              sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[1d]))
+            /
+              sum by (namespace, model_name) (rate(vllm:request_success_total[1d]))
+
+      # How many requests did each model finish in the last hour? The burn alerts need 20, so a single error on a quiet model does not page.
+      - record: serving:requests_finished:increase1h
+        expr: |
+          sum by (namespace, model_name) (increase(vllm:request_success_total[1h]))
+
+      # Which models burn the error budget fast enough to page, and at what error ratio?
+      # Google SRE workbook: 14.4x the allowed error ratio over 1h and 5m (budget of 30 days gone in 2 days),
+      # or 6x over 6h and 30m (gone in 5 days). Both windows must exceed it: the long one proves it is sustained,
+      # the short one proves it is still happening.
+      - record: serving:error_burn_page:ratio
+        expr: |2
+                (
+                  (
+                      serving:request_errors:ratio_rate1h > on () group_left () (14.4 * (1 - serving:slo:ratio))
+                    and
+                      serving:request_errors:ratio_rate5m > on () group_left () (14.4 * (1 - serving:slo:ratio))
+                  )
+                or
+                  (
+                      serving:request_errors:ratio_rate6h > on () group_left () (6 * (1 - serving:slo:ratio))
+                    and
+                      serving:request_errors:ratio_rate30m > on () group_left () (6 * (1 - serving:slo:ratio))
+                  )
+                )
+            and on (namespace, model_name)
+              serving:requests_finished:increase1h >= 20
+
+      # What share of requests of each model got their first token within 2.5 seconds in the last 30 minutes?
+      # Empty when the model finished fewer than 20 requests in that time.
+      - record: serving:ttft_good:ratio_rate30m
+        expr: |2
+              sum by (namespace, model_name) (rate(vllm:time_to_first_token_seconds_bucket{le="2.5"}[30m]))
+            /
+              (sum by (namespace, model_name) (rate(vllm:time_to_first_token_seconds_bucket{le="+Inf"}[30m])) > 20 / 1800)
+
+      # What share of generated tokens of each model came within 0.1 seconds of the previous one in the last 30 minutes?
+      # Empty when the model generated fewer than 20 tokens in that time.
+      - record: serving:itl_good:ratio_rate30m
+        expr: |2
+              sum by (namespace, model_name) (rate(vllm:inter_token_latency_seconds_bucket{le="0.1"}[30m]))
+            /
+              (sum by (namespace, model_name) (rate(vllm:inter_token_latency_seconds_bucket{le="+Inf"}[30m])) > 20 / 1800)
+
+      # What share of the llm-d router's requests failed on the server side in the last 10 minutes?
+      # Client errors (BadRequest, BadConfiguration: a wrong body or an unknown model) are left out of the
+      # errors. Summed per namespace, so request-body labels (model_name, target_model_name) never multiply series.
+      - record: llmd:epp_errors:ratio_rate10m
+        expr: |2
+              sum by (namespace) (rate(llm_d_epp_request_error_total{error_code!~"BadRequest|BadConfiguration"}[10m]))
+            /
+              (sum by (namespace) (rate(llm_d_epp_request_total[10m])) > 0)
+
+      # Alert: requests wait for capacity in a vLLM pod, whatever the KV cache level.
+      - alert: VllmSaturated
+        expr: |
+          pod:vllm_queued:count > 0
+        for: 10m
+        labels:
+          severity: critical
+          layer: serving
+        annotations:
+          summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} has a request queue
+          description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) has had {{ $value }} requests waiting for capacity for 10 minutes. Users see slow answers. Add replicas, or raise max concurrency (max_num_seqs) if the GPU has room.
+          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
+
+      # Alert: vLLM keeps preempting requests (evicting them from the KV cache to recompute later).
+      - alert: VllmPreempting
+        expr: |
+          sum by (namespace, pod, model_name) (rate(vllm:num_preemptions_total[5m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} keeps preempting requests
+          description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} has preempted requests ({{ $value | humanize }} per second) in every 5 minutes for 15 minutes. The KV cache is too small for the load, so work is recomputed and answers slow down. Add replicas, lower max_model_len or max_num_seqs, or give the pod more GPU memory.
+          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
+
+      # Alert: a model fails requests so fast that its 99% success target is gone within days (page), or within a week (ticket).
+      - alert: ServingErrorBudgetBurn
+        expr: |
+          serving:error_burn_page:ratio
+        for: 2m
+        labels:
+          severity: critical
+          layer: serving
+        annotations:
+          summary: Model {{ $labels.model_name }} in {{ $labels.namespace }} burns its error budget fast
+          description: '{{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} end with an engine error (finished_reason="error"), at least 6 times the share the success target allows. Check the pod logs for CUDA or out-of-memory errors.'
+          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
+      # Alert: a model fails requests slowly but steadily (3x the allowed error ratio over a day), not yet bad enough to page.
+      - alert: ServingErrorBudgetBurn
+        expr: |2
+                (
+                    serving:request_errors:ratio_rate1d > on () group_left () (3 * (1 - serving:slo:ratio))
+                  and
+                    serving:request_errors:ratio_rate2h > on () group_left () (3 * (1 - serving:slo:ratio))
+                )
+              and on (namespace, model_name)
+                serving:requests_finished:increase1h >= 20
+            unless on (namespace, model_name)
+              serving:error_burn_page:ratio
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: Model {{ $labels.model_name }} in {{ $labels.namespace }} slowly burns its error budget
+          description: '{{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} ended with an engine error over the last day, at least 3 times the share the success target allows. Not yet a page, but the monthly budget will be gone within about 10 days. Check the pod logs.'
+          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
+
+      # Alert: a model's first token is too slow for too many requests.
+      - alert: VllmTtftSlo
+        expr: |
+          serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: Model {{ $labels.model_name }} in {{ $labels.namespace }} is slow to start answering
+          description: Only {{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} got their first token within 2.5 seconds in the last 30 minutes (target 95%). Look for a queue (VllmSaturated), long prompts, or too few replicas.
+          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
+
+      # Alert: a model generates tokens too slowly for too many requests.
+      - alert: VllmInterTokenLatencySlo
+        expr: |
+          serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: Model {{ $labels.model_name }} in {{ $labels.namespace }} streams answers slowly
+          description: Only {{ $value | humanizePercentage }} of the tokens of model {{ $labels.model_name }} in {{ $labels.namespace }} came within 0.1 seconds of the previous token in the last 30 minutes (target 95%). The GPU is overloaded by too many parallel requests; add replicas or lower max concurrency.
+          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
+
+      # Alert: an llm-d router (endpoint picker) has no ready model server to send requests to.
+      - alert: LlmdEppNoReadyEndpoints
+        expr: |
+          max by (namespace, name) (llm_d_epp_ready_endpoints) == 0
+        for: 2m
+        labels:
+          severity: critical
+          layer: serving
+        annotations:
+          summary: llm-d pool {{ $labels.name }} in {{ $labels.namespace }} has no ready endpoints
+          description: The router of InferencePool {{ $labels.name }} in {{ $labels.namespace }} sees no ready model server, so every request to it fails. Check that the engine pods are Ready and match the pool selector.
+          dashboard: /d/serving-platform/serving-platform?var-llmd_ns={{ $labels.namespace }}
+
+      # Alert: the llm-d router fails requests on the server side.
+      - alert: LlmdEppErrors
+        expr: |2
+              llmd:epp_errors:ratio_rate10m > 0.05
+            and
+              sum by (namespace) (rate(llm_d_epp_request_total[10m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: llm-d router in {{ $labels.namespace }} fails {{ $value | humanizePercentage }} of its requests
+          description: More than 5% of the requests to the llm-d router in {{ $labels.namespace }} failed with a server-side error code in the last 10 minutes (client errors such as BadRequest are not counted). See the error codes in the router panel of the serving dashboard, then the router and engine logs.
+          dashboard: /d/serving-platform/serving-platform?var-llmd_ns={{ $labels.namespace }}

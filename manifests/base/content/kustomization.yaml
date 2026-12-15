@@ -13,6 +13,7 @@ configMapGenerator:
       - ../../../rules/dashboard.rules.yaml
       - ../../../rules/health.rules.yaml
       - ../../../rules/hourly.rules.yaml
+      - ../../../rules/serving.rules.yaml
   # Prometheus B's own rules (rules/agg/), never loaded by A.
   - name: prometheus-agg-rules
     files:

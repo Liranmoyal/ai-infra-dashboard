@@ -10,7 +10,7 @@ import os
 import re
 import sys
 
-RULE_FILES = ["attribution", "hourly", "dashboard", "capacity", "health", "alerts", "agg/finalized"]  # order of the guide
+RULE_FILES = ["attribution", "hourly", "dashboard", "capacity", "health", "serving", "alerts", "agg/finalized"]  # order of the guide
 
 INTRO = """# PromQL guide: GPU usage accounting
 
@@ -78,7 +78,8 @@ To change one: edit its `vector(...)`, run `make check` (the tests in `rules/tes
 | KueueWorkloadsEvicted | info, at once | - | Evictions in the last hour are the signal; preemption is by design. |
 | KueueQuotaIdle | 2h | - | As GpuFleetFullButIdle. |
 | GpuMemoryUsage | 15m | 15m | Memory peaks during a step are normal. |
-| VllmSaturated | - | 10m | Waiting or preempted requests for 10 minutes hurt users. |
+| VllmSaturated | - | 10m | Requests waiting for capacity for 10 minutes hurt users. |
+| VllmPreempting | 15m | - | One preemption burst is normal; preemption in every window is not. |
 | GpuTemperature | 10m | 5m | Close to slowdown needs action fast. |
 | GpuClockThrottle | 5m | 5m | A fault reason that stays is not a blip. |
 | PrometheusStorage | 30m | 15m | Disk fills slowly; near full, act fast. |
@@ -157,7 +158,7 @@ problem. Tests are in `rules/tests/`.
 | GPU at its power limit | SW power cap under load is normal | Clock event reasons HW slowdown, power brake, thermal | GpuClockThrottle; test `test_temperature_and_clock_throttle` (power cap stays quiet) |
 | GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature (a critical throttle inhibits it in Alertmanager); test `test_temperature_and_clock_throttle` |
 | Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
-| KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated (KV high alone: dashboard only); test `test_vllm_kv_cache_needs_waiting_or_preemption` |
+| KV cache usage high | vLLM fills the cache under concurrency | Requests waiting for capacity, or preemptions | VllmSaturated (queue) and VllmPreempting, each on its own; KV high alone: dashboard only; test `test_vllm_queue_and_preemption_are_independent_signals` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
 | XID error | XIDs 13, 31, 43, 45, 94, 109, 137 hit one application; 108 and 147 are IGNORE in NVIDIA's catalog | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); tests `test_xid_alerts_by_cause`, `test_xid_tiers_by_catalog` |
 | Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod unschedulable 15m while pods outside Kueue hold GPUs (an image pull does not count) | KueueReservedNotAllocated; tests `test_kueue_reserved_not_allocated_only_unschedulable`, `test_kueue_reserved_not_allocated_needs_a_non_kueue_holder` (health) |
@@ -506,15 +507,6 @@ EXPLAIN = {
     "gpu:fb_used:ratio": dict(
         steps=["`gpu:fb_used:bytes / on (UUID) group_left () max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES > 0)`."],
         labels="all DCGM labels", pitfalls="vLLM fills most memory on purpose; GpuMemoryUsage leaves vLLM pods out."),
-    "pod:vllm_kv_cache_usage:ratio": dict(
-        steps=["`max by (namespace, pod, model_name) (vllm:kv_cache_usage_perc)`: 0 to 1 despite the name.",
-               "`* on (namespace) group_left (client) (namespace:client:info or ... \"unattributed\")`: owner."],
-        labels="namespace, pod, model_name, client", pitfalls="Full under concurrency is normal; see pod:vllm_saturated:info."),
-    "pod:vllm_saturated:info": dict(
-        steps=["`sum by (...) (vllm:num_requests_waiting) > 0`: requests wait,",
-               "`or sum by (...) (increase(vllm:num_preemptions_total[5m])) > 0`: or requests were preempted.",
-               "`group by (...)`: value 1."],
-        labels="namespace, pod, model_name", pitfalls="The real saturation signal; KV usage alone is not."),
     "gpu:temperature_to_slowdown:ratio": dict(
         steps=["`DCGM_FI_DEV_GPU_TEMP_CELSIUS / on (UUID) group_left () max by (UUID) (..._SLOWDOWN_CELSIUS > 0)`.",
                "`or ... / (max by (UUID) (..._TEMP_CELSIUS) + max by (UUID) (..._TEMP_MARGIN_CELSIUS) > 0)`: a GPU "
@@ -588,10 +580,6 @@ EXPLAIN = {
         labels="DCGM labels plus namespace, pod, client, workload_type, model",
         pitfalls="vLLM reserves memory by design. A non-vLLM runtime that carries prometheus.io annotations is a "
                  "vllm-job target and is left out too."),
-    "VllmSaturated": dict(
-        steps=["`pod:vllm_kv_cache_usage:ratio >= critical` `and on (...) pod:vllm_saturated:info`. `for: 10m`."],
-        labels="namespace, pod, model_name, client", pitfalls="KV high alone does not alert (normal under load); "
-                                                         "the serving dashboard shows KV cache usage per pod."),
     "GpuClockThrottle": dict(
         steps=["Critical: gpu:clocks_event_fault:info with reason hw_slowdown or hw_power_brake.",
                "Warning: any other fault reason, `unless on (UUID)` a critical one. Joined to gpu:owner:info. `for: 5m`."],
@@ -667,9 +655,68 @@ EXPLAIN = {
         pitfalls="Critical at once (no `for`): a miss at minute 0 of gpu-hourly-v1 loses a finalized hour for good. "
                  "Fires for 10 minutes after a single failure. B's numbers come through A's prometheus-agg scrape."),
     "VllmMetricsMissing": dict(
-        steps=["`up{job=\"vllm\"} == 0` `and on (namespace, pod)` Ready `and` older than 15 minutes "
-               "(`time() - kube_pod_start_time > 900`), `unless on (node) node:gpu_maintenance:info`. `for: 10m`."],
-        labels="job, instance, namespace, pod, node", pitfalls="The vllm job scrapes every KServe runtime pod."),
+        steps=["`up{job=~\"vllm|llm-d|llm-d-epp\"} == 0`: the scrape fails,",
+               "`or` a vLLM or llm-d pod known from kube-state-metrics (KServe or llm-d label, a vllm or llm-d image, "
+               "a GPU request) `unless on (namespace, pod)` it has an `up` series: service discovery never found it.",
+               "`and on (namespace, pod)` Ready for more than 5 minutes (`time() - kube_pod_status_ready_time > 300`; "
+               "readiness gates on the model being loaded), `unless on (node) node:gpu_maintenance:info`. `for: 10m`."],
+        labels="up case: job, instance, namespace, pod, node; no-up case: namespace, pod, node",
+        pitfalls="The image regex is a PARAM: a vLLM runtime image without vllm or llm-d in its name is only covered "
+                 "while it has an up series. Triton and other runtimes are left out of the no-up case."),
+    "serving:slo:ratio": dict(
+        steps=["`vector(0.99)`: the success target of served requests; the error budget is `1 - this`."],
+        labels="none", pitfalls="One constant for every model. Change it here only."),
+    "serving:latency_slo:ratio": dict(
+        steps=["`vector(0.95)`: the share of requests that must meet the first-token and inter-token targets."],
+        labels="none", pitfalls="The time targets (2.5 s, 0.1 s) are the `le` literals in the two *_good records."),
+    "pod:vllm_queued:count": dict(
+        steps=["`sum by (...) (vllm:num_requests_waiting_by_reason{reason=\"capacity\"})`: requests waiting for capacity.",
+               "`* on (namespace) group_left (client) (namespace:client:info or ... \"unattributed\")`: owner."],
+        labels="namespace, pod, model_name, client", pitfalls="reason=\"deferred\" (held back on purpose) is left out."),
+    "serving:requests_finished:increase1h": dict(
+        steps=["`sum by (namespace, model_name) (increase(vllm:request_success_total[1h]))`: all finished reasons."],
+        labels="namespace, model_name", pitfalls="The burn alerts need 20 requests, so a quiet model cannot page on one error."),
+    "serving:error_burn_page:ratio": dict(
+        steps=["1h and 5m error ratios both above 14.4 times the budget, `or` 6h and 30m both above 6 times "
+               "(Google SRE workbook).",
+               "`and on (namespace, model_name) serving:requests_finished:increase1h >= 20`."],
+        labels="namespace, model_name", pitfalls="The value is the ratio of the first window pair that matched."),
+    "serving:ttft_good:ratio_rate30m": dict(
+        steps=["`rate(..._bucket{le=\"2.5\"}[30m])` over `rate(..._bucket{le=\"+Inf\"}[30m])`, per model.",
+               "The denominator is kept only above 20 requests in 30 minutes, so an idle model has no value."],
+        labels="namespace, model_name", pitfalls="The `le` literal must exist in the histogram; 2.5 does in vLLM 0.35."),
+    "serving:itl_good:ratio_rate30m": dict(
+        steps=["Same as the first-token record on `vllm:inter_token_latency_seconds_bucket` with `le=\"0.1\"`."],
+        labels="namespace, model_name", pitfalls="Counts tokens, not requests."),
+    "llmd:epp_errors:ratio_rate10m": dict(
+        steps=["`sum by (namespace) (rate(llm_d_epp_request_error_total{error_code!~\"BadRequest|BadConfiguration\"}[10m]))`"
+               " over `sum by (namespace) (rate(llm_d_epp_request_total[10m]))`."],
+        labels="namespace", pitfalls="Client errors are out of the numerator only; model_name labels are summed away."),
+    "VllmSaturated": dict(
+        steps=["`pod:vllm_queued:count > 0`. `for: 10m`."],
+        labels="namespace, pod, model_name, client",
+        pitfalls="Fires at any KV cache level (a queue at 60% KV is a queue). A full KV cache alone does not alert; "
+                 "the serving dashboard shows it."),
+    "VllmPreempting": dict(
+        steps=["`sum by (...) (rate(vllm:num_preemptions_total[5m])) > 0`. `for: 15m`."],
+        labels="namespace, pod, model_name", pitfalls="A single preemption burst is quiet; it must recur for 15 minutes."),
+    "ServingErrorBudgetBurn": dict(
+        steps=["Critical: `serving:error_burn_page:ratio`. `for: 2m`.",
+               "Warning: 1d and 2h error ratios both above 3 times the budget, 20 requests in the last hour, "
+               "`unless on (namespace, model_name)` the critical condition. `for: 15m`."],
+        labels="namespace, model_name", pitfalls="finished_reason=\"abort\" (client left) is not an error."),
+    "VllmTtftSlo": dict(
+        steps=["`serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`."],
+        labels="namespace, model_name", pitfalls="Quiet for a model with under 20 requests in 30 minutes."),
+    "VllmInterTokenLatencySlo": dict(
+        steps=["`serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`."],
+        labels="namespace, model_name", pitfalls="Quiet for a model that generates almost no tokens."),
+    "LlmdEppNoReadyEndpoints": dict(
+        steps=["`max by (namespace, name) (llm_d_epp_ready_endpoints) == 0`. `for: 2m`."],
+        labels="namespace, name", pitfalls="A router that is down has no series; VllmMetricsMissing covers that."),
+    "LlmdEppErrors": dict(
+        steps=["`llmd:epp_errors:ratio_rate10m > 0.05` `and` more than 0.1 requests per second. `for: 10m`."],
+        labels="namespace", pitfalls="BadRequest and BadConfiguration are client errors and never count."),
     "KueueMetricsMissing": dict(
         steps=["`group(ocpai_localqueue_info) unless on () max(up{job=\"kueue\"}) == 1`: LocalQueues exist but no "
                "healthy Kueue target. `for: 15m`."],
@@ -792,6 +839,13 @@ EXPLAIN = {
         pitfalls="Fires alone when A evaluated the hour but it never reached B (B down at hh:00, then A restarted). "
                  "Re-sync the hour from A while A still keeps it (README)."),
 }
+
+
+for _w in ("5m", "30m", "1h", "2h", "6h", "1d"):
+    EXPLAIN[f"serving:request_errors:ratio_rate{_w}"] = dict(
+        steps=[f"`sum by (namespace, model_name) (rate(vllm:request_success_total{{finished_reason=\"error\"}}[{_w}]))` "
+               f"over `sum by (namespace, model_name) (rate(vllm:request_success_total[{_w}]))`."],
+        labels="namespace, model_name", pitfalls="Empty without traffic. Aborts (client left) count as finished, not as errors.")
 
 
 def parse(path):
