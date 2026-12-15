@@ -1,0 +1,88 @@
+# Daily CSI snapshot of Prometheus B's volume; keeps the newest KEEP snapshots it made (label below).
+# A run succeeds only when the new snapshot is readyToUse; older snapshots are deleted only after that.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: prometheus-agg-backup
+  labels: {app: prometheus-agg-backup}
+spec:
+  schedule: "30 2 * * *" # away from hh:00, when the hourly series are finalized
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: {app: prometheus-agg-backup}
+        spec:
+          serviceAccountName: prometheus-agg-backup
+          restartPolicy: Never
+          containers:
+            - name: snapshot
+              image: registry.redhat.io/openshift4/ose-cli-rhel9:v4.20@sha256:fa63882c54702ea3fd613e34a613122b31de965b119d6baa5f762fe31a0489f4
+              envFrom:
+                - configMapRef: {name: agg-backup-params}
+              env:
+                - {name: HOME, value: /tmp} # oc writes its discovery cache under $HOME
+              command: [bash, -euo, pipefail, -c]
+              args:
+                - |
+                  [ "$KEEP" -ge 1 ] || { echo "KEEP must be 1 or more, got '$KEEP'" >&2; exit 1; }
+                  label=app.kubernetes.io/managed-by=prometheus-agg-backup
+                  name=prometheus-agg-$(date -u +%Y%m%d-%H%M%S)
+                  oc create -f - <<EOF
+                  apiVersion: snapshot.storage.k8s.io/v1
+                  kind: VolumeSnapshot
+                  metadata:
+                    name: $name
+                    labels: {app.kubernetes.io/managed-by: prometheus-agg-backup}
+                  spec:
+                    volumeSnapshotClassName: $SNAPSHOT_CLASS
+                    source: {persistentVolumeClaimName: data-prometheus-agg-0}
+                  EOF
+                  oc wait "volumesnapshot/$name" --for=jsonpath='{.status.readyToUse}'=true --timeout=50m
+                  oc get volumesnapshot -l "$label" --sort-by=.metadata.creationTimestamp -o name |
+                    head -n "-$KEEP" | xargs -r oc delete
+              resources:
+                requests: {cpu: 10m, memory: 64Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: tmp
+              emptyDir: {}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus-agg-backup
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-agg-backup
+rules:
+  # get and watch for `oc wait`; the job deletes only snapshots carrying its label.
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: [create, get, list, watch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-agg-backup
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus-agg-backup
+subjects:
+  - kind: ServiceAccount
+    name: prometheus-agg-backup

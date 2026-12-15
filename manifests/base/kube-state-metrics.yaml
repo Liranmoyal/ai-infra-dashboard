@@ -18,7 +18,7 @@ spec:
           args:
             - --port=8080
             - --telemetry-port=8081
-            - --resources=namespaces,pods,nodes,persistentvolumeclaims
+            - --resources=namespaces,pods,nodes,persistentvolumeclaims,cronjobs
             - --metric-labels-allowlist=namespaces=[client],nodes=[nvidia.com/gpu.product,nvidia.com/gpu.count,nvidia.com/gpu.memory,node.kubernetes.io/instance-type,nvidia.com/gpu-driver-upgrade-state],pods=[serving.kserve.io/inferenceservice,app.kubernetes.io/part-of,app.kubernetes.io/name,notebook-name,kueue.x-k8s.io/cluster-queue-name]
             - --metric-annotations-allowlist=namespaces=[openshift.io/requester],pods=[serving.kserve.io/storage-initializer-sourceuri]
             - --custom-resource-state-config-file=/etc/ksm/crs.yaml

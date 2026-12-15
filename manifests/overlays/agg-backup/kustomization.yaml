@@ -1,0 +1,16 @@
+# Optional: the base plus a daily CSI VolumeSnapshot of Prometheus B's volume (data-prometheus-agg-0).
+# Needs a storage class with a CSI snapshot driver. Install it instead of the base (edit params.env first):
+#   kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/overlays/agg-backup | oc apply --server-side -f -
+# PrometheusAggBackupStale (rules/health.rules.yaml) fires when the last successful run is older than 26 hours.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ai-infra-monitoring
+
+resources:
+  - ../../base
+  - cronjob.yaml
+
+configMapGenerator:
+  - name: agg-backup-params
+    envs:
+      - params.env
