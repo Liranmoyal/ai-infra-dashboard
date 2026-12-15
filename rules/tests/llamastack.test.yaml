@@ -1,0 +1,42 @@
+# Llama Stack and Guardrails alerts. namespace:client:info is given as input.
+rule_files:
+  - ../llamastack.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: test_not_ready_fires_after_15m_ready_does_not
+    interval: 1m
+    input_series:
+      - series: 'namespace:client:info{namespace="team-a", client="demo-team", attribution_source="label"}'
+        values: '1x30'
+      - series: 'ocpai_llamastackdistribution_info{job="kube-state-metrics", namespace="team-a", name="stuck", phase="Initializing"}'
+        values: '1x30'
+      - series: 'ocpai_llamastackdistribution_info{job="kube-state-metrics", namespace="team-a", name="fine", phase="Ready"}'
+        values: '1x30'
+      - series: 'ocpai_guardrailsorchestrator_info{job="kube-state-metrics", namespace="no-owner", name="gorch", phase="Failed"}'
+        values: '1x30'
+      - series: 'ocpai_guardrailsorchestrator_info{job="kube-state-metrics", namespace="team-a", name="gorch-ok", phase="Ready"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LlamaStackNotReady
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: LlamaStackNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: serving, namespace: team-a, name: stuck, phase: Initializing, client: demo-team}
+            exp_annotations:
+              summary: Llama Stack distribution team-a/stuck is not Ready
+              description: Llama Stack distribution team-a/stuck (client demo-team) has had phase "Initializing" for 15 minutes.
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llamastacknotready
+      - eval_time: 20m
+        alertname: GuardrailsOrchestratorNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, layer: serving, namespace: no-owner, name: gorch, phase: Failed, client: unattributed}
+            exp_annotations:
+              summary: Guardrails Orchestrator no-owner/gorch is not Ready
+              description: Guardrails Orchestrator no-owner/gorch (client unattributed) has had phase "Failed" for 15 minutes.
+              dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#guardrailsorchestratornotready

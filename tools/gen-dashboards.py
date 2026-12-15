@@ -208,6 +208,7 @@ PANEL_HELP = {
     "Waiting line per pod": "Requests waiting in each vLLM pod. Above 0 for long = that pod needs capacity.",
     "Model servers behind the router": "Model server endpoints the llm-d router can use. 0 = nothing can be served.",
     "Router traffic and rejections": "Requests per second through the llm-d router, and router errors.",
+    "Llama Stack and Guardrails status": "Phase of each Llama Stack distribution and Guardrails Orchestrator, with its client.",
     "Router delay": "End-to-end request time through the llm-d router (p50, p95, p99).",
     "GPU Operator ready": READY_HELP,
     "GPU driver ready": READY_HELP,
@@ -999,6 +1000,15 @@ def serving_platform():
     L.add(ts("Router delay",
              quantiles("llm_d_epp_request_duration_seconds", "target_model_name", LSEL), "", "s",
              noValue=no_llmd), 9, 8)
+
+    L.row("Llama Stack and Guardrails", collapsed=True)
+    L.add(table("Llama Stack and Guardrails status", [
+        t("llamastack:distribution_phase:info", ref="A", instant=True, fmt="table"),
+        t("guardrails:orchestrator_phase:info", ref="B", instant=True, fmt="table")],
+        {"client": "Client", "namespace": "Namespace", "name": "Name", "phase": "Phase"},
+        "One row per LlamaStackDistribution and GuardrailsOrchestrator (phase from the custom resource). Neither product exposes Prometheus metrics, so request and blocked counts are not shown; "
+        "their detector and model pods appear in the vLLM panels and GPU attribution like any model.",
+        merge=False, noValue="Llama Stack not detected / Guardrails not detected"), 24, 7)
 
     L.row("GPU and system errors (logs)", collapsed=True)
     log_stat = {"thresholds": {"mode": "absolute", "steps": TXT}, "color": {"mode": "thresholds"}}

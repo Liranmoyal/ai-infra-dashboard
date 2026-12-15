@@ -3120,6 +3120,109 @@
     },
     {
       "type": "row",
+      "title": "Llama Stack and Guardrails",
+      "collapsed": true,
+      "panels": [
+        {
+          "type": "table",
+          "title": "Llama Stack and Guardrails status",
+          "description": "Phase of each Llama Stack distribution and Guardrails Orchestrator, with its client. One row per LlamaStackDistribution and GuardrailsOrchestrator (phase from the custom resource). Neither product exposes Prometheus metrics, so request and blocked counts are not shown; their detector and model pods appear in the vLLM panels and GPU attribution like any model.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "llamastack:distribution_phase:info",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "guardrails:orchestrator_phase:info",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "Llama Stack not detected / Guardrails not detected",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "client",
+                    "namespace",
+                    "name",
+                    "phase"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "renameByName": {
+                  "client": "Client",
+                  "namespace": "Namespace",
+                  "name": "Name",
+                  "phase": "Phase"
+                },
+                "indexByName": {
+                  "client": 0,
+                  "namespace": 1,
+                  "name": 2,
+                  "phase": 3
+                }
+              }
+            }
+          ],
+          "id": 40,
+          "gridPos": {
+            "h": 7,
+            "w": 24,
+            "x": 0,
+            "y": 80
+          }
+        }
+      ],
+      "id": 39,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 79
+      }
+    },
+    {
+      "type": "row",
       "title": "GPU and system errors (logs)",
       "collapsed": true,
       "panels": [
@@ -3182,12 +3285,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 40,
+          "id": 42,
           "gridPos": {
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 80
+            "y": 88
           }
         },
         {
@@ -3312,12 +3415,12 @@
               "sort": "desc"
             }
           },
-          "id": 41,
+          "id": 43,
           "gridPos": {
             "h": 8,
             "w": 9,
             "x": 6,
-            "y": 80
+            "y": 88
           }
         },
         {
@@ -3372,12 +3475,12 @@
               "sort": "desc"
             }
           },
-          "id": 42,
+          "id": 44,
           "gridPos": {
             "h": 8,
             "w": 9,
             "x": 15,
-            "y": 80
+            "y": 88
           }
         },
         {
@@ -3567,12 +3670,12 @@
               }
             }
           ],
-          "id": 43,
+          "id": 45,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 88
+            "y": 96
           }
         },
         {
@@ -3617,12 +3720,12 @@
             "wrapLogMessage": true,
             "enableLogDetails": true
           },
-          "id": 44,
+          "id": 46,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 96
+            "y": 104
           }
         },
         {
@@ -3710,12 +3813,12 @@
               }
             }
           ],
-          "id": 45,
+          "id": 47,
           "gridPos": {
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 106
+            "y": 114
           }
         },
         {
@@ -3726,21 +3829,21 @@
             "mode": "markdown",
             "content": "From the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors); unverified, not complete. Unlisted codes count as hardware or driver, as in the XID alerts.\n\n| Xid | Meaning | Cause |\n|---|---|---|\n| 13 | Graphics engine exception | application |\n| 31 | GPU memory page fault | application |\n| 32 | Invalid or corrupted push buffer stream | hardware or driver |\n| 43 | GPU stopped processing (often an application fault) | application |\n| 45 | Preemptive cleanup after earlier errors | application |\n| 48 | Double-bit ECC error | hardware or driver |\n| 61 | Internal micro-controller breakpoint or warning | hardware or driver |\n| 62 | Internal micro-controller halt | hardware or driver |\n| 63 | ECC page retirement or row remapping event | hardware or driver |\n| 64 | ECC page retirement or row remapping failure | hardware or driver |\n| 74 | NVLink error | hardware or driver |\n| 79 | GPU has fallen off the bus | hardware or driver |\n| 92 | High single-bit ECC error rate | hardware or driver |\n| 94 | Contained ECC error | application |\n| 95 | Uncontained ECC error | hardware or driver |\n| 108 | Ignored by NVIDIA (not fatal) | ignored, no alert |\n| 109 | Context switch timeout (read with 154) | application |\n| 119 | GSP RPC timeout | hardware or driver |\n| 120 | GSP error | hardware or driver |\n| 137 | NVLink privilege error (illegal peer access) | application |\n| 144 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 145 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 146 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 147 | Ignored by NVIDIA (not fatal) | ignored, no alert |\n| 148 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 149 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 150 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 154 | GPU recovery action changed | hardware or driver |\n| 155 | Hardware or driver error (Blackwell) | hardware or driver |\n"
           },
-          "id": 46,
+          "id": 48,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 113
+            "y": 121
           }
         }
       ],
-      "id": 39,
+      "id": 41,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 79
+        "y": 87
       }
     }
   ]

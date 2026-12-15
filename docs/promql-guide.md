@@ -2941,6 +2941,94 @@ Labels out: namespace.
 
 Pitfalls: BadRequest and BadConfiguration are client errors and never count.
 
+## llamastack.rules.yaml
+
+### `llamastack:distribution_phase:info`
+
+Recording rule. Which Llama Stack distributions exist, in which phase, and whose are they?
+
+```promql
+group by (namespace, name, phase, client) (
+    ocpai_llamastackdistribution_info{job="kube-state-metrics"}
+  * on (namespace) group_left (client)
+    (
+        topk by (namespace) (1, namespace:client:info)
+      or on (namespace)
+        label_replace(group by (namespace) (ocpai_llamastackdistribution_info{job="kube-state-metrics"}), "client", "unattributed", "", "")
+    )
+)
+```
+
+How it works:
+
+- `ocpai_llamastackdistribution_info`: one series per LlamaStackDistribution, `phase` = status.phase.
+- `* on (namespace) group_left (client) namespace:client:info`: the client; `or` a fallback client="unattributed" so a namespace without owner is still listed.
+
+Labels out: namespace, name, phase, client.
+
+Pitfalls: Empty when the CRD or kube-state-metrics access is missing. No Prometheus metrics of Llama Stack itself exist.
+
+### `guardrails:orchestrator_phase:info`
+
+Recording rule. Which Guardrails Orchestrators exist, in which phase, and whose are they?
+
+```promql
+group by (namespace, name, phase, client) (
+    ocpai_guardrailsorchestrator_info{job="kube-state-metrics"}
+  * on (namespace) group_left (client)
+    (
+        topk by (namespace) (1, namespace:client:info)
+      or on (namespace)
+        label_replace(group by (namespace) (ocpai_guardrailsorchestrator_info{job="kube-state-metrics"}), "client", "unattributed", "", "")
+    )
+)
+```
+
+How it works:
+
+- `ocpai_guardrailsorchestrator_info`: one series per GuardrailsOrchestrator, `phase` = status.phase.
+- `* on (namespace) group_left (client) namespace:client:info`: the client; `or` a fallback client="unattributed".
+
+Labels out: namespace, name, phase, client.
+
+Pitfalls: Empty when the CRD is missing. The orchestrator pushes OpenTelemetry only, so no request or detector metrics exist here.
+
+### `LlamaStackNotReady`
+
+Alert (warning). Alert: a Llama Stack distribution has not been Ready for 15 minutes.
+
+```promql
+llamastack:distribution_phase:info{phase!="Ready"}
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `llamastack:distribution_phase:info{phase!="Ready"}`: any phase but Ready, including an empty one. `for: 15m`.
+
+Labels out: namespace, name, phase, client.
+
+Pitfalls: A distribution whose backing model is down stays not Ready: look at the model alerts too.
+
+### `GuardrailsOrchestratorNotReady`
+
+Alert (warning). Alert: a Guardrails Orchestrator has not been Ready for 15 minutes.
+
+```promql
+guardrails:orchestrator_phase:info{phase!="Ready"}
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `guardrails:orchestrator_phase:info{phase!="Ready"}`: any phase but Ready, including an empty one. `for: 15m`.
+
+Labels out: namespace, name, phase, client.
+
+Pitfalls: Detectors are separate models and have their own alerts; this one only reads the orchestrator CR.
+
 ## alerts.rules.yaml
 
 ### `ClientGpuIdle`
@@ -3538,7 +3626,7 @@ inhibit_rules:
 | Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked, KueueAdmissionWaitHigh | KueueReservedNotAllocated, KueueWorkloadsEvicted | KueueMetricsMissing | KueueQuotaIdle |
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy, each GPU; Real work done, each GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
-| Serving | dashboard only: Model memory use per pod (KV cache) | VllmSaturated | dashboard only: Answers: finished, cut short, failed | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
+| Serving | dashboard only: Model memory use per pod (KV cache) | VllmSaturated | dashboard only: Answers: finished, cut short, failed | VllmMetricsMissing, LlamaStackNotReady, GuardrailsOrchestratorNotReady | ClientGpuIdle (workload_type inference) |
 | Client / budget | KueueQuotaUsage | KueueClientBlocked | NamespaceWithoutOwner, GpuSharedByMultiplePods, GpuResourceNotCounted | FinalizedHourMissing, FinalizedHourMissingInAgg | ClientGpuIdle, KueueQuotaIdle |
 | Monitoring | PrometheusStorage | RemoteWriteToAggFailing (pending samples) | RemoteWriteToAggFailing (failed, retried, dropped samples), PrometheusRuleFailures, PrometheusNotificationsFailing | KubeStateMetricsDown, PrometheusBadConfig, PrometheusNotIngesting, PrometheusAggBackupStale, AiInfraWatchdog, AiInfraWatchdogAgg | gap: nothing to waste |
 

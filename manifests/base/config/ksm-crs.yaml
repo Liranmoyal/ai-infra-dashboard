@@ -18,3 +18,34 @@ spec:
             info:
               labelsFromPath:
                 cluster_queue: [spec, clusterQueue]
+
+    # Llama Stack (llamastack.io v1alpha1, Llama Stack K8s operator) and the TrustyAI Guardrails Orchestrator
+    # (trustyai.opendatahub.io v1alpha1). Neither exposes a Prometheus endpoint (OpenTelemetry push only), so the
+    # CR phase is the only signal. Phase is an Info label (a missing status gives phase="").
+    # Without the CRD kube-state-metrics only logs list errors for the kind (kube-state-metrics issue 2566).
+    - groupVersionKind: {group: llamastack.io, version: v1alpha1, kind: LlamaStackDistribution}
+      metricNamePrefix: ocpai_llamastackdistribution
+      labelsFromPath:
+        namespace: [metadata, namespace]
+        name: [metadata, name]
+      metrics:
+        - name: info
+          help: LlamaStackDistribution phase (Pending, Initializing, Ready, Failed, Terminating).
+          each:
+            type: Info
+            info:
+              labelsFromPath:
+                phase: [status, phase]
+    - groupVersionKind: {group: trustyai.opendatahub.io, version: v1alpha1, kind: GuardrailsOrchestrator}
+      metricNamePrefix: ocpai_guardrailsorchestrator
+      labelsFromPath:
+        namespace: [metadata, namespace]
+        name: [metadata, name]
+      metrics:
+        - name: info
+          help: GuardrailsOrchestrator phase (status.phase).
+          each:
+            type: Info
+            info:
+              labelsFromPath:
+                phase: [status, phase]
