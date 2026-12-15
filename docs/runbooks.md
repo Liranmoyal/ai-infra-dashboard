@@ -206,7 +206,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-serving_ns=<namespace>&var-vllm_pod=<pod>`.
   `q 'pod:vllm_queued:count > 0'`; `oc -n <namespace> get inferenceservice`.
 - **Likely causes:** more traffic than the replicas can serve; `max_num_seqs` set lower than the GPU allows.
-- **What to do:** add replicas, or raise `max_num_seqs` if the GPU has room (KV cache panel).
+- **What to do:** add replicas, or raise `max_num_seqs` if the GPU has room ("Model memory use per pod (KV cache)" panel).
 - **Related:** none in the inhibit list; VllmTtftSlo usually follows.
 
 ### VllmPreempting
@@ -214,7 +214,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Means:** a vLLM pod preempted requests in every 5 minutes for 15 minutes. The KV cache is too small for the load, so work is recomputed and answers slow down.
 - **Severity:** warning, for 15m.
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-serving_ns=<namespace>&var-vllm_pod=<pod>`.
-  `q 'sum by (namespace, pod, model_name) (rate(vllm:num_preemptions_total[5m]))'`; the KV cache usage panel.
+  `q 'sum by (namespace, pod, model_name) (rate(vllm:num_preemptions_total[5m]))'`; the "Model memory use per pod (KV cache)" panel.
 - **Likely causes:** too many parallel sequences or too long a context for the GPU memory.
 - **What to do:** add replicas, lower `max_model_len` or `max_num_seqs`, or give the pod more GPU memory.
 - **Related:** none in the inhibit list.
@@ -223,7 +223,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 
 - **Means:** requests of a model end with an engine error (`finished_reason="error"`). Critical: fast burn, at least 6 times the share the success target (`serving:slo:ratio`, 99%) allows. Warning: slow burn, at least 3 times over the last day and 2 hours, with at least 20 requests in the last hour; the monthly budget is gone in about 10 days. The warning is skipped while the critical one fires.
 - **Severity:** critical for 2m; warning for 15m.
-- **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-serving_ns=<namespace>` (Requests by finished reason).
+- **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-serving_ns=<namespace>` (Answers: finished, cut short, failed).
   `q 'serving:request_errors:ratio_rate1d'`; `oc -n <namespace> logs <pod> | grep -i -E "cuda|out of memory|error"`.
 - **Likely causes:** CUDA errors, out-of-memory, a broken model or runtime version ([operations.md](operations.md#gpu-operator-driver-upgrades): CUDA error 803 after a driver upgrade).
 - **What to do:** fix the cause in the engine log; restart a pod stuck in a CUDA error; roll back a recent model or runtime change.
@@ -263,7 +263,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 
 - **Means:** more than 5% of the requests to the llm-d router failed with a server-side error code in the last 10 minutes (client errors are not counted; needs more than 0.1 requests per second).
 - **Severity:** warning, for 10m.
-- **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-llmd_ns=<namespace>` (error codes in the router panel).
+- **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-llmd_ns=<namespace>` (error codes in the "Router traffic and rejections" panel).
   `q 'llmd:epp_errors:ratio_rate10m'`; the router (EPP) and engine logs: `oc -n <namespace> logs <pod>`.
 - **Likely causes:** engine pods failing or overloaded, too few ready endpoints.
 - **What to do:** fix the failing engine pods, add replicas if they are overloaded.
@@ -315,7 +315,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 
 - **Means:** Kueue admitted a pod, but it has been unschedulable for 15 minutes while pods that Kueue does not manage hold GPUs. Kueue counts quota, not physical GPUs.
 - **Severity:** warning, for 15m.
-- **First checks:** GPU fleet dashboard, `/d/gpu-fleet/gpu-fleet`, table "GPU assignments (who uses each GPU)" (pods without the `kueue.x-k8s.io/cluster-queue-name` label).
+- **First checks:** GPU fleet dashboard, `/d/gpu-fleet/gpu-fleet`, table "Who is using which GPU" (pods without the `kueue.x-k8s.io/cluster-queue-name` label).
   `oc -n <namespace> describe pod <pod>` (scheduling events).
 - **Likely causes:** GPU pods created outside Kueue; quota larger than the GPUs Kueue really controls.
 - **What to do:** move those pods under Kueue, or lower the quota to the GPUs Kueue controls.

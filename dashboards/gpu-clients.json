@@ -75,7 +75,7 @@
       {
         "type": "custom",
         "name": "tz",
-        "label": "Day boundary (time zone)",
+        "label": "Day starts at (time zone)",
         "description": "Shifts daily totals so a day runs from local midnight to local midnight.",
         "query": "UTC-8 : -32h, UTC-7 : -31h, UTC-6 : -30h, UTC-5 : -29h, UTC-4 : -28h, UTC-3 : -27h, UTC : -24h, UTC+1 : -23h, UTC+2 : -22h, UTC+3 : -21h, UTC+4 : -20h, UTC+5 : -19h, UTC+7 : -17h, UTC+8 : -16h, UTC+9 : -15h, UTC+10 : -14h",
         "multi": false,
@@ -172,7 +172,7 @@
       {
         "type": "textbox",
         "name": "gpu_hour_price",
-        "label": "Price per GPU-hour",
+        "label": "Price per GPU-hour (0 = hide costs)",
         "query": "0",
         "description": "Used by the Cost row; 0 hides the costs.",
         "hide": 0,
@@ -193,7 +193,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "Overview",
+      "title": "Summary",
       "collapsed": false,
       "panels": [],
       "id": 1,
@@ -206,7 +206,7 @@
     },
     {
       "type": "stat",
-      "title": "Allocated GPU-hours",
+      "title": "GPU-hours reserved",
       "description": "GPU-hours held by all clients in the range, complete hours only.",
       "datasource": {
         "type": "prometheus",
@@ -270,8 +270,8 @@
     },
     {
       "type": "stat",
-      "title": "Busy share of allocated",
-      "description": "Busy / allocated GPU-hours, all clients. Low = GPUs held idle. Source: GR_ENGINE_UTIL; GPUs without profiling fall back to GPU_UTIL (degraded, rough).",
+      "title": "Share actually used",
+      "description": "Busy / reserved GPU-hours, all clients. Low = GPUs held but idle. Source: GR_ENGINE_UTIL; GPUs without profiling fall back to GPU_UTIL (degraded, rough).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -334,8 +334,8 @@
     },
     {
       "type": "stat",
-      "title": "Idle GPU-hours",
-      "description": "Allocated minus busy GPU-hours, all clients, in the range. Lower is better.",
+      "title": "Wasted GPU-hours",
+      "description": "Reserved minus busy GPU-hours (idle), all clients, in the range. Lower is better.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -398,8 +398,8 @@
     },
     {
       "type": "stat",
-      "title": "Unattributed share",
-      "description": "Share of allocated GPU-hours with no client. High = namespaces need an owner.",
+      "title": "Share with no owner",
+      "description": "Share of reserved GPU-hours with no client. High = namespaces need an owner.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -466,75 +466,7 @@
     },
     {
       "type": "stat",
-      "title": "Hours without complete data",
-      "description": "Hours in the range with missing or incomplete data. 0 is good. They are left out of totals (gaps, never zero). An hour with no GPU allocated is not missing.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-agg"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "expr": "  (\n      (\n          (\n              floor(\n                  (\n                      time()\n                    -\n                      min_over_time(\ntimestamp(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)))[180d:1h]\n                      )\n                  )\n                /\n                  3600\n              )\n            +\n              1\n          )\n        <\n          count_over_time(vector(1)[$__range:1h])\n      )\n    or\n      count_over_time(vector(1)[$__range:1h])\n  )\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[$__range:1h]\n      )\n    or\n      vector(0)\n  )",
-          "legendFormat": "__auto",
-          "range": false,
-          "instant": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "noValue": "No data from Prometheus B",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 1
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "wideLayout": true,
-        "showPercentChange": false
-      },
-      "id": 6,
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 16,
-        "y": 1
-      }
-    },
-    {
-      "type": "stat",
-      "title": "Age of newest finalized hour",
+      "title": "Is the data fresh?",
       "description": "Time since the newest hourly number was written. Over 2h = hourly recording or remote write stopped.",
       "datasource": {
         "type": "prometheus",
@@ -596,20 +528,20 @@
         "wideLayout": true,
         "showPercentChange": false
       },
-      "id": 7,
+      "id": 6,
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 20,
+        "w": 8,
+        "x": 16,
         "y": 1
       }
     },
     {
       "type": "row",
-      "title": "Trends",
+      "title": "Who wastes GPUs",
       "collapsed": false,
       "panels": [],
-      "id": 8,
+      "id": 7,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -618,119 +550,8 @@
       }
     },
     {
-      "type": "timeseries",
-      "title": "Busy and idle GPU-hours per hour",
-      "description": "Busy and idle GPU-hours per hour, all clients. One point per finished UTC hour; gaps = incomplete hours.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-agg"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "expr": "sum(\n  (\n      last_over_time(client:gpu_busy_hours_v1:1h[1h] offset -59m)\n    and on (client)\n      (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n  )\n)",
-          "legendFormat": "busy",
-          "range": true,
-          "instant": false,
-          "interval": "1h"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "expr": "sum(\n  (\n      last_over_time(client:gpu_idle_hours_v1:1h[1h] offset -59m)\n    and on (client)\n      (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n  )\n)",
-          "legendFormat": "idle",
-          "range": true,
-          "instant": false,
-          "interval": "1h"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "suffix: GPU-h",
-          "decimals": 1,
-          "noValue": "No finalized hours in this range yet",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "gradientMode": "opacity"
-          },
-          "color": {
-            "mode": "palette-classic-by-name"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "busy"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "green"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "idle"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "orange"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "showLegend": true,
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull",
-            "mean",
-            "max"
-          ],
-          "sortBy": "Mean",
-          "sortDesc": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "interval": "1h",
-      "maxDataPoints": 5000,
-      "id": 9,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 6
-      }
-    },
-    {
       "type": "bargauge",
-      "title": "Top 10 idle clients",
+      "title": "Teams wasting the most GPU time (top 10 idle)",
       "description": "Clients with the most idle GPU-hours in the range, including 'unattributed'.",
       "datasource": {
         "type": "prometheus",
@@ -774,7 +595,118 @@
           "values": false
         }
       },
-      "id": 10,
+      "id": 8,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Used vs wasted, hour by hour",
+      "description": "Busy and idle GPU-hours per hour for the selected clients. One point per finished UTC hour; gaps = incomplete hours.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-agg"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum(\n  (\n      last_over_time(client:gpu_busy_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n    and on (client)\n      (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n  )\n)",
+          "legendFormat": "used",
+          "range": true,
+          "instant": false,
+          "interval": "1h"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "sum(\n  (\n      last_over_time(client:gpu_idle_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n    and on (client)\n      (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n  )\n)",
+          "legendFormat": "wasted",
+          "range": true,
+          "instant": false,
+          "interval": "1h"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: GPU-h",
+          "decimals": 1,
+          "noValue": "No finalized hours in this range yet",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "used"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "wasted"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1h",
+      "maxDataPoints": 5000,
+      "id": 9,
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -783,21 +715,8 @@
       }
     },
     {
-      "type": "row",
-      "title": "Details",
-      "collapsed": false,
-      "panels": [],
-      "id": 11,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 14
-      }
-    },
-    {
       "type": "table",
-      "title": "Per client totals",
+      "title": "Per team: reserved, used, wasted",
       "description": "Per client: allocated, busy and idle GPU-hours, busy share, efficiency, coverage and excluded hours. 'unattributed' = namespace with no client label and no requester.",
       "datasource": {
         "type": "prometheus",
@@ -1153,30 +1072,224 @@
           }
         }
       ],
-      "id": 12,
+      "id": 10,
       "gridPos": {
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 15
+        "y": 14
       }
     },
     {
-      "type": "table",
-      "title": "Per client and GPU model totals",
-      "description": "Per client totals split by GPU model, to charge each model at its own price. The _v2 series start on their deploy date; earlier hours are only in 'Per client totals'.",
+      "type": "row",
+      "title": "Right now",
+      "collapsed": false,
+      "panels": [],
+      "id": 11,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "GPUs held vs GPUs working, now",
+      "description": "GPUs each client holds and GPUs doing work, over time. A shared GPU counts once. Far apart = GPUs held idle. DEGRADED = the part from the GPU_UTIL fallback.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus-agg"
+        "uid": "prometheus-raw"
       },
       "targets": [
         {
           "refId": "A",
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus-agg"
+            "uid": "prometheus-raw"
           },
-          "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_allocated_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+          "expr": "sum by (client) (client:gpu_allocated:count{client=~\"$client\"})",
+          "legendFormat": "{{client}} held",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:gpu_busy:sum{client=~\"$client\"})",
+          "legendFormat": "{{client}} working",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (client) (client:gpu_busy_degraded:sum{client=~\"$client\"})",
+          "legendFormat": "{{client}} working DEGRADED (from GPU_UTIL)",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "noValue": "No GPU held by these clients right now",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*DEGRADED.*"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 23
+      }
+    },
+    {
+      "type": "stat",
+      "title": "GPUs with no owner now",
+      "description": "GPUs held now by namespaces with no owner. 0 is good. Ignores the client filter.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "(sum(client:gpu_allocated:count{client=\"unattributed\"})) or 0 * count(gpu:busy:ratio)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "noValue": "No GPU metrics (DCGM)",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 13,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 23
+      }
+    },
+    {
+      "type": "table",
+      "title": "Which GPUs each team holds",
+      "description": "One row per GPU held by the selected clients, with live busy and memory. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "gpu:assignment_info{client=~\"$client\"}",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -1186,9 +1299,9 @@
           "refId": "B",
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus-agg"
+            "uid": "prometheus-raw"
           },
-          "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_busy_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+          "expr": "max by (UUID) (gpu:busy:ratio{client=~\"$client\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -1198,33 +1311,9 @@
           "refId": "C",
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus-agg"
+            "uid": "prometheus-raw"
           },
-          "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_idle_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
-          "legendFormat": "__auto",
-          "range": false,
-          "instant": true,
-          "format": "table"
-        },
-        {
-          "refId": "D",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "expr": "  sum by (client, modelName) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_busy_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client, modelName)\n          (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )\n/\n  sum by (client, modelName) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_allocated_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client, modelName)\n          (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )",
-          "legendFormat": "__auto",
-          "range": false,
-          "instant": true,
-          "format": "table"
-        },
-        {
-          "refId": "F",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "expr": "sum by (client, modelName) (\n  count_over_time(\n(last_over_time(client:gpu_hour_complete_v2:1h{client=~\"$client\"}[1h] offset -59m) == 0)[$__range:1h]\n  )\n)",
+          "expr": "max by (UUID) (gpu:fb_used:bytes{client=~\"$client\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
@@ -1233,7 +1322,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "No per-model hours in this range",
+          "noValue": "No GPU held by these clients right now",
           "custom": {
             "align": "auto",
             "minWidth": 80
@@ -1248,23 +1337,7 @@
             "properties": [
               {
                 "id": "noValue",
-                "value": "0"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Allocated"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix: GPU-h"
-              },
-              {
-                "id": "decimals",
-                "value": 1
+                "value": "-"
               }
             ]
           },
@@ -1272,38 +1345,6 @@
             "matcher": {
               "id": "byName",
               "options": "Busy"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix: GPU-h"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Idle"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "suffix: GPU-h"
-              },
-              {
-                "id": "decimals",
-                "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Busy share"
             },
             "properties": [
               {
@@ -1319,23 +1360,47 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Hours marked incomplete (excluded)"
+              "options": "FB used"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "short"
+                "value": "bytes"
               },
               {
                 "id": "decimals",
-                "value": 0
+                "value": 1
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "Hours marked incomplete (excluded)"
+              "options": "UUID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 330
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pod"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 280
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model source"
             },
             "properties": [
               {
@@ -1360,13 +1425,20 @@
           "options": {
             "include": {
               "names": [
-                "client",
+                "hostname",
                 "modelName",
-                "Value #A",
+                "gpu",
+                "UUID",
+                "client",
+                "attribution_source",
+                "namespace",
+                "pod",
+                "workload_type",
+                "model",
+                "served_model",
+                "model_source",
                 "Value #B",
-                "Value #C",
-                "Value #D",
-                "Value #F"
+                "Value #C"
               ]
             }
           }
@@ -1376,32 +1448,46 @@
           "options": {
             "excludeByName": {},
             "renameByName": {
-              "client": "Client",
+              "hostname": "Node",
               "modelName": "GPU model",
-              "Value #A": "Allocated",
+              "gpu": "GPU",
+              "UUID": "UUID",
+              "client": "User",
+              "attribution_source": "Attribution",
+              "namespace": "Namespace",
+              "pod": "Pod",
+              "workload_type": "Workload",
+              "model": "Model",
+              "served_model": "Served model (vLLM)",
+              "model_source": "Model source",
               "Value #B": "Busy",
-              "Value #C": "Idle",
-              "Value #D": "Busy share",
-              "Value #F": "Hours marked incomplete (excluded)"
+              "Value #C": "FB used"
             },
             "indexByName": {
-              "client": 0,
+              "hostname": 0,
               "modelName": 1,
-              "Value #A": 2,
-              "Value #B": 3,
-              "Value #C": 4,
-              "Value #D": 5,
-              "Value #F": 6
+              "gpu": 2,
+              "UUID": 3,
+              "client": 4,
+              "attribution_source": 5,
+              "namespace": 6,
+              "pod": 7,
+              "workload_type": 8,
+              "model": 9,
+              "served_model": 10,
+              "model_source": 11,
+              "Value #B": 12,
+              "Value #C": 13
             }
           }
         }
       ],
-      "id": 13,
+      "id": 14,
       "gridPos": {
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 31
       }
     },
     {
@@ -1411,7 +1497,7 @@
       "panels": [
         {
           "type": "stat",
-          "title": "Idle cost in range",
+          "title": "Cost of wasted GPU time",
           "description": "Idle GPU-hours x the price per GPU-hour for the selected clients. One price for all GPU models (per-model prices not supported yet).",
           "datasource": {
             "type": "prometheus",
@@ -1465,17 +1551,17 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 15,
+          "id": 16,
           "gridPos": {
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 32
+            "y": 40
           }
         },
         {
           "type": "table",
-          "title": "Cost per client",
+          "title": "Cost per team",
           "description": "Allocated and idle GPU-hours x the price per GPU-hour, complete hours only. One price for all GPU models (per-model prices not supported yet).",
           "datasource": {
             "type": "prometheus",
@@ -1631,17 +1717,17 @@
               }
             }
           ],
-          "id": 16,
+          "id": 17,
           "gridPos": {
             "h": 8,
             "w": 10,
             "x": 6,
-            "y": 32
+            "y": 40
           }
         },
         {
           "type": "table",
-          "title": "Cost per 1M generated tokens",
+          "title": "Cost per million tokens",
           "description": "Allocated cost / vLLM generation tokens x 1M, for clients with tokens. One price for all GPU models (per-model prices not supported yet).",
           "datasource": {
             "type": "prometheus",
@@ -1719,708 +1805,21 @@
               }
             }
           ],
-          "id": 17,
+          "id": 18,
           "gridPos": {
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 32
+            "y": 40
           }
         }
       ],
-      "id": 14,
+      "id": 15,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 31
-      }
-    },
-    {
-      "type": "row",
-      "title": "Live allocation",
-      "collapsed": true,
-      "panels": [
-        {
-          "type": "timeseries",
-          "title": "Allocated GPUs now per client",
-          "description": "GPUs each client holds over time. A shared GPU counts once, split between its pods.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (client) (client:gpu_allocated:count{client=~\"$client\"})",
-              "legendFormat": "{{client}}",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "none",
-              "decimals": 1,
-              "noValue": "No GPU held by these clients right now",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10,
-                "gradientMode": "opacity"
-              },
-              "color": {
-                "mode": "palette-classic-by-name"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "showLegend": true,
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "mean",
-                "max"
-              ],
-              "sortBy": "Mean",
-              "sortDesc": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 19,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 0,
-            "y": 41
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Busy GPUs now per client",
-          "description": "Busy-GPU equivalents per client over time. Far below allocated = GPUs held idle. DEGRADED = the part from the GPU_UTIL fallback.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (client) (client:gpu_busy:sum{client=~\"$client\"})",
-              "legendFormat": "{{client}}",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (client) (client:gpu_busy_degraded:sum{client=~\"$client\"})",
-              "legendFormat": "{{client}} DEGRADED (from GPU_UTIL)",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "none",
-              "decimals": 1,
-              "noValue": "No GPU held by these clients right now",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10,
-                "gradientMode": "opacity"
-              },
-              "color": {
-                "mode": "palette-classic-by-name"
-              }
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byRegexp",
-                  "options": ".*DEGRADED.*"
-                },
-                "properties": [
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        10,
-                        10
-                      ]
-                    }
-                  },
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "orange"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "options": {
-            "legend": {
-              "showLegend": true,
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "mean",
-                "max"
-              ],
-              "sortBy": "Mean",
-              "sortDesc": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 20,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 41
-          }
-        },
-        {
-          "type": "table",
-          "title": "GPUs held by these clients",
-          "description": "One row per GPU held by the selected clients, with live busy and memory. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "gpu:assignment_info{client=~\"$client\"}",
-              "legendFormat": "__auto",
-              "range": false,
-              "instant": true,
-              "format": "table"
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "max by (UUID) (gpu:busy:ratio{client=~\"$client\"})",
-              "legendFormat": "__auto",
-              "range": false,
-              "instant": true,
-              "format": "table"
-            },
-            {
-              "refId": "C",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "max by (UUID) (gpu:fb_used:bytes{client=~\"$client\"})",
-              "legendFormat": "__auto",
-              "range": false,
-              "instant": true,
-              "format": "table"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "noValue": "No GPU held by these clients right now",
-              "custom": {
-                "align": "auto",
-                "minWidth": 80
-              }
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byRegexp",
-                  "options": ".*"
-                },
-                "properties": [
-                  {
-                    "id": "noValue",
-                    "value": "-"
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Busy"
-                },
-                "properties": [
-                  {
-                    "id": "unit",
-                    "value": "percentunit"
-                  },
-                  {
-                    "id": "decimals",
-                    "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "FB used"
-                },
-                "properties": [
-                  {
-                    "id": "unit",
-                    "value": "bytes"
-                  },
-                  {
-                    "id": "decimals",
-                    "value": 1
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "UUID"
-                },
-                "properties": [
-                  {
-                    "id": "custom.width",
-                    "value": 330
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Pod"
-                },
-                "properties": [
-                  {
-                    "id": "custom.width",
-                    "value": 280
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Model source"
-                },
-                "properties": [
-                  {
-                    "id": "custom.width",
-                    "value": 260
-                  }
-                ]
-              }
-            ]
-          },
-          "options": {
-            "showHeader": true,
-            "cellHeight": "sm"
-          },
-          "transformations": [
-            {
-              "id": "merge",
-              "options": {}
-            },
-            {
-              "id": "filterFieldsByName",
-              "options": {
-                "include": {
-                  "names": [
-                    "hostname",
-                    "modelName",
-                    "gpu",
-                    "UUID",
-                    "client",
-                    "attribution_source",
-                    "namespace",
-                    "pod",
-                    "workload_type",
-                    "model",
-                    "served_model",
-                    "model_source",
-                    "Value #B",
-                    "Value #C"
-                  ]
-                }
-              }
-            },
-            {
-              "id": "organize",
-              "options": {
-                "excludeByName": {},
-                "renameByName": {
-                  "hostname": "Node",
-                  "modelName": "GPU model",
-                  "gpu": "GPU",
-                  "UUID": "UUID",
-                  "client": "User",
-                  "attribution_source": "Attribution",
-                  "namespace": "Namespace",
-                  "pod": "Pod",
-                  "workload_type": "Workload",
-                  "model": "Model",
-                  "served_model": "Served model (vLLM)",
-                  "model_source": "Model source",
-                  "Value #B": "Busy",
-                  "Value #C": "FB used"
-                },
-                "indexByName": {
-                  "hostname": 0,
-                  "modelName": 1,
-                  "gpu": 2,
-                  "UUID": 3,
-                  "client": 4,
-                  "attribution_source": 5,
-                  "namespace": 6,
-                  "pod": 7,
-                  "workload_type": 8,
-                  "model": 9,
-                  "served_model": 10,
-                  "model_source": 11,
-                  "Value #B": 12,
-                  "Value #C": 13
-                }
-              }
-            }
-          ],
-          "id": 21,
-          "gridPos": {
-            "h": 8,
-            "w": 24,
-            "x": 0,
-            "y": 49
-          }
-        }
-      ],
-      "id": 18,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 40
-      }
-    },
-    {
-      "type": "row",
-      "title": "Attribution",
-      "collapsed": true,
-      "panels": [
-        {
-          "type": "stat",
-          "title": "Unattributed GPUs allocated now",
-          "description": "GPUs held now by namespaces with no owner. 0 is good. Ignores the client filter.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "(sum(client:gpu_allocated:count{client=\"unattributed\"})) or 0 * count(gpu:busy:ratio)",
-              "legendFormat": "__auto",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "none",
-              "decimals": 1,
-              "noValue": "No GPU metrics (DCGM)",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  },
-                  {
-                    "color": "orange",
-                    "value": 1
-                  }
-                ]
-              },
-              "color": {
-                "mode": "thresholds"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "value",
-            "justifyMode": "center",
-            "wideLayout": true,
-            "showPercentChange": false
-          },
-          "id": 23,
-          "gridPos": {
-            "h": 4,
-            "w": 12,
-            "x": 0,
-            "y": 58
-          }
-        },
-        {
-          "type": "stat",
-          "title": "Unattributed GPU-hours",
-          "description": "Allocated GPU-hours in namespaces with no owner. 0 is good.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "  (\n    sum(\n      sum_over_time(\n        (\n            last_over_time(client:gpu_allocated_hours_v1:1h{client=\"unattributed\"}[1h] offset -59m)\n          and on (client)\n            (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n        )[$__range:1h]\n      )\n    )\n  )\nor\n    0\n  *\n    sum(\n      sum_over_time(\n        (\n            last_over_time(client:gpu_allocated_hours_v1:1h[1h] offset -59m)\n          and on (client)\n            (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n        )[$__range:1h]\n      )\n    )",
-              "legendFormat": "__auto",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "suffix: GPU-h",
-              "decimals": 1,
-              "noValue": "No finalized hours in this range yet",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  },
-                  {
-                    "color": "orange",
-                    "value": 0.01
-                  }
-                ]
-              },
-              "color": {
-                "mode": "thresholds"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "value",
-            "justifyMode": "center",
-            "wideLayout": true,
-            "showPercentChange": false
-          },
-          "id": 24,
-          "gridPos": {
-            "h": 4,
-            "w": 12,
-            "x": 12,
-            "y": 58
-          }
-        },
-        {
-          "type": "piechart",
-          "title": "Namespaces by attribution source",
-          "description": "How namespaces get an owner: label = 'client' label, requester = project creator, none = unattributed.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "count by (attribution_source) (namespace:client:info)",
-              "legendFormat": "{{attribution_source}}",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "decimals": 0,
-              "noValue": "No namespaces found",
-              "color": {
-                "mode": "palette-classic-by-name"
-              }
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "none"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "orange"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "options": {
-            "pieType": "donut",
-            "legend": {
-              "displayMode": "table",
-              "placement": "right",
-              "values": [
-                "value",
-                "percent"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            },
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            }
-          },
-          "id": 25,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 0,
-            "y": 62
-          }
-        },
-        {
-          "type": "piechart",
-          "title": "Allocated GPUs by workload type",
-          "description": "GPUs held now by model servers (inference), notebooks (workbench) and others.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (workload_type) (client:gpu_allocated:count{client=~\"$client\"})",
-              "legendFormat": "{{workload_type}}",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "none",
-              "decimals": 1,
-              "noValue": "No GPU held by these clients right now",
-              "color": {
-                "mode": "palette-classic-by-name"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "pieType": "donut",
-            "legend": {
-              "displayMode": "table",
-              "placement": "right",
-              "values": [
-                "value",
-                "percent"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            },
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            }
-          },
-          "id": 26,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 62
-          }
-        }
-      ],
-      "id": 22,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 57
+        "y": 39
       }
     },
     {
@@ -2430,7 +1829,7 @@
       "panels": [
         {
           "type": "stat",
-          "title": "Quota held but not busy",
+          "title": "Quota reserved but idle",
           "description": "Kueue-reserved GPUs that Kueue pods do not keep busy now. 0 is good.",
           "datasource": {
             "type": "prometheus",
@@ -2488,17 +1887,17 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 28,
+          "id": 20,
           "gridPos": {
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 71
+            "y": 49
           }
         },
         {
           "type": "timeseries",
-          "title": "Quota, reserved and busy GPUs",
+          "title": "Quota, reserved and used",
           "description": "Kueue quota and reserved GPUs per flavor, and busy GPUs, per client over time.",
           "datasource": {
             "type": "prometheus",
@@ -2534,7 +1933,7 @@
                 "uid": "prometheus-raw"
               },
               "expr": "sum by (client) (client:gpu_busy:sum{client=~\"$client\"})",
-              "legendFormat": "{{client}} busy",
+              "legendFormat": "{{client}} used",
               "range": true,
               "instant": false
             }
@@ -2575,17 +1974,17 @@
               "sort": "desc"
             }
           },
-          "id": 29,
+          "id": 21,
           "gridPos": {
             "h": 8,
             "w": 18,
             "x": 6,
-            "y": 71
+            "y": 49
           }
         },
         {
           "type": "timeseries",
-          "title": "Pending Kueue workloads",
+          "title": "Jobs waiting for a GPU",
           "description": "Kueue workloads waiting per client. Long waits = quota too small or used up. inadmissible = cannot be admitted as things stand.",
           "datasource": {
             "type": "prometheus",
@@ -2640,97 +2039,17 @@
               "sort": "desc"
             }
           },
-          "id": 30,
+          "id": 22,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 79
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Quota vs allocated GPU-hours per hour",
-          "description": "Kueue quota vs allocated GPU-hours per client. One point per finished UTC hour; gaps = incomplete hours.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "sum by (client, flavor) (\n    last_over_time(client:gpu_quota_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on ()\n    (max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)\n)",
-              "legendFormat": "{{client}} {{flavor}} quota",
-              "range": true,
-              "instant": false,
-              "interval": "1h"
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "sum by (client) (\n    last_over_time(client:gpu_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on (client)\n    (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n)",
-              "legendFormat": "{{client}} allocated",
-              "range": true,
-              "instant": false,
-              "interval": "1h"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "suffix: GPU-h",
-              "decimals": 1,
-              "noValue": "Kueue not installed, or no quota for these clients",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10,
-                "gradientMode": "opacity"
-              },
-              "color": {
-                "mode": "palette-classic-by-name"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "showLegend": true,
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "mean",
-                "max"
-              ],
-              "sortBy": "Mean",
-              "sortDesc": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "interval": "1h",
-          "maxDataPoints": 5000,
-          "id": 31,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 79
+            "y": 57
           }
         },
         {
           "type": "table",
-          "title": "Quota and use per client",
+          "title": "Quota and use per team",
           "description": "Per client: Kueue quota, reserved and admitted GPUs, then allocated and busy GPUs of all pods. Steps need not shrink: Kueue can borrow, and pods can run outside Kueue. Details: [PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
           "datasource": {
             "type": "prometheus",
@@ -3032,21 +2351,21 @@
               }
             }
           ],
-          "id": 32,
+          "id": 23,
           "gridPos": {
-            "h": 6,
-            "w": 24,
-            "x": 0,
-            "y": 87
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 57
           }
         }
       ],
-      "id": 27,
+      "id": 19,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 70
+        "y": 48
       }
     },
     {
@@ -3056,7 +2375,7 @@
       "panels": [
         {
           "type": "timeseries",
-          "title": "Tokens per second by client",
+          "title": "Text generated per second",
           "description": "vLLM prompt and generation tokens per second per client and model (live).",
           "datasource": {
             "type": "prometheus",
@@ -3111,89 +2430,17 @@
               "sort": "desc"
             }
           },
-          "id": 34,
+          "id": 25,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 94
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Tokens per hour",
-          "description": "vLLM tokens per client and model per hour. One point per finished UTC hour; gaps = incomplete hours.",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "sum by (client, model_name, type) (\n    last_over_time(client:vllm_tokens_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on ()\n    (max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)\n)",
-              "legendFormat": "{{client}} {{model_name}} {{type}}",
-              "range": true,
-              "instant": false,
-              "interval": "1h"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "decimals": 1,
-              "noValue": "No vLLM token traffic for these clients",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 60,
-                "gradientMode": "opacity",
-                "drawStyle": "bars",
-                "stacking": {
-                  "mode": "none"
-                }
-              },
-              "color": {
-                "mode": "palette-classic-by-name"
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "showLegend": true,
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "mean",
-                "max"
-              ],
-              "sortBy": "Mean",
-              "sortDesc": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "interval": "1h",
-          "maxDataPoints": 5000,
-          "id": 35,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 94
+            "y": 66
           }
         },
         {
           "type": "table",
-          "title": "Tokens in range per client and model",
+          "title": "Text generated per team and model",
           "description": "Total vLLM tokens per client and model in the range, complete hours only.",
           "datasource": {
             "type": "prometheus",
@@ -3277,21 +2524,21 @@
               }
             }
           ],
-          "id": 36,
+          "id": 26,
           "gridPos": {
-            "h": 6,
-            "w": 24,
-            "x": 0,
-            "y": 102
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 66
           }
         }
       ],
-      "id": 33,
+      "id": 24,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 93
+        "y": 65
       }
     },
     {
@@ -3301,129 +2548,7 @@
       "panels": [
         {
           "type": "timeseries",
-          "title": "Allocated vs busy GPU-hours per day",
-          "description": "Allocated and busy GPU-hours per client per day. DEGRADED = busy from the GPU_UTIL fallback. Complete hours only; days follow the 'Day boundary' variable (no DST).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "sum by (client) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client)\n        (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n    )[1d:1h] offset $tz\n  )\n)",
-              "legendFormat": "{{client}} allocated",
-              "range": true,
-              "instant": false,
-              "interval": "1d"
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "sum by (client) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_busy_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client)\n        (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n    )[1d:1h] offset $tz\n  )\n)",
-              "legendFormat": "{{client}} busy",
-              "range": true,
-              "instant": false,
-              "interval": "1d"
-            },
-            {
-              "refId": "C",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "sum by (client) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_busy_hours_degraded_v1:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client)\n        (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n    )[1d:1h] offset $tz\n  )\n)",
-              "legendFormat": "{{client}} busy DEGRADED (GPU_UTIL)",
-              "range": true,
-              "instant": false,
-              "interval": "1d"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "suffix: GPU-h",
-              "decimals": 1,
-              "noValue": "No finalized hours in this range yet",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 60,
-                "gradientMode": "opacity",
-                "drawStyle": "bars",
-                "stacking": {
-                  "mode": "none"
-                }
-              },
-              "color": {
-                "mode": "palette-classic-by-name"
-              }
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byRegexp",
-                  "options": ".*DEGRADED.*"
-                },
-                "properties": [
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        10,
-                        10
-                      ]
-                    }
-                  },
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "orange"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "options": {
-            "legend": {
-              "showLegend": true,
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "mean",
-                "max"
-              ],
-              "sortBy": "Mean",
-              "sortDesc": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "interval": "1d",
-          "maxDataPoints": 400,
-          "id": 38,
-          "gridPos": {
-            "h": 8,
-            "w": 24,
-            "x": 0,
-            "y": 109
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Idle GPU-hours per day",
+          "title": "Wasted GPU-hours per day",
           "description": "Idle (allocated minus busy) GPU-hours per client per day. Complete hours only; days follow the 'Day boundary' variable (no DST).",
           "datasource": {
             "type": "prometheus",
@@ -3485,156 +2610,54 @@
           },
           "interval": "1d",
           "maxDataPoints": 400,
-          "id": 39,
+          "id": 28,
           "gridPos": {
             "h": 8,
-            "w": 12,
+            "w": 24,
             "x": 0,
-            "y": 117
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Busy share of allocated per day",
-          "description": "Busy share of allocated GPU-hours per client per day. Complete hours only; days follow the 'Day boundary' variable (no DST).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-agg"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "  sum by (client) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_busy_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client)\n          (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n      )[1d:1h] offset $tz\n    )\n  )\n/\n  sum by (client) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client)\n          (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n      )[1d:1h] offset $tz\n    )\n  )",
-              "legendFormat": "{{client}}",
-              "range": true,
-              "instant": false,
-              "interval": "1d"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "percentunit",
-              "decimals": 1,
-              "noValue": "No finalized hours in this range yet",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10,
-                "gradientMode": "opacity"
-              },
-              "color": {
-                "mode": "palette-classic-by-name"
-              },
-              "min": 0,
-              "max": 1
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "showLegend": true,
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "mean",
-                "max"
-              ],
-              "sortBy": "Mean",
-              "sortDesc": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "interval": "1d",
-          "maxDataPoints": 400,
-          "id": 40,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 117
+            "y": 75
           }
         }
       ],
-      "id": 37,
+      "id": 27,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 108
+        "y": 74
       }
     },
     {
       "type": "row",
-      "title": "Hourly (UTC)",
+      "title": "Ownership",
       "collapsed": true,
       "panels": [
         {
-          "type": "timeseries",
-          "title": "Allocated and busy GPU-hours per hour",
-          "description": "Allocated and busy GPU-hours per client per hour. One point per finished UTC hour; gaps = incomplete hours.",
+          "type": "piechart",
+          "title": "How we know who owns a namespace",
+          "description": "How namespaces get an owner: label = 'client' label, requester = project creator, none = unattributed.",
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus-agg"
+            "uid": "prometheus-raw"
           },
           "targets": [
             {
               "refId": "A",
               "datasource": {
                 "type": "prometheus",
-                "uid": "prometheus-agg"
+                "uid": "prometheus-raw"
               },
-              "expr": "sum by (client) (\n    last_over_time(client:gpu_allocated_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on (client)\n    (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n)",
-              "legendFormat": "{{client}} allocated",
-              "range": true,
-              "instant": false,
-              "interval": "1h"
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "sum by (client) (\n    last_over_time(client:gpu_busy_hours_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on (client)\n    (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n)",
-              "legendFormat": "{{client}} busy",
-              "range": true,
-              "instant": false,
-              "interval": "1h"
-            },
-            {
-              "refId": "C",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-agg"
-              },
-              "expr": "sum by (client) (\n    last_over_time(client:gpu_busy_hours_degraded_v1:1h{client=~\"$client\"}[1h] offset -59m)\n  and on (client)\n    (last_over_time(client:gpu_hour_complete_v1:1h[1h] offset -59m) == 1)\n)",
-              "legendFormat": "{{client}} busy DEGRADED (GPU_UTIL)",
-              "range": true,
-              "instant": false,
-              "interval": "1h"
+              "expr": "count by (attribution_source) (namespace:client:info)",
+              "legendFormat": "{{attribution_source}}",
+              "range": false,
+              "instant": true
             }
           ],
           "fieldConfig": {
             "defaults": {
-              "unit": "suffix: GPU-h",
-              "decimals": 1,
-              "noValue": "No finalized hours in this range yet",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10,
-                "gradientMode": "opacity"
-              },
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "No namespaces found",
               "color": {
                 "mode": "palette-classic-by-name"
               }
@@ -3642,20 +2665,10 @@
             "overrides": [
               {
                 "matcher": {
-                  "id": "byRegexp",
-                  "options": ".*DEGRADED.*"
+                  "id": "byName",
+                  "options": "none"
                 },
                 "properties": [
-                  {
-                    "id": "custom.lineStyle",
-                    "value": {
-                      "fill": "dash",
-                      "dash": [
-                        10,
-                        10
-                      ]
-                    }
-                  },
                   {
                     "id": "color",
                     "value": {
@@ -3668,36 +2681,295 @@
             ]
           },
           "options": {
+            "pieType": "donut",
             "legend": {
-              "showLegend": true,
               "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "lastNotNull",
-                "mean",
-                "max"
-              ],
-              "sortBy": "Mean",
-              "sortDesc": true
+              "placement": "right",
+              "values": [
+                "value",
+                "percent"
+              ]
             },
             "tooltip": {
               "mode": "multi",
               "sort": "desc"
+            },
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
             }
           },
-          "interval": "1h",
-          "maxDataPoints": 5000,
-          "id": 42,
+          "id": 30,
           "gridPos": {
             "h": 8,
-            "w": 12,
+            "w": 24,
             "x": 0,
-            "y": 126
+            "y": 84
+          }
+        }
+      ],
+      "id": 29,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 83
+      }
+    },
+    {
+      "type": "row",
+      "title": "Technical detail",
+      "collapsed": true,
+      "panels": [
+        {
+          "type": "table",
+          "title": "Per team and GPU model",
+          "description": "Per client totals split by GPU model, to charge each model at its own price. The _v2 series start on their deploy date; earlier hours are only in 'Per team: reserved, used, wasted'.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-agg"
+              },
+              "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_allocated_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-agg"
+              },
+              "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_busy_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-agg"
+              },
+              "expr": "sum by (client, modelName) (\n  sum_over_time(\n    (\n        last_over_time(client:gpu_idle_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n      and on (client, modelName)\n        (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n    )[$__range:1h]\n  )\n)",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "D",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-agg"
+              },
+              "expr": "  sum by (client, modelName) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_busy_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client, modelName)\n          (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )\n/\n  sum by (client, modelName) (\n    sum_over_time(\n      (\n          last_over_time(client:gpu_allocated_hours_v2:1h{client=~\"$client\"}[1h] offset -59m)\n        and on (client, modelName)\n          (last_over_time(client:gpu_hour_complete_v2:1h[1h] offset -59m) == 1)\n      )[$__range:1h]\n    )\n  )",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            },
+            {
+              "refId": "F",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-agg"
+              },
+              "expr": "sum by (client, modelName) (\n  count_over_time(\n(last_over_time(client:gpu_hour_complete_v2:1h{client=~\"$client\"}[1h] offset -59m) == 0)[$__range:1h]\n  )\n)",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "No per-model hours in this range",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*"
+                },
+                "properties": [
+                  {
+                    "id": "noValue",
+                    "value": "0"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Allocated"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GPU-h"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Busy"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GPU-h"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Idle"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "suffix: GPU-h"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Busy share"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "percentunit"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Hours marked incomplete (excluded)"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Hours marked incomplete (excluded)"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 260
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "client",
+                    "modelName",
+                    "Value #A",
+                    "Value #B",
+                    "Value #C",
+                    "Value #D",
+                    "Value #F"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "renameByName": {
+                  "client": "Client",
+                  "modelName": "GPU model",
+                  "Value #A": "Allocated",
+                  "Value #B": "Busy",
+                  "Value #C": "Idle",
+                  "Value #D": "Busy share",
+                  "Value #F": "Hours marked incomplete (excluded)"
+                },
+                "indexByName": {
+                  "client": 0,
+                  "modelName": 1,
+                  "Value #A": 2,
+                  "Value #B": 3,
+                  "Value #C": 4,
+                  "Value #D": 5,
+                  "Value #F": 6
+                }
+              }
+            }
+          ],
+          "id": 32,
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 93
           }
         },
         {
           "type": "timeseries",
-          "title": "Efficiency per hour (SM active)",
+          "title": "How hard the GPUs worked (SM active)",
           "description": "Compute-core (SM) activity of each client's GPUs per hour. Needs the dcgm-profiling overlay. Low on a busy GPU is not waste.",
           "datasource": {
             "type": "prometheus",
@@ -3757,21 +3029,21 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 43,
+          "id": 33,
           "gridPos": {
             "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 126
+            "w": 24,
+            "x": 0,
+            "y": 101
           }
         }
       ],
-      "id": 41,
+      "id": 31,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 125
+        "y": 92
       }
     },
     {
@@ -3781,8 +3053,8 @@
       "panels": [
         {
           "type": "stat",
-          "title": "Collection coverage (avg)",
-          "description": "Average share of each hour in which Prometheus A collected GPU data. An hour is complete at 59/60 or more. Hours with no sample are not averaged in.",
+          "title": "Hours with gaps",
+          "description": "Hours in the range with missing or incomplete data. 0 is good. They are left out of totals (gaps, never zero). An hour with no GPU allocated is not missing.",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-agg"
@@ -3794,7 +3066,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-agg"
               },
-              "expr": "avg_over_time(min(last_over_time(client:gpu_hour_coverage_v1:1h[1h] offset -59m))[$__range:1h])",
+              "expr": "  (\n      (\n          (\n              floor(\n                  (\n                      time()\n                    -\n                      min_over_time(\ntimestamp(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)))[180d:1h]\n                      )\n                  )\n                /\n                  3600\n              )\n            +\n              1\n          )\n        <\n          count_over_time(vector(1)[$__range:1h])\n      )\n    or\n      count_over_time(vector(1)[$__range:1h])\n  )\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[$__range:1h]\n      )\n    or\n      vector(0)\n  )",
               "legendFormat": "__auto",
               "range": false,
               "instant": true
@@ -3802,23 +3074,19 @@
           ],
           "fieldConfig": {
             "defaults": {
-              "unit": "percentunit",
-              "decimals": 1,
-              "noValue": "No finalized hours in this range yet",
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "No data from Prometheus B",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "red",
+                    "color": "green",
                     "value": null
                   },
                   {
-                    "color": "orange",
-                    "value": 0.95
-                  },
-                  {
-                    "color": "green",
-                    "value": 0.9833333333333333
+                    "color": "red",
+                    "value": 1
                   }
                 ]
               },
@@ -3843,17 +3111,17 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 45,
+          "id": 35,
           "gridPos": {
             "h": 8,
             "w": 6,
             "x": 0,
-            "y": 135
+            "y": 110
           }
         },
         {
           "type": "timeseries",
-          "title": "Collection coverage per hour",
+          "title": "Data collected per hour",
           "description": "Share of each hour in which Prometheus A collected GPU data. An hour is complete at 59/60 or more.",
           "datasource": {
             "type": "prometheus",
@@ -3913,17 +3181,17 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 46,
+          "id": 36,
           "gridPos": {
             "h": 8,
             "w": 18,
             "x": 6,
-            "y": 135
+            "y": 110
           }
         },
         {
           "type": "state-timeline",
-          "title": "Hour completeness",
+          "title": "Which hours are complete",
           "description": "Green = complete hour, red = incomplete (left out of totals), empty = nothing written.",
           "datasource": {
             "type": "prometheus",
@@ -3994,21 +3262,21 @@
           },
           "interval": "1h",
           "maxDataPoints": 5000,
-          "id": 47,
+          "id": 37,
           "gridPos": {
             "h": 4,
             "w": 24,
             "x": 0,
-            "y": 143
+            "y": 118
           }
         }
       ],
-      "id": 44,
+      "id": 34,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 134
+        "y": 109
       }
     }
   ]

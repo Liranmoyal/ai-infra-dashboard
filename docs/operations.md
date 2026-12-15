@@ -101,7 +101,7 @@ q() { oc -n ai-infra-monitoring exec prometheus-raw-0 -- promtool query instant 
     is 8 per B300 node for each field the card reports, and empty for L40 and RTX. Note which of `_CRC_ERROR`,
     `_REPLAY`, `_RECOVERY` appear. While a multi-GPU job runs,
     `q 'max by (modelName) (rate(DCGM_FI_DEV_NVLINK_TX_BYTES_TOTAL{UUID!=""}[5m]))'` is above 0 and the GPU fleet
-    NVLink row shows lines. `q 'count by (__name__) ({job="dcgm-exporter", nvlink!=""})'` shows the per-link copies
+    "GPU-to-GPU links (NVLink)" row shows lines. `q 'count by (__name__) ({job="dcgm-exporter", nvlink!=""})'` shows the per-link copies
     (up to 18 links per GPU); drop them in the scrape config if the series count hurts. On the node,
     `nvidia-smi nvlink -s` lists every link Active and `nvidia-smi nvlink -e` agrees with the counters.
 
@@ -161,7 +161,7 @@ Placeholders for the team to decide. After a rule change, run `make check` and a
 | `GpuPcieReplays` | `rules/alerts.rules.yaml` | 0.05 replays per second |
 | Capacity levels | `capacity:warning:ratio`, `capacity:critical:ratio` in `rules/capacity.rules.yaml` | 80%, 90% |
 | `VllmMetricsMissing` image match | `vllm\|llm-d` regex in `rules/health.rules.yaml` | change if your runtime image has another name |
-| "Idle allocated GPUs" stat colour | GPU fleet dashboard (`tools/gen-dashboards.py`) | orange at 0.5 GPUs fleet-wide |
+| "Reserved but doing nothing" stat colour | GPU fleet dashboard (`tools/gen-dashboards.py`) | orange at 0.5 GPUs fleet-wide |
 | Price per GPU-hour (Cost row) | `gpu_hour_price` variable at the top of the GPU clients dashboard; to keep it, change its default in `tools/gen-dashboards.py` or save a copy of the dashboard | 0 (costs hidden) |
 
 The `llm-d-epp` scrape job drops the request-body label `model_name` and fails the scrape above 5000 series.
