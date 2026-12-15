@@ -34,6 +34,7 @@ Two Prometheus instances (A: raw data, 30 days; B: finalized hourly per-client n
 | How many GPU-hours did each client hold, use and waste this month? | **GPU clients** dashboard (finalized hours, 180 days) |
 | Who holds GPUs without using them? | `ClientGpuIdle` alert and the idle ranking |
 | Is the fleet, a GPU model or a Kueue quota at 80% / 90%? | `GpuModelCapacity`, `KueueQuotaUsage` alerts |
+| When will a GPU model reach 80% / 90%? | **GPU fleet** dashboard, Capacity forecast row (30-day linear projection) |
 | Are models answering in time (TTFT, inter-token latency, errors)? | **Serving and platform** dashboard, SLO burn-rate alerts |
 | Is a GPU failing (Xid, ECC, row remap, PCIe, heat), or missing? | Hardware alerts with a link to the panel that explains each |
 
@@ -45,7 +46,7 @@ Two Prometheus instances (A: raw data, 30 days; B: finalized hourly per-client n
 
 <table>
 <tr>
-<td width="50%"><b>GPU clients</b>: finalized GPU-hours per client (allocated, busy, idle), coverage and the idle ranking.<br/><br/><img src="docs/images/gpu-clients.png" alt="GPU clients dashboard"/></td>
+<td width="50%"><b>GPU clients</b>: finalized GPU-hours per client (allocated, busy, idle), also split by GPU model, coverage and the idle ranking.<br/><br/><img src="docs/images/gpu-clients.png" alt="GPU clients dashboard"/></td>
 <td width="50%"><b>Serving and platform</b>: vLLM and llm-d request rate, TTFT, inter-token latency, queue and KV cache, plus kernel and operator logs from Loki.<br/><br/><img src="docs/images/serving-platform.png" alt="Serving and platform dashboard"/></td>
 </tr>
 </table>
@@ -72,7 +73,7 @@ flowchart LR
   am["Alertmanager"]:::out
 
   dcgm & serve & kueue & ksm -->|scrape| promA
-  promA -->|"remote write<br/>client:*_v1:1h"| promB
+  promA -->|"remote write<br/>client:*_v1:1h, client:*_v2:1h"| promB
   promA & promB --> graf
   loki --> graf
   promA & promB -->|alerts| am
@@ -287,6 +288,8 @@ The overlay's namespace is `nvidia-gpu-operator`; change it if your GPU Operator
 
 Rules and dashboards hold no model names: models, limits and profiling support come from each GPU's own DCGM series. `rules/tests/gpu-models.test.yaml` runs the rules on synthetic series shaped like the target cards: an 8-GPU B300 node with one multi-GPU pod and one GPU missing, an L40, and both RTX 6000 variants. Seen live on the sandbox (2026-12-15): an L4 node plus a second node with 4x Tesla T4 (`modelName` "Tesla T4", no "NVIDIA" prefix): one pod holding 2 GPUs, one idle pod and one free GPU were attributed per GPU, every client counted complete, busy read from `DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO` on both models. On a new GPU node dcgm-exporter restarted 3 times before the node's DCGM hostengine was up, then ran normally.
 
+Finalized hours per GPU model: `client:*_v1:1h` adds all models of a client together; `client:*_v2:1h` (same meaning plus `modelName`) keeps them apart, so an L4 hour and a B300 hour are never summed. A client's hour on one model is complete on its own (59/60 rule per model). `_v2` starts on its deploy date and both are sent to Prometheus B; the **GPU clients** table "Per client and GPU model totals" reads `_v2`, the other panels `_v1`.
+
 What NVIDIA documents for the target (checked 2026-12-14; `modelName` is the nvidia-smi name, the node label is that name with dashes):
 
 | `modelName` | Memory, power limit | Profiling (`DCGM_FI_PROF_*`) | Slowdown temperature | Other |
@@ -378,7 +381,7 @@ When `FinalizedHourMissingInAgg` fires on B but `FinalizedHourMissing` does not 
 ```bash
 NS=ai-infra-monitoring; FROM=<start-ms>; TO=<end-ms>
 oc -n $NS exec prometheus-raw-0 -- promtool tsdb dump-openmetrics \
-  --match='{__name__=~"client:.*_v1:1h"}' --min-time=$FROM --max-time=$TO /prometheus > finalized.om
+  --match='{__name__=~"client:.*_v[12]:1h"}' --min-time=$FROM --max-time=$TO /prometheus > finalized.om
 oc -n $NS cp finalized.om prometheus-agg-0:/prometheus/finalized.om
 oc -n $NS exec prometheus-agg-0 -- promtool tsdb create-blocks-from openmetrics /prometheus/finalized.om /prometheus
 oc -n $NS exec prometheus-agg-0 -- rm /prometheus/finalized.om
