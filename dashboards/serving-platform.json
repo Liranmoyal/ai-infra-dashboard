@@ -170,7 +170,7 @@
         "label": "llm-d scheduler pod regex",
         "query": ".*-(epp|router-scheduler).*",
         "description": "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it <LLMInferenceService>-kserve-router-scheduler-<hash>.",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": ".*-(epp|router-scheduler).*",
           "value": ".*-(epp|router-scheduler).*"
@@ -189,7 +189,7 @@
         "label": "GPU Operator namespace",
         "query": "nvidia-gpu-operator",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "nvidia-gpu-operator",
           "value": "nvidia-gpu-operator"
@@ -208,7 +208,7 @@
         "label": "NFD namespace",
         "query": "openshift-nfd",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "openshift-nfd",
           "value": "openshift-nfd"
@@ -227,7 +227,7 @@
         "label": "OpenShift AI operator namespace",
         "query": "redhat-ods-operator",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "redhat-ods-operator",
           "value": "redhat-ods-operator"
@@ -246,7 +246,7 @@
         "label": "OpenShift AI applications namespace",
         "query": "redhat-ods-applications",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "redhat-ods-applications",
           "value": "redhat-ods-applications"
@@ -301,7 +301,8 @@
         },
         "description": "Loki data source for this tenant. With LokiStack each tenant is its own data source path.",
         "name": "loki_infra",
-        "label": "Loki tenant: infrastructure"
+        "label": "Loki tenant: infrastructure",
+        "hide": 2
       },
       {
         "type": "datasource",
@@ -313,7 +314,8 @@
         },
         "description": "Loki data source for this tenant. With LokiStack each tenant is its own data source path.",
         "name": "loki_app",
-        "label": "Loki tenant: application"
+        "label": "Loki tenant: application",
+        "hide": 2
       },
       {
         "type": "textbox",
@@ -321,7 +323,7 @@
         "label": "LogQL label: log type",
         "query": "log_type",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "log_type",
           "value": "log_type"
@@ -340,7 +342,7 @@
         "label": "log type value: infrastructure",
         "query": "infrastructure",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "infrastructure",
           "value": "infrastructure"
@@ -359,7 +361,7 @@
         "label": "log type value: application",
         "query": "application",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "application",
           "value": "application"
@@ -378,7 +380,7 @@
         "label": "LogQL label: node",
         "query": "kubernetes_host",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "kubernetes_host",
           "value": "kubernetes_host"
@@ -397,7 +399,7 @@
         "label": "LogQL label: namespace",
         "query": "kubernetes_namespace_name",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "kubernetes_namespace_name",
           "value": "kubernetes_namespace_name"
@@ -416,7 +418,7 @@
         "label": "LogQL label: pod",
         "query": "kubernetes_pod_name",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "kubernetes_pod_name",
           "value": "kubernetes_pod_name"
@@ -2893,7 +2895,7 @@
         {
           "type": "stat",
           "title": "Hours without complete data (last 24h)",
-          "description": "Hours of the last day whose hourly numbers are missing or incomplete. 0 is good. Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Unit: count. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+          "description": "Hours of the last day whose hourly numbers are missing or incomplete. 0 is good. Hours in the range (from the first recorded hour on) in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Unit: count. Data source: Prometheus B (finalized hourly numbers, 180 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-agg"
@@ -2905,7 +2907,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-agg"
               },
-              "expr": "  count_over_time(vector(1)[1d:1h])\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[1d:1h]\n      )\n    or\n      vector(0)\n  )",
+              "expr": "  (\n      (\n          (\n              floor(\n                  (\n                      time()\n                    -\n                      min_over_time(\ntimestamp(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)))[180d:1h]\n                      )\n                  )\n                /\n                  3600\n              )\n            +\n              1\n          )\n        <\n          count_over_time(vector(1)[1d:1h])\n      )\n    or\n      count_over_time(vector(1)[1d:1h])\n  )\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[1d:1h]\n      )\n    or\n      vector(0)\n  )",
               "legendFormat": "__auto",
               "range": false,
               "instant": true

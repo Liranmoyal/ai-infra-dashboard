@@ -601,17 +601,21 @@ def daily(m):
 
 
 def missing_hours(rng):
-    """wall-clock hours minus hours whose heartbeat shows complete collection (same 59/60 rule as
-    client:gpu_hour_complete_v1:1h): an hour with no heartbeat at all counts as missing, an idle hour does not.
-    The `or vector(0)` makes "no complete hour" count every hour as missing; it never hides one."""
-    return (f"count_over_time(vector(1)[{rng}:1h]) - "
+    """hours in the range, counted from the first heartbeat Prometheus B holds (so hours before the install are not
+    missing), minus hours whose heartbeat shows complete collection (same 59/60 rule as client:gpu_hour_complete_v1:1h):
+    an hour with no heartbeat at all counts as missing, an idle hour does not. With no heartbeat in B at all, every
+    hour of the range counts; the `or vector(0)` makes "no complete hour" count every hour as missing."""
+    wall = f"count_over_time(vector(1)[{rng}:1h])"
+    # 180d = Prometheus B retention: nothing older can exist.
+    since_first = f"(floor((time() - min_over_time(timestamp({HEARTBEAT_H})[180d:1h])) / 3600) + 1)"
+    return (f"(({since_first} < {wall}) or {wall}) - "
             f"(count_over_time(({HEARTBEAT_H} >= 59 / 60)[{rng}:1h]) or vector(0))")
 
 
 GPUH = "suffix: GPU-h"
 UNATT = 'client="unattributed"'
 NO_FIN = "No finalized hours in this range yet"
-MISSING_DESC = ("Hours in the range in which collection was incomplete: Prometheus A was unavailable for more "
+MISSING_DESC = ("Hours in the range (from the first recorded hour on) in which collection was incomplete: Prometheus A was unavailable for more "
                 "than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU "
                 "allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero.")
 HOURLY_DESC = "Finalized hourly values, each plotted at the end of its UTC hour. Gaps = missing or incomplete hours."
@@ -697,7 +701,7 @@ def clients():
         "Value #F": "Hours marked incomplete (excluded)", "Value #H": "Coverage (avg)"},
         desc="Busy = GR_ENGINE_UTIL_RATIO; idle = allocated minus busy. " + EFF_DESC +
              " Client 'unattributed' = no label and no requester.",
-        ds=AGG, noValue=NO_FIN, cell_noValue="0",
+        ds=AGG, noValue=NO_FIN, cell_noValue="0", widths={"Value #G": 240, "Value #F": 260},
         overrides=[unit_override(n, GPUH) for n in ("Allocated", "Busy", "Idle", "Busy, DEGRADED part (GPU_UTIL)")] +
                   [unit_override(n, "percentunit") for n in ("Busy share", "Efficiency (SM active)", "Coverage (avg)")] +
                   [unit_override("Hours marked incomplete (excluded)", "short")] +
@@ -1123,6 +1127,10 @@ def serving_platform():
          "options": [{"text": s, "value": s, "selected": s != "warn"} for s in sev]},
         textvar("pci_bus_id", "GPU PCI address (regex)", ".*"),
     ]
+    # Install-time settings, not filters: hidden from the bar (still set by URL var-<name>= or Dashboard settings > Variables).
+    for v in variables:
+        if v["type"] in ("textbox", "datasource") and v["name"] != "pci_bus_id":
+            v["hide"] = 2
     return dashboard("serving-platform", "Serving and platform",
                      "vLLM and llm-d serving, platform component health, and kernel and operator errors from Loki.",
                      # 6h, not 24h: the kernel-error LogQL queries time out on the LokiStack gateway over 24h

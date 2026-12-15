@@ -448,7 +448,7 @@
     {
       "type": "stat",
       "title": "Hours without complete data",
-      "description": "Hours in the range whose numbers are missing or incomplete, so they are left out of every total. 0 is good. Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Unit: count. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+      "description": "Hours in the range whose numbers are missing or incomplete, so they are left out of every total. 0 is good. Hours in the range (from the first recorded hour on) in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Unit: count. Data source: Prometheus B (finalized hourly numbers, 180 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-agg"
@@ -460,7 +460,7 @@
             "type": "prometheus",
             "uid": "prometheus-agg"
           },
-          "expr": "  count_over_time(vector(1)[$__range:1h])\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[$__range:1h]\n      )\n    or\n      vector(0)\n  )",
+          "expr": "  (\n      (\n          (\n              floor(\n                  (\n                      time()\n                    -\n                      min_over_time(\ntimestamp(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)))[180d:1h]\n                      )\n                  )\n                /\n                  3600\n              )\n            +\n              1\n          )\n        <\n          count_over_time(vector(1)[$__range:1h])\n      )\n    or\n      count_over_time(vector(1)[$__range:1h])\n  )\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[$__range:1h]\n      )\n    or\n      vector(0)\n  )",
           "legendFormat": "__auto",
           "range": false,
           "instant": true
@@ -1049,6 +1049,30 @@
                   "mode": "fixed",
                   "fixedColor": "orange"
                 }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Busy, DEGRADED part (GPU_UTIL)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 240
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Hours marked incomplete (excluded)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
               }
             ]
           }
@@ -3306,7 +3330,7 @@
         {
           "type": "state-timeline",
           "title": "Hour completeness",
-          "description": "Green = the hour's numbers are complete. Red = incomplete, left out of totals. Empty = no number written for that hour. Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Empty = no finalized value written for that hour. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+          "description": "Green = the hour's numbers are complete. Red = incomplete, left out of totals. Empty = no number written for that hour. Hours in the range (from the first recorded hour on) in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Empty = no finalized value written for that hour. Data source: Prometheus B (finalized hourly numbers, 180 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-agg"
