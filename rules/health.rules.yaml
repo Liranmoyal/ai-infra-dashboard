@@ -7,8 +7,12 @@
 #     allowlist), kube_pod_status_unschedulable, kube_pod_container_resource_requests
 #                                                             -> KueueReservedNotAllocated
 #   up{job=...}, prometheus_remote_storage_samples_failed_total,
-#   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_start_time,
-#   prometheus_rule_evaluation_failures_total, prometheus_rule_group_iterations_missed_total
+#   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_status_ready_time, kube_pod_info,
+#   kube_pod_labels, kube_pod_container_info,
+#   prometheus_rule_evaluation_failures_total, prometheus_rule_group_iterations_missed_total,
+#   prometheus_remote_storage_samples_{retried,dropped}_total, prometheus_config_last_reload_successful,
+#   prometheus_notifications_{errors,sent,dropped}_total, prometheus_tsdb_head_samples_appended_total
+#     (jobs prometheus-raw and prometheus-agg, the latter scraped by Prometheus A)
 groups:
   - name: gpu-health
     interval: 1m
@@ -117,10 +121,16 @@ groups:
 
       # Alert: finalized billing data does not reach Prometheus B.
       # Remote write only sends the hourly _v1 series, so a lag of the sent
-      # timestamp is normal; failed samples, samples stuck pending, or B down are not.
+      # timestamp is normal; failed, retried or dropped samples, samples stuck pending,
+      # or B down are not. Counters are read over 10 minutes, so the alert ends
+      # about 10 minutes after recovery.
       - alert: RemoteWriteToAggFailing
         expr: |2
-                increase(prometheus_remote_storage_samples_failed_total{job="prometheus-raw"}[1h]) > 0
+                increase(prometheus_remote_storage_samples_failed_total{job="prometheus-raw"}[10m]) > 0
+              or
+                increase(prometheus_remote_storage_samples_retried_total{job="prometheus-raw"}[10m]) > 0
+              or
+                increase(prometheus_remote_storage_samples_dropped_total{job="prometheus-raw", reason!="dropped_series"}[10m]) > 0
               or
                 prometheus_remote_storage_samples_pending{job="prometheus-raw"} > 0
             or
@@ -131,44 +141,67 @@ groups:
           layer: monitoring
         annotations:
           summary: Finalized billing data is not reaching prometheus-agg
-          description: Remote write from prometheus-raw to prometheus-agg is failing, stuck, or prometheus-agg is down. Finalized hourly billing samples are lost once prometheus-raw drops them. Check the prometheus-agg pod and the remote write errors in the prometheus-raw log.
+          description: Remote write from prometheus-raw to prometheus-agg is failing, retrying, dropping samples, stuck, or prometheus-agg is down. Finalized hourly billing samples are lost once prometheus-raw drops them. Check the prometheus-agg pod and the remote write errors in the prometheus-raw log.
           dashboard: /d/serving-platform/serving-platform
 
       # Alert: a rule group failed to evaluate or skipped an evaluation.
       # A failed or missed minute-0 evaluation of gpu-hourly-v1 loses a
-      # finalized hour; a failing recording rule silently empties a panel.
+      # finalized hour for good, so it is critical at once (no `for`); a failing
+      # recording rule also silently empties a panel.
       - alert: PrometheusRuleFailures
         expr: |2
               sum by (job, rule_group) (increase(prometheus_rule_evaluation_failures_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
             or
               sum by (job, rule_group) (increase(prometheus_rule_group_iterations_missed_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
         labels:
-          severity: warning
+          severity: critical
           layer: monitoring
         annotations:
           summary: '{{ $labels.job }} rule group {{ $labels.rule_group }} fails or misses evaluations'
           description: 'Rule group {{ $labels.rule_group }} on {{ $labels.job }} had {{ $value }} failed or missed evaluations in the last 10 minutes. Recorded series and alerts of that group have gaps; a gap at minute 0 of gpu-hourly-v1 loses a finalized hour. Check the Prometheus log for the rule error, or CPU limits if evaluations are missed.'
           dashboard: /d/serving-platform/serving-platform
 
-      # Alert: a Ready model pod has had no successful metrics scrape for 10 minutes.
-      # Model pods: KServe vLLM (vllm job), llm-d vLLM engine (llm-d) and llm-d scheduler (llm-d-epp).
-      # Pods younger than 15 minutes (loading the model) and nodes in GPU maintenance are left out.
+      # Alert: a Ready model pod has had no serving metrics for 10 minutes.
+      # Two cases: the scrape fails (up == 0 for the vllm, llm-d and llm-d-epp jobs), or the pod has no `up`
+      # series at all because service discovery never found it (a vLLM or llm-d pod from kube-state-metrics:
+      # KServe or llm-d label, a vllm or llm-d image, a GPU request, no vllm or llm-d target).
+      # PARAM: the image regex must match your vLLM runtime images (Triton and other runtimes are left out).
+      # A pod counts after it has been Ready for 5 minutes (readiness gates on the model being loaded,
+      # so there is no fixed load time to guess); nodes in GPU maintenance are left out.
       - alert: VllmMetricsMissing
         expr: |2
-              up{job=~"vllm|llm-d|llm-d-epp"} == 0
-            and on (namespace, pod)
-              kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
-            and on (namespace, pod)
-              time() - kube_pod_start_time{job="kube-state-metrics"} > 900
-          unless on (node)
-            node:gpu_maintenance:info
+                (
+                    up{job=~"vllm|llm-d|llm-d-epp"} == 0
+                  or
+                      group by (namespace, pod, node) (
+                            kube_pod_info{job="kube-state-metrics"}
+                          and on (namespace, pod)
+                            group by (namespace, pod) (
+                                kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}
+                              or
+                                kube_pod_labels{job="kube-state-metrics", label_app_kubernetes_io_part_of="llminferenceservice"}
+                            )
+                          and on (namespace, pod)
+                            group by (namespace, pod) (kube_pod_container_info{job="kube-state-metrics", image=~"(?i).*(vllm|llm-d).*"})
+                          and on (namespace, pod)
+                            kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+                      )
+                    unless on (namespace, pod)
+                      group by (namespace, pod) (up{job=~"vllm|llm-d"})
+                )
+              and on (namespace, pod)
+                kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
+              and on (namespace, pod)
+                time() - kube_pod_status_ready_time{job="kube-state-metrics"} > 300
+            unless on (node)
+              node:gpu_maintenance:info
         for: 10m
         labels:
           severity: warning
           layer: serving
         annotations:
           summary: No serving metrics from {{ $labels.namespace }}/{{ $labels.pod }}
-          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is Ready but its metrics endpoint fails. Its tokens, KV cache and latency (or, for the llm-d scheduler, its router panels) are not counted and its serving alerts cannot fire. Check the prometheus.io annotations and the metrics port; for llm-d, the HTTPS port 8000 of the engine and the metrics-reader token for the scheduler.
+          description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is Ready but no serving metrics arrive from it (the scrape fails or the pod is not a scrape target at all). Its tokens, KV cache and latency (or, for the llm-d scheduler, its router panels) are not counted and its serving alerts cannot fire. Check the prometheus.io annotations and the metrics port; for llm-d, the HTTPS port 8000 of the engine and the metrics-reader token for the scheduler.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
 
       # Alert: Kueue is in use (LocalQueues exist) but its metrics do not arrive.
@@ -216,15 +249,68 @@ groups:
           description: Pod {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}, ClusterQueue {{ $labels.cluster_queue }}) was admitted by Kueue but has been unschedulable for 15 minutes, while pods that Kueue does not manage hold GPUs. Kueue counts quota, not physical GPUs. Find those pods in the table "GPU assignments (who uses each GPU)" on the GPU fleet dashboard (pods without the kueue.x-k8s.io/cluster-queue-name label), then move them under Kueue or lower the quota to the GPUs Kueue really controls.
           dashboard: /d/gpu-fleet/gpu-fleet
 
-      # Alert: always firing, so a missing Watchdog means Prometheus A or its alert path is down.
-      # Route it to a dead man's switch receiver in Alertmanager.
-      - alert: Watchdog
+      # Alert: Prometheus A cannot load its configuration or rule files.
+      # A failed reload keeps the old rules running: a new or fixed alert never goes live
+      # and nothing says so. Both Prometheus (B through A's scrape).
+      - alert: PrometheusBadConfig
+        expr: |
+          max by (job, instance) (max_over_time(prometheus_config_last_reload_successful{job=~"prometheus-(raw|agg)"}[5m])) == 0
+        for: 10m
+        labels:
+          severity: critical
+          layer: monitoring
+        annotations:
+          summary: '{{ $labels.job }} could not reload its configuration'
+          description: 'The last configuration or rule reload of {{ $labels.job }} failed, so it keeps running the old rules and config. Check the Prometheus log for the error (promtool check config and check rules on the mounted files) and fix the ConfigMap.'
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: Prometheus cannot deliver its alerts to Alertmanager.
+      # Send errors above 1% of sends, or any alert dropped (queue full, or the
+      # Alertmanager answered with an error). Without an Alertmanager configured
+      # (empty targets) these series do not exist and the alert stays quiet.
+      - alert: PrometheusNotificationsFailing
+        expr: |2
+              (
+                  sum by (job) (rate(prometheus_notifications_errors_total{job=~"prometheus-(raw|agg)"}[5m]))
+                /
+                  sum by (job) (rate(prometheus_notifications_sent_total{job=~"prometheus-(raw|agg)"}[5m]))
+              ) > 0.01
+            or
+              sum by (job) (increase(prometheus_notifications_dropped_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+          layer: monitoring
+        annotations:
+          summary: '{{ $labels.job }} fails to send alerts to Alertmanager'
+          description: '{{ $labels.job }} gets send errors from Alertmanager or drops alerts, so some alerts, including the accounting alerts, never reach anyone. Check the Alertmanager pod and address in the alerting block of the Prometheus config, its TLS and token, and the Prometheus log.'
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: a Prometheus ingests no samples.
+      # Its own head appends nothing for 10 minutes, so no data is stored (scrapes fail, or the
+      # storage is broken). A Prometheus that is down shows in the up-based alerts, not here.
+      - alert: PrometheusNotIngesting
+        expr: |
+          sum by (job) (rate(prometheus_tsdb_head_samples_appended_total{job=~"prometheus-(raw|agg)"}[5m])) <= 0
+        for: 10m
+        labels:
+          severity: critical
+          layer: monitoring
+        annotations:
+          summary: '{{ $labels.job }} stores no samples'
+          description: '{{ $labels.job }} has appended no samples to its database for 10 minutes. No usage is recorded meanwhile and the hour is finalized as incomplete. Check the Prometheus log for scrape and storage errors, and the disk.'
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: always firing, so a missing AiInfraWatchdog means Prometheus A or its alert path is down.
+      # Named AiInfraWatchdog, not Watchdog, so it never mixes with OpenShift's own Watchdog
+      # if both go to the same Alertmanager. Route it to a dead man's switch receiver in Alertmanager.
+      - alert: AiInfraWatchdog
         expr: |
           vector(1)
         labels:
           severity: none
           layer: monitoring
         annotations:
-          summary: Alerting pipeline heartbeat
+          summary: Alerting pipeline heartbeat of Prometheus A
           description: This alert always fires. If the receiver stops getting it, Prometheus A or the path to Alertmanager is down and no other alert can arrive.
           dashboard: /d/serving-platform/serving-platform

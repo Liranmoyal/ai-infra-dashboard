@@ -1,0 +1,148 @@
+# Serving alerts: queue, preemption, error-budget burn, latency SLOs and the llm-d
+# router. Only rules/serving.rules.yaml is loaded; namespace:client:info is given
+# as input. Firing alerts are read from the ALERTS series.
+rule_files:
+  - ../serving.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A queue at 60% KV cache alerts (the old rule needed KV >= 90%); requests held back
+  # on purpose (deferred), a full KV cache alone and an idle pod stay quiet. Preemptions
+  # that stop keep VllmPreempting quiet; steady ones alert.
+  - name: test_vllm_queue_and_preemption_are_independent_signals
+    interval: 1m
+    input_series:
+      - series: 'namespace:client:info{namespace="ns", client="team", attribution_source="label"}'
+        values: '1x30'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="q60", model_name="m"}'
+        values: '0.6x30'
+      - series: 'vllm:num_requests_waiting_by_reason{namespace="ns", pod="q60", model_name="m", reason="capacity"}'
+        values: '3x30'
+      - series: 'vllm:num_requests_waiting_by_reason{namespace="ns", pod="q60", model_name="m", reason="deferred"}'
+        values: '0x30'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="deferred", model_name="m"}'
+        values: '0.5x30'
+      - series: 'vllm:num_requests_waiting_by_reason{namespace="ns", pod="deferred", model_name="m", reason="capacity"}'
+        values: '0x30'
+      - series: 'vllm:num_requests_waiting_by_reason{namespace="ns", pod="deferred", model_name="m", reason="deferred"}'
+        values: '5x30'
+      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="kvfull", model_name="m"}'
+        values: '0.99x30'
+      - series: 'vllm:num_requests_waiting_by_reason{namespace="ns", pod="kvfull", model_name="m", reason="capacity"}'
+        values: '0x30'
+      - series: 'vllm:num_preemptions_total{namespace="ns", pod="preempt", model_name="m"}'
+        values: '0+1x30'
+      - series: 'vllm:num_preemptions_total{namespace="ns", pod="stopped", model_name="m"}'
+        values: '0+1x5 5x25'
+    promql_expr_test:
+      - expr: count by (alertname, severity, pod, client) (ALERTS{alertstate="firing", alertname="VllmSaturated"})
+        eval_time: 12m
+        exp_samples:
+          - labels: '{alertname="VllmSaturated", severity="critical", pod="q60", client="team"}'
+            value: 1
+      - expr: count by (alertname, severity, pod) (ALERTS{alertstate="firing", alertname="VllmPreempting"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="VllmPreempting", severity="warning", pod="preempt"}'
+            value: 1
+
+  # Error budget (99%): "bad" fails 20 of 120 requests (16.7%, 14.4x the budget at least) and pages.
+  # "slow" fails 5 of 105 (4.8%): above 3x, below 6x, so only the warning fires, never both.
+  # "ok" fails 0.1%. "quiet" fails half its requests but finishes only 12 an hour, so it is left out.
+  - name: test_serving_error_budget_burn_pages_or_warns_not_both
+    interval: 1m
+    input_series:
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="bad", finished_reason="stop"}'
+        values: '0+100x120'
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="bad", finished_reason="error"}'
+        values: '0+20x120'
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="slow", finished_reason="stop"}'
+        values: '0+100x120'
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="slow", finished_reason="error"}'
+        values: '0+5x120'
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="ok", finished_reason="stop"}'
+        values: '0+1000x120'
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="ok", finished_reason="error"}'
+        values: '0+1x120'
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="ok", finished_reason="abort"}'
+        values: '0+500x120'
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="quiet", finished_reason="stop"}'
+        values: '0+0.1x120'
+      - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="quiet", finished_reason="error"}'
+        values: '0+0.1x120'
+    promql_expr_test:
+      - expr: count by (alertname, severity, model_name) (ALERTS{alertstate="firing", alertname="ServingErrorBudgetBurn"})
+        eval_time: 80m
+        exp_samples:
+          - labels: '{alertname="ServingErrorBudgetBurn", severity="critical", model_name="bad"}'
+            value: 1
+          - labels: '{alertname="ServingErrorBudgetBurn", severity="warning", model_name="slow"}'
+            value: 1
+
+  # Latency SLO (95%): "slow" gets 80% of first tokens under 2.5 s and 90% of tokens under 0.1 s
+  # and alerts on both; "fast" meets both; "idle" misses both but has almost no traffic.
+  - name: test_latency_slo_alerts
+    interval: 1m
+    input_series:
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="ns", model_name="slow", le="2.5"}'
+        values: '0+80x40'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="ns", model_name="slow", le="+Inf"}'
+        values: '0+100x40'
+      - series: 'vllm:inter_token_latency_seconds_bucket{namespace="ns", model_name="slow", le="0.1"}'
+        values: '0+900x40'
+      - series: 'vllm:inter_token_latency_seconds_bucket{namespace="ns", model_name="slow", le="+Inf"}'
+        values: '0+1000x40'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="ns", model_name="fast", le="2.5"}'
+        values: '0+99x40'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="ns", model_name="fast", le="+Inf"}'
+        values: '0+100x40'
+      - series: 'vllm:inter_token_latency_seconds_bucket{namespace="ns", model_name="fast", le="0.1"}'
+        values: '0+990x40'
+      - series: 'vllm:inter_token_latency_seconds_bucket{namespace="ns", model_name="fast", le="+Inf"}'
+        values: '0+1000x40'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="ns", model_name="idle", le="2.5"}'
+        values: '0x40'
+      - series: 'vllm:time_to_first_token_seconds_bucket{namespace="ns", model_name="idle", le="+Inf"}'
+        values: '0+0.1x40'
+      - series: 'vllm:inter_token_latency_seconds_bucket{namespace="ns", model_name="idle", le="0.1"}'
+        values: '0x40'
+      - series: 'vllm:inter_token_latency_seconds_bucket{namespace="ns", model_name="idle", le="+Inf"}'
+        values: '0+0.1x40'
+    promql_expr_test:
+      - expr: count by (alertname, model_name) (ALERTS{alertstate="firing", alertname=~"VllmTtftSlo|VllmInterTokenLatencySlo"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{alertname="VllmTtftSlo", model_name="slow"}'
+            value: 1
+          - labels: '{alertname="VllmInterTokenLatencySlo", model_name="slow"}'
+            value: 1
+
+  # llm-d router: a pool with no ready endpoints is critical after 2 minutes. Server errors above 5%
+  # alert; BadRequest (client error) never counts, however many there are, and request-body labels
+  # (model_name) do not change the result.
+  - name: test_llmd_epp_alerts
+    interval: 1m
+    input_series:
+      - series: 'llm_d_epp_ready_endpoints{namespace="a", pod="epp-1", name="pool-a"}'
+        values: '0x30'
+      - series: 'llm_d_epp_ready_endpoints{namespace="b", pod="epp-1", name="pool-b"}'
+        values: '1x30'
+      - series: 'llm_d_epp_request_total{namespace="a", pod="epp-1", model_name="x1"}'
+        values: '0+5x30'
+      - series: 'llm_d_epp_request_total{namespace="a", pod="epp-1", model_name="x2"}'
+        values: '0+5x30'
+      - series: 'llm_d_epp_request_error_total{namespace="a", pod="epp-1", model_name="x1", error_code="Internal"}'
+        values: '0+1x30'
+      - series: 'llm_d_epp_request_total{namespace="b", pod="epp-1", model_name="y"}'
+        values: '0+10x30'
+      - series: 'llm_d_epp_request_error_total{namespace="b", pod="epp-1", model_name="y", error_code="BadRequest"}'
+        values: '0+8x30'
+    promql_expr_test:
+      - expr: count by (alertname, severity, namespace) (ALERTS{alertstate="firing", alertname=~"LlmdEpp.*"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{alertname="LlmdEppNoReadyEndpoints", severity="critical", namespace="a"}'
+            value: 1
+          - labels: '{alertname="LlmdEppErrors", severity="warning", namespace="a"}'
+            value: 1

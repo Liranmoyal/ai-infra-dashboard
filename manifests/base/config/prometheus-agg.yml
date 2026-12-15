@@ -1,5 +1,5 @@
 # Prometheus B (prometheus-agg): receives remote write from prometheus-raw, scrapes only itself, and
-# evaluates one alert (rules/agg/finalized.rules.yaml) on its own copy of the finalized series.
+# evaluates two alerts (rules/agg/finalized.rules.yaml): one on its own copy of the finalized series, and its heartbeat.
 global:
   scrape_interval: 30s
   evaluation_interval: 1m

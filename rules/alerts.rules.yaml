@@ -5,6 +5,12 @@
 #   kube_node_status_capacity{resource=~"nvidia_com_mig.*|..."},
 #   any DCGM series with a GPU_I_ID label (MIG mode)          -> GpuResourceNotCounted
 #   DCGM_FI_DEV_FABRIC_MANAGER_STATUS (dcgm-profiling overlay) -> GpuFabricManagerDown
+#   kube_node_status_capacity / _allocatable{resource="nvidia_com_gpu"}, kube_node_created
+#                                                              -> GpuMissingFromNode, GpuMissingFromMetrics
+#   DCGM_FI_DEV_ROW_REMAP_FAILED, DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL,
+#   DCGM_FI_DEV_PCIE_REPLAY_TOTAL                              -> GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuPcieReplays
+#   DCGM_FI_DEV_ECC_DBE_VOL_TOTAL / _AGG_TOTAL, DCGM_FI_DEV_PCIE_LINK_WIDTH (dcgm-profiling overlay)
+#                                                              -> GpuEccDoubleBit, GpuPcieLinkDegraded
 # All other inputs are recorded series of rules/attribution.rules.yaml,
 # capacity.rules.yaml (gpu:owner:info, client:gpu_busy_source:info) and
 # health.rules.yaml (node:gpu_maintenance:info).
@@ -143,10 +149,13 @@ groups:
                 changes(DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter"}[10m]) == 0
             )
 
-      # Alert: a GPU reported an XID caused by the application (13, 31, 43, 45, 137).
+      # Alert: a GPU reported an XID that hits one application (13, 31, 43, 45, 94, 109, 137).
       # Graphics engine exception, memory page fault, stopped processing,
-      # preemptive cleanup and NVLink privilege error (an illegal peer-to-peer
-      # access, NVLink GPUs such as B300): the workload's bug, not the hardware's.
+      # preemptive cleanup, contained ECC error (94: NVIDIA's action RESTART_APP,
+      # one application is affected, reset the GPU when convenient), context
+      # switch timeout (109: evaluate together with 154; a hardware XID on the
+      # same GPU inhibits this alert) and NVLink privilege error (an illegal
+      # peer-to-peer access, NVLink GPUs such as B300): the workload layer.
       - alert: GpuXidApplication
         expr: |2
               (
@@ -158,6 +167,10 @@ groups:
                 or
                   gpu:xid_new:code == 45
                 or
+                  gpu:xid_new:code == 94
+                or
+                  gpu:xid_new:code == 109
+                or
                   gpu:xid_new:code == 137
               )
             * on (UUID) group_left (client, workload_type, model)
@@ -167,14 +180,16 @@ groups:
           layer: workload
         annotations:
           summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} caused XID {{ $value }} on GPU {{ $labels.UUID }}
-          description: GPU {{ $labels.UUID }} on {{ $labels.hostname }} reported XID {{ $value }} while used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}). This XID comes from the application (bad memory access or a killed CUDA context), not the hardware. Tell the owner; the GPU is fine.
+          description: GPU {{ $labels.UUID }} on {{ $labels.hostname }} reported XID {{ $value }} while used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}). This XID is limited to the application (bad memory access, a killed CUDA context, a contained ECC error or a context switch timeout), so the pod is the one affected. Tell the owner; for XID 94 or 109 reset the GPU when convenient, and if a hardware XID follows, GpuXidHardware pages.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
-      # Alert: a GPU reported a hardware or driver XID (every code except 13, 31, 43, 45, 137).
+      # Alert: a GPU reported a hardware or driver XID (every code except the application
+      # set 13, 31, 43, 45, 94, 109, 137 and the ignored 108 and 147).
       # Includes 48 (double-bit ECC), 63/64 (row remapping), 74 (NVLink, before
-      # Blackwell), 79 (fallen off the bus), 92 (high single-bit ECC), 94/95
-      # (contained / uncontained ECC), 119/120 (GSP), 144-150 (NVLink5 on
-      # Blackwell), 154 (recovery action changed). An unknown code counts as hardware.
+      # Blackwell), 79 (fallen off the bus), 92 (high single-bit ECC), 95
+      # (uncontained ECC), 119/120 (GSP), 140, 144-150 except 147 (NVLink5 on
+      # Blackwell), 154 (recovery action changed). NVIDIA's catalog marks 108 and
+      # 147 IGNORE (not fatal), so they never alert. An unknown code counts as hardware.
       - alert: GpuXidHardware
         expr: |2
             gpu:xid_new:code
@@ -188,7 +203,15 @@ groups:
               or
                 gpu:xid_new:code == 45
               or
+                gpu:xid_new:code == 94
+              or
+                gpu:xid_new:code == 109
+              or
                 gpu:xid_new:code == 137
+              or
+                gpu:xid_new:code == 108
+              or
+                gpu:xid_new:code == 147
             )
         labels:
           severity: critical
@@ -218,6 +241,149 @@ groups:
           summary: NVLink fabric is not ready on node {{ $labels.node }} (Fabric Manager status {{ $value }})
           description: 'GPUs on node {{ $labels.node }} report Fabric Manager status {{ $value }} (1 not started, 2 starting, 4 failed, 5 unrecognized, 6 NVML too old; 3 is healthy) for 15 minutes. Without the NVLink fabric the GPUs lose peer-to-peer and multi-GPU jobs fail or run slowly. Check the nvidia-fabricmanager and nvlsm logs in the GPU Operator driver pod of that node.'
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}
+
+      # Alert: a node lost a GPU: capacity above allocatable.
+      # The NVIDIA device plugin keeps an unhealthy or vanished GPU in the
+      # capacity and drops it from the allocatable, so the difference is the
+      # GPUs Kubernetes can no longer schedule. Quiet during GPU maintenance (the
+      # plugin restarts) and for the first 30 minutes of a new node.
+      - alert: GpuMissingFromNode
+        expr: |2
+              (
+                  kube_node_status_capacity{job="kube-state-metrics", resource="nvidia_com_gpu"}
+                - on (node)
+                  kube_node_status_allocatable{job="kube-state-metrics", resource="nvidia_com_gpu"}
+              ) > 0
+            unless on (node)
+              node:gpu_maintenance:info
+            unless on (node)
+              (time() - kube_node_created{job="kube-state-metrics"} < 1800)
+        for: 10m
+        labels:
+          severity: critical
+          layer: hardware
+        annotations:
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
+          summary: Node {{ $labels.node }} lost {{ $value }} GPU(s) from its allocatable
+          description: Node {{ $labels.node }} has {{ $value }} more nvidia.com/gpu in its capacity than in its allocatable for 10 minutes, so the device plugin marked a GPU unhealthy or it fell off the bus. Pods cannot use it. Check the kernel log for XID 79 and the device plugin pod on that node.
+
+      # Alert: fewer GPUs report DCGM metrics on a node than it has.
+      # Counts gpu:busy:ratio per node against the node's nvidia.com/gpu
+      # capacity; a node with no GPU series at all counts too (DcgmExporterDown
+      # inhibits this alert on the same node). Nodes in GPU maintenance and
+      # nodes younger than 30 minutes are skipped. Needs MIG off: with MIG the
+      # DCGM series are per GPU instance.
+      - alert: GpuMissingFromMetrics
+        expr: |2
+              (
+                  kube_node_status_capacity{job="kube-state-metrics", resource="nvidia_com_gpu"}
+                - on (node)
+                  (
+                      count by (node) (gpu:busy:ratio)
+                    or on (node)
+                      (kube_node_status_capacity{job="kube-state-metrics", resource="nvidia_com_gpu"} * 0)
+                  )
+              ) > 0
+            unless on (node)
+              node:gpu_maintenance:info
+            unless on (node)
+              (time() - kube_node_created{job="kube-state-metrics"} < 1800)
+        for: 15m
+        labels:
+          severity: warning
+          layer: hardware
+        annotations:
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
+          summary: Node {{ $labels.node }} has {{ $value }} GPU(s) without DCGM metrics
+          description: Node {{ $labels.node }} reports {{ $value }} fewer GPUs to DCGM than its nvidia.com/gpu capacity, for 15 minutes. A GPU that stops answering the driver disappears from the exporter first. Check nvidia-smi on the node and the DCGM exporter log.
+
+      # Alert: a GPU could not remap a faulty memory row.
+      # DCGM_FI_DEV_ROW_REMAP_FAILED is 1 once the GPU ran out of spare rows
+      # (XID 64): the GPU needs replacing (RMA). Collected by default.
+      - alert: GpuRowRemapFailed
+        expr: |2
+              (DCGM_FI_DEV_ROW_REMAP_FAILED{job="dcgm-exporter"} == 1)
+            * on (UUID) group_left (namespace, pod, client, workload_type, model)
+              topk by (UUID) (1, gpu:owner:info)
+        for: 5m
+        labels:
+          severity: critical
+          layer: hardware
+        annotations:
+          summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} failed to remap a memory row
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has no spare memory rows left for a remap. Drain the node and open an RMA for the GPU.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+
+      # Alert: a GPU remapped a row because of an uncorrectable memory error in the last hour.
+      # One remap is handled by the hardware but the GPU needs a reset to apply
+      # it, and repeats mean the memory is wearing out.
+      - alert: GpuRowRemapUncorrectable
+        expr: |2
+              (increase(DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL{job="dcgm-exporter"}[1h]) > 0)
+            * on (UUID) group_left (namespace, pod, client, workload_type, model)
+              topk by (UUID) (1, gpu:owner:info)
+        labels:
+          severity: warning
+          layer: hardware
+        annotations:
+          summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} remapped a memory row after an uncorrectable error
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), remapped {{ $value | humanize }} memory row(s) in the last hour. Reset the GPU when convenient so the remap applies, and watch for more; a failed remap pages separately.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+
+      # Alert: a GPU has a steady rate of PCIe replays (link retries).
+      # PLACEHOLDER, tunable: 0.05 replays per second (about 90 in 30 minutes)
+      # for 30 minutes. A healthy link has about none. Raise it if a model
+      # replays a little by design; change rules/tests/alerts.test.yaml with it.
+      - alert: GpuPcieReplays
+        expr: |2
+              (rate(DCGM_FI_DEV_PCIE_REPLAY_TOTAL{job="dcgm-exporter"}[15m]) > 0.05)
+            * on (UUID) group_left (namespace, pod, client, workload_type, model)
+              topk by (UUID) (1, gpu:owner:info)
+        for: 30m
+        labels:
+          severity: warning
+          layer: hardware
+        annotations:
+          summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} retries PCIe transfers ({{ $value | humanize }} per second)
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), had {{ $value | humanize }} PCIe replays per second for 30 minutes. Reseat the card or riser, check the slot and cable; a bad link also costs speed.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+
+      # Alert: a GPU saw a double-bit (uncorrectable) ECC error in the last hour.
+      # Volatile counts since the driver loaded, aggregate lives across reboots.
+      # Quiet without the dcgm-profiling overlay (ECC DBE fields are off by default).
+      - alert: GpuEccDoubleBit
+        expr: |2
+              (
+                  max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{job="dcgm-exporter"}[1h]))
+                or
+                  max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_AGG_TOTAL{job="dcgm-exporter"}[1h]))
+              ) > 0
+        labels:
+          severity: critical
+          layer: hardware
+        annotations:
+          summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} had a double-bit ECC error
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} counted {{ $value | humanize }} uncorrectable (double-bit) ECC error(s) in the last hour. The running job may have read bad data. Drain the node, reset the GPU, and open a hardware case if it repeats. Needs DCGM_FI_DEV_ECC_DBE_*_TOTAL from the dcgm-profiling overlay.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+
+      # Alert: a GPU's PCIe link is narrower than the same model's other GPUs.
+      # Compares DCGM_FI_DEV_PCIE_LINK_WIDTH with the widest link seen for the
+      # same model (no maximum is exported). The link generation is not
+      # alerted: it drops by design when the GPU idles. If every GPU of a model
+      # is degraded alike, this stays quiet. Needs the dcgm-profiling overlay.
+      - alert: GpuPcieLinkDegraded
+        expr: |2
+            DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter"}
+          < on (modelName) group_left ()
+            max by (modelName) (DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter"})
+        for: 30m
+        labels:
+          severity: warning
+          layer: hardware
+        annotations:
+          summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} runs a x{{ $value }} PCIe link
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} has a PCIe link of {{ $value }} lanes, fewer than other {{ $labels.modelName }} GPUs, for 30 minutes. It costs host-to-GPU bandwidth. Reseat the card or riser. Needs DCGM_FI_DEV_PCIE_LINK_WIDTH from the dcgm-profiling overlay.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
       # Alert: the finalized number for the last hour was not written.
       # The hourly heartbeat is written every hour, so a gap means a lost

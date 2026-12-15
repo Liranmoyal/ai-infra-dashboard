@@ -1,4 +1,4 @@
-# Shipped default-counters.csv of dcgm-exporter 4.7.0-4.9.0 (GPU Operator 26.7.3) with DCGM_FI_PROF_SM_UTIL_RATIO, DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS, DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (temperature basis where slowdown is blank), DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS and DCGM_FI_DEV_FABRIC_MANAGER_STATUS (NVSwitch nodes) enabled.
+# Shipped default-counters.csv of dcgm-exporter 4.7.0-4.9.0 (GPU Operator 26.7.3) with DCGM_FI_PROF_SM_UTIL_RATIO, DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS, DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (temperature basis where slowdown is blank), DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS and DCGM_FI_DEV_FABRIC_MANAGER_STATUS (NVSwitch nodes), ECC double-bit counters (volatile, aggregate) and PCIe link generation and width enabled. DCGM_FI_DEV_ROW_REMAP_PENDING is not in the exporter's default-counters.csv, so it stays off until checked on a node.
 # Format
 # If line starts with a '#' it is considered a comment
 # DCGM FIELD, Prometheus metric type, help message
@@ -41,8 +41,8 @@ DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL, counter, GPU energy consumed since the driv
 
 # PCIE
 DCGM_FI_DEV_PCIE_REPLAY_TOTAL, counter, Total number of PCIe retries.
-# DCGM_FI_DEV_PCIE_LINK_GEN,                gauge,   Current PCIe link generation.
-# DCGM_FI_DEV_PCIE_LINK_WIDTH,              gauge,   Current PCIe link width in lanes.
+DCGM_FI_DEV_PCIE_LINK_GEN,                gauge,   Current PCIe link generation.
+DCGM_FI_DEV_PCIE_LINK_WIDTH,              gauge,   Current PCIe link width in lanes.
 # DCGM_FI_DEV_PCIE_CORRECTABLE_ERROR_TOTAL, counter, Total number of correctable PCIe errors.
 
 # Utilization (the sample period varies depending on the product)
@@ -84,9 +84,9 @@ DCGM_FI_DEV_FB_RESERVED_BYTES, gauge, Reserved framebuffer memory in bytes.
 
 # ECC
 # DCGM_FI_DEV_ECC_SBE_VOL_TOTAL, counter, Total number of single-bit volatile ECC errors.
-# DCGM_FI_DEV_ECC_DBE_VOL_TOTAL, counter, Total number of double-bit volatile ECC errors.
+DCGM_FI_DEV_ECC_DBE_VOL_TOTAL, counter, Total number of double-bit volatile ECC errors.
 # DCGM_FI_DEV_ECC_SBE_AGG_TOTAL, counter, Total number of single-bit persistent ECC errors.
-# DCGM_FI_DEV_ECC_DBE_AGG_TOTAL, counter, Total number of double-bit persistent ECC errors.
+DCGM_FI_DEV_ECC_DBE_AGG_TOTAL, counter, Total number of double-bit persistent ECC errors.
 
 # Retired pages
 # DCGM_FI_DEV_PAGE_RETIRED_SBE_TOTAL, counter, Total number of retired pages due to single-bit errors.

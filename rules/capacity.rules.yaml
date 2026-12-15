@@ -8,10 +8,10 @@
 #   DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS (dcgm-exporter 4.x defaults)
 #   DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (only with the dcgm-profiling overlay)
 #   DCGM_FI_DEV_CLOCKS_EVENT_REASONS (only with the dcgm-profiling overlay)
-#   vllm:kv_cache_usage_perc, vllm:num_requests_waiting, vllm:num_preemptions_total,
 #   up{job=~"vllm|llm-d"} (model pod targets, for GpuMemoryUsage)
 #   kueue_cluster_queue_nominal_quota, kueue_cluster_queue_resource_reservation,
-#   kueue_pending_workloads
+#   kueue_pending_workloads, kueue_cluster_queue_borrowing_limit (+Inf when unset),
+#   kueue_admission_wait_time_seconds_{bucket,count}, kueue_evicted_workloads_total
 #   client:kueue_gpu_reserved:sum, client:kueue_gpu_reserved_not_busy:sum
 #     (recorded in dashboard.rules.yaml, read by KueueQuotaIdle)
 #   prometheus_tsdb_storage_blocks_bytes, prometheus_tsdb_wal_storage_size_bytes,
@@ -98,33 +98,53 @@ groups:
             * on (cluster_queue) group_left (client)
               topk by (cluster_queue) (1, cluster_queue:client:info)
 
+      # How many GPUs can each ClusterQueue reserve at most, per flavor?
+      # Without a cohort the ceiling is the nominal quota. In a cohort it is nominal plus the
+      # borrowing limit, and Kueue exports an unset limit as +Inf: then only the cohort's idle
+      # quota limits the queue and the ceiling is +Inf.
+      - record: cluster_queue:kueue_gpu_ceiling:max
+        expr: |2
+              max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu", cohort=""})
+            or
+                max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu", cohort!=""})
+              + on (cluster_queue, flavor)
+                max by (cluster_queue, flavor) (kueue_cluster_queue_borrowing_limit{job="kueue", resource="nvidia.com/gpu"})
+
+      # What share of its real ceiling (quota plus allowed borrowing) has each ClusterQueue reserved, and whose quota is it?
+      # Unlike cluster_queue:kueue_gpu_reserved:ratio it stays below 1 while a team borrows within its limit.
+      - record: cluster_queue:kueue_gpu_ceiling_reserved:ratio
+        expr: |2
+              (
+                  max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
+                /
+                  on (cluster_queue, flavor) (cluster_queue:kueue_gpu_ceiling:max > 0)
+              )
+            * on (cluster_queue) group_left (client)
+              topk by (cluster_queue) (1, cluster_queue:client:info)
+
+      # How many GPUs does each ClusterQueue borrow from its cohort right now?
+      - record: cluster_queue:kueue_gpu_borrowed:max
+        expr: |2
+            clamp_min(
+                max by (cluster_queue, flavor) (kueue_cluster_queue_resource_reservation{job="kueue", resource="nvidia.com/gpu"})
+              - on (cluster_queue, flavor)
+                max by (cluster_queue, flavor) (kueue_cluster_queue_nominal_quota{job="kueue", resource="nvidia.com/gpu"}),
+              0)
+
+      # How long do the slowest tenth of admitted workloads of each ClusterQueue wait for admission (last 2 hours)?
+      # Needs 3 admissions in the window. Workloads still waiting are not in the histogram (see KueueClientBlocked).
+      - record: cluster_queue:kueue_admission_wait_seconds:p90
+        expr: |2
+              histogram_quantile(0.9, sum by (le, cluster_queue) (increase(kueue_admission_wait_time_seconds_bucket{job="kueue"}[2h])))
+            and on (cluster_queue)
+              sum by (cluster_queue) (increase(kueue_admission_wait_time_seconds_count{job="kueue"}[2h])) >= 3
+
       # What share of each GPU's memory (framebuffer) is in use?
       - record: gpu:fb_used:ratio
         expr: |2
               gpu:fb_used:bytes
             / on (UUID) group_left ()
               max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES{job="dcgm-exporter"} > 0)
-
-      # How full is each vLLM pod's KV cache (0 to 1), and whose pod is it?
-      - record: pod:vllm_kv_cache_usage:ratio
-        expr: |2
-              max by (namespace, pod, model_name) (vllm:kv_cache_usage_perc)
-            * on (namespace) group_left (client)
-              (
-                  topk by (namespace) (1, namespace:client:info)
-                or on (namespace)
-                  label_replace(group by (namespace) (vllm:kv_cache_usage_perc), "client", "unattributed", "", "")
-              )
-
-      # Is each vLLM pod really saturated: requests waiting, or preemptions in the last 5 minutes?
-      # A full KV cache alone is normal (vLLM fills it under concurrency).
-      - record: pod:vllm_saturated:info
-        expr: |
-          group by (namespace, pod, model_name) (
-              sum by (namespace, pod, model_name) (vllm:num_requests_waiting) > 0
-            or
-              sum by (namespace, pod, model_name) (increase(vllm:num_preemptions_total[5m])) > 0
-          )
 
       # How hot is each GPU, as a share of the temperature where it starts to slow down?
       # A GPU that leaves the slowdown field blank (no series; newer GPUs report the
@@ -217,30 +237,69 @@ groups:
           description: 'The {{ $labels.modelName }} GPUs are allocated at or above the critical level, but the allocated GPUs are only {{ $value | humanizePercentage }} busy{{ if eq $labels.degraded "true" }} (approximate, some GPUs have no profiling metrics and busy uses GPU_UTIL, which overstates use){{ end }}. Reclaim idle GPUs (see the idle clients) before buying more.'
           dashboard: /d/gpu-fleet/gpu-fleet?var-model={{ $labels.modelName }}
 
-      # Alert: a team's Kueue GPU quota is fully reserved and its jobs wait.
+      # Alert: a team has reserved all its GPU quota, including what it may borrow, and its jobs wait.
+      # Only a warning and only after 2 hours: a team at its quota with work queued is the quota
+      # doing its job. The ceiling is quota plus the borrowing limit, so a team that may borrow
+      # from a cohort is not at its ceiling while it borrows (an unset limit has no ceiling).
+      # Slow admission of any cause is KueueAdmissionWaitHigh.
       - alert: KueueClientBlocked
         expr: |2
-              cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
+              cluster_queue:kueue_gpu_ceiling_reserved:ratio >= on () group_left () capacity:critical:ratio
             and on (cluster_queue)
               sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
-        for: 30m
+        for: 2h
         labels:
-          severity: critical
+          severity: warning
           layer: scheduling
         annotations:
-          summary: Client {{ $labels.client }} is blocked by its Kueue GPU quota
-          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota and has workloads waiting. The team cannot start new GPU jobs. Raise the quota, lend through a cohort, or finish idle jobs.
+          summary: Client {{ $labels.client }} has used up its Kueue GPU quota and has jobs waiting
+          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU ceiling (quota plus the borrowing it may use) and has workloads waiting for more than 2 hours. This is the quota working as designed, but the team cannot start new GPU jobs. Raise the quota or the borrowing limit, lend through a cohort, or finish idle jobs.
+          dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+
+      # Alert: workloads of a ClusterQueue wait long to be admitted.
+      # p90 over the last 2 hours (cluster_queue:kueue_admission_wait_seconds:p90) above 30 minutes.
+      # It counts workloads that were admitted, so one that waits forever shows up only when it
+      # runs (KueueClientBlocked covers the stuck case). Cohort borrowing does not matter here.
+      - alert: KueueAdmissionWaitHigh
+        expr: |2
+            (cluster_queue:kueue_admission_wait_seconds:p90 > 1800)
+          * on (cluster_queue) group_left (client)
+            topk by (cluster_queue) (1, cluster_queue:client:info)
+        for: 30m
+        labels:
+          severity: warning
+          layer: scheduling
+        annotations:
+          summary: Client {{ $labels.client }} waits long for Kueue to admit its jobs
+          description: The slowest tenth of the workloads admitted by ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}) waited {{ $value | humanizeDuration }} or more in the last 2 hours. Quota or the cohort has no free GPUs for them. Check the pending workloads of the queue, raise the quota or the borrowing limit, or reclaim idle GPUs.
+          dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
+
+      # Alert: Kueue evicted several workloads of a ClusterQueue in the last hour.
+      # Evictions include preemption by a higher priority or by the owner of lent quota, which is
+      # by design, so this is only an info. Reason Deactivated (a user stopped the job) is left out.
+      - alert: KueueWorkloadsEvicted
+        expr: |2
+            (sum by (cluster_queue, reason) (increase(kueue_evicted_workloads_total{job="kueue", reason!="Deactivated"}[1h])) > 2)
+          * on (cluster_queue) group_left (client)
+            topk by (cluster_queue) (1, cluster_queue:client:info)
+        labels:
+          severity: info
+          layer: scheduling
+        annotations:
+          summary: Kueue evicted workloads of client {{ $labels.client }} (reason {{ $labels.reason }})
+          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}) had about {{ $value | humanize }} workloads evicted in the last hour, reason {{ $labels.reason }}. Reason Preempted means higher priority work or the owner of lent quota took the GPUs; their jobs restart and lose progress without checkpoints. Check priorities and cohort lending.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
       # Alert: a team's Kueue GPU quota is mostly or fully reserved, and nothing waits yet.
       # Only a warning: a full quota is what a quota is for. Full with workloads
-      # waiting is KueueClientBlocked (critical), so that case is left out here.
+      # waiting is KueueClientBlocked, so that case is left out here. The share is
+      # taken of the real ceiling (quota plus borrowing limit), so borrowing within the limit is quiet.
       - alert: KueueQuotaUsage
         expr: |2
-              cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:warning:ratio
+              cluster_queue:kueue_gpu_ceiling_reserved:ratio >= on () group_left () capacity:warning:ratio
             unless on (cluster_queue, flavor)
               (
-                  cluster_queue:kueue_gpu_reserved:ratio >= on () group_left () capacity:critical:ratio
+                  cluster_queue:kueue_gpu_ceiling_reserved:ratio >= on () group_left () capacity:critical:ratio
                 and on (cluster_queue)
                   sum by (cluster_queue) (kueue_pending_workloads{job="kueue"}) > 0
               )
@@ -250,7 +309,7 @@ groups:
           layer: scheduling
         annotations:
           summary: Client {{ $labels.client }} has reserved {{ $value | humanizePercentage }} of its Kueue GPU quota
-          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU quota, at or above the warning level. Nothing waits yet; when a workload has to wait, KueueClientBlocked fires instead. Talk to the team about the quota.
+          description: ClusterQueue {{ $labels.cluster_queue }} (client {{ $labels.client }}, flavor {{ $labels.flavor }}) has reserved {{ $value | humanizePercentage }} of its GPU ceiling (quota plus the borrowing it may use), at or above the warning level. Nothing waits yet; when a workload has to wait, KueueClientBlocked fires instead. Talk to the team about the quota.
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
 
       # Alert: a team's quota is almost fully reserved, but the reserved GPUs do little work.
@@ -318,21 +377,6 @@ groups:
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use, at or above the warning level.{{ if eq $labels.workload_type "workbench" }} Workbench frameworks such as TensorFlow reserve most GPU memory at start, so this alone is not a problem.{{ end }}
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
-      # Alert: a vLLM pod is saturated: KV cache almost full and requests wait or get preempted.
-      - alert: VllmSaturated
-        expr: |2
-              pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:critical:ratio
-            and on (namespace, pod, model_name)
-              pod:vllm_saturated:info
-        for: 10m
-        labels:
-          severity: critical
-          layer: serving
-        annotations:
-          summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} is saturated
-          description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) has its KV cache {{ $value | humanizePercentage }} full and requests waiting or preempted. Users see slow answers. Add replicas or lower max concurrency.
-          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
-
       # Alert: a GPU slows its clocks because of a hardware fault or power brake.
       # Quiet unless the dcgm-profiling overlay exports DCGM_FI_DEV_CLOCKS_EVENT_REASONS.
       - alert: GpuClockThrottle
@@ -383,7 +427,8 @@ groups:
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), is at {{ $value | humanizePercentage }} of the temperature where it slows down. Check cooling and airflow now.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
-      # Alert: a GPU runs hot (quiet when the GPU already reports a throttle alert).
+      # Alert: a GPU runs hot. Never masked by another alert; a critical throttle on the
+      # same GPU inhibits it in Alertmanager (README, inhibit rules).
       - alert: GpuTemperature
         expr: |2
               (
@@ -393,8 +438,6 @@ groups:
               )
             * on (UUID) group_left (namespace, pod, client, workload_type, model)
               topk by (UUID) (1, gpu:owner:info)
-          unless on (UUID)
-            ALERTS{alertname="GpuClockThrottle",alertstate="firing"}
         for: 10m
         labels:
           severity: warning

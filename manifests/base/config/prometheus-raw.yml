@@ -28,13 +28,14 @@ scrape_configs:
     static_configs:
       - targets: [localhost:9090]
 
-  # Prometheus B's own disk use and rule health, for the PrometheusStorage and PrometheusRuleFailures alerts.
+  # Prometheus B's own disk use, rule health, config reload, alert delivery and ingestion, for the PrometheusStorage,
+  # PrometheusRuleFailures, PrometheusBadConfig, PrometheusNotificationsFailing and PrometheusNotIngesting alerts.
   - job_name: prometheus-agg
     static_configs:
       - targets: [prometheus-agg:9090]
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: prometheus_tsdb_(storage_blocks_bytes|wal_storage_size_bytes|head_chunks_storage_size_bytes)|prometheus_rule_evaluation_failures_total|prometheus_rule_group_iterations_missed_total
+        regex: prometheus_tsdb_(storage_blocks_bytes|wal_storage_size_bytes|head_chunks_storage_size_bytes)|prometheus_rule_evaluation_failures_total|prometheus_rule_group_iterations_missed_total|prometheus_config_last_reload_successful|prometheus_notifications_(errors|sent|dropped)_total|prometheus_tsdb_head_samples_appended_total
         action: keep
 
   - job_name: kube-state-metrics
@@ -129,6 +130,9 @@ scrape_configs:
   # the bearer token (TokenReview + SubjectAccessReview on /metrics). A project user can label any pod to match,
   # so the token sent is not Prometheus's own but one of a service account that may only GET /metrics.
   - job_name: llm-d-epp
+    # Hard cap against label explosion from request bodies: above this many series after relabeling the scrape
+    # fails (up == 0 and VllmMetricsMissing fires) instead of the series filling Prometheus memory.
+    sample_limit: 5000
     authorization:
       credentials_file: /var/run/secrets/metrics-reader/token
     kubernetes_sd_configs:
@@ -152,6 +156,11 @@ scrape_configs:
       - source_labels: [__name__]
         regex: llm_d_epp_(request_total|request_error_total|request_duration_seconds_bucket|ready_endpoints)
         action: keep
+      # model_name comes from the request body, so any client could create series by sending new names
+      # (the fixture has "nonexistent-model"). Drop it; target_model_name stays for the panels. The rules sum
+      # these series without either label. If two series then share all remaining labels, Prometheus keeps one.
+      - regex: model_name
+        action: labeldrop
 
   # Kueue quota metrics (optional). No Kueue installed = no endpoints found = no target, no up series,
   # so nothing fires. HTTPS with our service account token (ClusterRole: nonResourceURLs /metrics).
@@ -176,7 +185,7 @@ scrape_configs:
     metric_relabel_configs:
       # Only the series the rules use. Both controller replicas report; the follower's copy is dropped.
       - source_labels: [__name__]
-        regex: kueue_(cluster_queue_nominal_quota|cluster_queue_resource_reservation|cluster_queue_resource_usage|pending_workloads)
+        regex: kueue_(cluster_queue_nominal_quota|cluster_queue_resource_reservation|cluster_queue_resource_usage|cluster_queue_borrowing_limit|pending_workloads|admission_wait_time_seconds_(bucket|count|sum)|evicted_workloads_total)
         action: keep
       - source_labels: [replica_role]
         regex: follower

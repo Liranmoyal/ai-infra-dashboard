@@ -90,11 +90,80 @@ tests:
           - labels: '{severity="critical", remote_name="agg"}'
             value: 1
 
+  # failed: counter rises for 30 minutes, then stops. The alert fires after 15 minutes and is gone
+  # 15 minutes after the last increase (the 10m window plus the evaluation step), not an hour later.
+  - name: test_remote_write_to_agg_failed
+    interval: 1m
+    input_series:
+      - series: 'prometheus_remote_storage_samples_failed_total{job="prometheus-raw", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
+        values: '0x10 1+1x30 31x50'
+      - series: 'up{job="prometheus-agg", instance="prometheus-agg:9090"}'
+        values: '1x90'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="RemoteWriteToAggFailing", alertstate="firing"})
+        eval_time: 20m
+        exp_samples: []
+      - expr: count by (severity) (ALERTS{alertstate="firing", alertname="RemoteWriteToAggFailing"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{severity="critical"}'
+            value: 1
+      - expr: count(ALERTS{alertname="RemoteWriteToAggFailing", alertstate="firing"})
+        eval_time: 55m
+        exp_samples: []
+
+  # retried: counter rises for 30 minutes, then stops. The alert fires after 15 minutes and is gone
+  # 15 minutes after the last increase (the 10m window plus the evaluation step), not an hour later.
+  - name: test_remote_write_to_agg_retried
+    interval: 1m
+    input_series:
+      - series: 'prometheus_remote_storage_samples_retried_total{job="prometheus-raw", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
+        values: '0x10 1+1x30 31x50'
+      - series: 'up{job="prometheus-agg", instance="prometheus-agg:9090"}'
+        values: '1x90'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="RemoteWriteToAggFailing", alertstate="firing"})
+        eval_time: 20m
+        exp_samples: []
+      - expr: count by (severity) (ALERTS{alertstate="firing", alertname="RemoteWriteToAggFailing"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{severity="critical"}'
+            value: 1
+      - expr: count(ALERTS{alertname="RemoteWriteToAggFailing", alertstate="firing"})
+        eval_time: 55m
+        exp_samples: []
+
+  # dropped: counter rises for 30 minutes, then stops. The alert fires after 15 minutes and is gone
+  # 15 minutes after the last increase (the 10m window plus the evaluation step), not an hour later.
+  - name: test_remote_write_to_agg_dropped
+    interval: 1m
+    input_series:
+      - series: 'prometheus_remote_storage_samples_dropped_total{job="prometheus-raw", reason="too_old", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
+        values: '0x10 1+1x30 31x50'
+      # by design: write_relabel_configs drops every series except the hourly ones (reason dropped_series).
+      - series: 'prometheus_remote_storage_samples_dropped_total{job="prometheus-raw", reason="dropped_series", remote_name="agg", url="http://prometheus-agg:9090/api/v1/write"}'
+        values: '0+1000x90'
+      - series: 'up{job="prometheus-agg", instance="prometheus-agg:9090"}'
+        values: '1x90'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="RemoteWriteToAggFailing", alertstate="firing"})
+        eval_time: 20m
+        exp_samples: []
+      - expr: count by (severity) (ALERTS{alertstate="firing", alertname="RemoteWriteToAggFailing"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{severity="critical"}'
+            value: 1
+      - expr: count(ALERTS{alertname="RemoteWriteToAggFailing", alertstate="firing"})
+        eval_time: 55m
+        exp_samples: []
+
   - name: test_vllm_metrics_missing_grace_and_maintenance
     interval: 1m
     input_series:
-      # p-old: Ready, 1 hour old, scrape failing: alerts. p-young: started 5
-      # minutes before the scrape failed (loading): quiet until 15 minutes old.
+      # p-old: Ready, 1 hour old, scrape failing: alerts. p-young: Ready 1
+      # minute before the scrape failed: quiet until Ready for 5 minutes, then the 10m for.
       # p-maint: on a node in maintenance: quiet. p-notready: quiet.
       - series: 'up{job="vllm", namespace="ns", pod="p-old", node="n1"}'
         values: '0x30'
@@ -112,13 +181,13 @@ tests:
         values: '1x30'
       - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-notready", condition="true"}'
         values: '0x30'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-old"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-old"}'
         values: '-3600x30'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-young"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-young"}'
         values: '60x30'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-maint"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-maint"}'
         values: '-3600x30'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-notready"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-notready"}'
         values: '-3600x30'
       - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n2"}'
         values: '1x30'
@@ -153,11 +222,11 @@ tests:
         values: '1x20'
       - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ok", pod="qwen-llmd-kserve-1", condition="true"}'
         values: '1x20'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-795d6c89c5-fffrn"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-795d6c89c5-fffrn"}'
         values: '-3600x20'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx"}'
         values: '-3600x20'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ok", pod="qwen-llmd-kserve-1"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ok", pod="qwen-llmd-kserve-1"}'
         values: '-3600x20'
     promql_expr_test:
       - expr: count by (job, pod) (ALERTS{alertstate="firing", alertname="VllmMetricsMissing"})
@@ -166,6 +235,93 @@ tests:
           - labels: '{job="llm-d", pod="qwen-llmd-kserve-795d6c89c5-fffrn"}'
             value: 1
           - labels: '{job="llm-d-epp", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx"}'
+            value: 1
+
+  # A Ready model pod with no `up` series at all (service discovery never found it) alerts
+  # too, when it is a vLLM or llm-d pod with a GPU. p-scraped has a healthy target, p-triton is
+  # not a vLLM image, p-cpu holds no GPU, p-young was Ready for 4 minutes: all quiet.
+  - name: test_vllm_metrics_missing_pod_without_up_series
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-noup", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-noup", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-noup", container="main", image="quay.io/modh/vllm:rhoai-3.5"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-noup", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-noup", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-noup"}'
+        values: '-3600x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-llmd", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-llmd", label_app_kubernetes_io_part_of="llminferenceservice"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-llmd", container="main", image="registry.example/llm-d-cuda:1"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-llmd", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-llmd", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-llmd"}'
+        values: '-3600x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-scraped", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-scraped", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-scraped", container="main", image="quay.io/modh/vllm:rhoai-3.5"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-scraped", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-scraped", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-scraped"}'
+        values: '-3600x30'
+      - series: 'up{job="vllm", namespace="ns", pod="p-scraped", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-triton", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-triton", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-triton", container="main", image="nvcr.io/nvidia/tritonserver:25.01"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-triton", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-triton", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-triton"}'
+        values: '-3600x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-cpu", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-cpu", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-cpu", container="main", image="quay.io/modh/vllm:cpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-cpu", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-cpu"}'
+        values: '-3600x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-young", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-young", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-young", container="main", image="quay.io/modh/vllm:rhoai-3.5"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-young", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-young", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-young"}'
+        values: '1200x30'
+    promql_expr_test:
+      - expr: count by (pod) (ALERTS{alertstate="firing", alertname="VllmMetricsMissing"})
+        eval_time: 22m
+        exp_samples:
+          - labels: '{pod="p-noup"}'
+            value: 1
+          - labels: '{pod="p-llmd"}'
             value: 1
 
   - name: test_kueue_metrics_missing
@@ -280,15 +436,15 @@ tests:
       - expr: count(ALERTS{alertname="PrometheusRuleFailures"})
         eval_time: 10m
         exp_samples: []
-      - expr: count by (job) (ALERTS{alertstate="firing", alertname="PrometheusRuleFailures"})
+      - expr: count by (job, severity) (ALERTS{alertstate="firing", alertname="PrometheusRuleFailures"})
         eval_time: 15m
         exp_samples:
-          - labels: '{job="prometheus-raw"}'
+          - labels: '{job="prometheus-raw", severity="critical"}'
             value: 1
-      - expr: count by (job) (ALERTS{alertstate="firing", alertname="PrometheusRuleFailures"})
+      - expr: count by (job, severity) (ALERTS{alertstate="firing", alertname="PrometheusRuleFailures"})
         eval_time: 25m
         exp_samples:
-          - labels: '{job="prometheus-agg"}'
+          - labels: '{job="prometheus-agg", severity="critical"}'
             value: 1
 
   # n-cordon stays cordoned for 13h with its vLLM pod failing to scrape.
@@ -310,7 +466,7 @@ tests:
         values: '0x800'
       - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p1", condition="true"}'
         values: '1x800'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p1"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p1"}'
         values: '-3600x800'
     promql_expr_test:
       - expr: node:gpu_maintenance:info
@@ -339,3 +495,100 @@ tests:
         exp_samples:
           - labels: '{node="n-cordon"}'
             value: 1
+
+  # B's config reload fails for 15 minutes: critical after 10. A's own reload is fine.
+  - name: test_prometheus_bad_config
+    interval: 1m
+    input_series:
+      - series: 'prometheus_config_last_reload_successful{job="prometheus-agg", instance="prometheus-agg:9090"}'
+        values: '1x5 0x20 1x20'
+      - series: 'prometheus_config_last_reload_successful{job="prometheus-raw", instance="localhost:9090"}'
+        values: '1x50'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="PrometheusBadConfig", alertstate="firing"})
+        eval_time: 12m
+        exp_samples: []
+      - expr: count by (job, severity) (ALERTS{alertstate="firing", alertname="PrometheusBadConfig"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{job="prometheus-agg", severity="critical"}'
+            value: 1
+      - expr: count(ALERTS{alertname="PrometheusBadConfig", alertstate="firing"})
+        eval_time: 40m
+        exp_samples: []
+
+  # raw: 1 of 10 sends fails from minute 10 on (10%). agg: healthy, so it stays quiet.
+  - name: test_prometheus_notifications_failing
+    interval: 1m
+    input_series:
+      - series: 'prometheus_notifications_sent_total{job="prometheus-raw", instance="localhost:9090", alertmanager="http://am:9093/api/v2/alerts"}'
+        values: '0+10x60'
+      - series: 'prometheus_notifications_errors_total{job="prometheus-raw", instance="localhost:9090", alertmanager="http://am:9093/api/v2/alerts"}'
+        values: '0x10 1+1x50'
+      - series: 'prometheus_notifications_sent_total{job="prometheus-agg", instance="prometheus-agg:9090", alertmanager="http://am:9093/api/v2/alerts"}'
+        values: '0+10x60'
+      - series: 'prometheus_notifications_errors_total{job="prometheus-agg", instance="prometheus-agg:9090", alertmanager="http://am:9093/api/v2/alerts"}'
+        values: '0x60'
+      - series: 'prometheus_notifications_dropped_total{job="prometheus-agg", instance="prometheus-agg:9090"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="PrometheusNotificationsFailing", alertstate="firing"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (job, severity) (ALERTS{alertstate="firing", alertname="PrometheusNotificationsFailing"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{job="prometheus-raw", severity="critical"}'
+            value: 1
+
+  # agg drops alerts (queue full) from minute 5: critical after 10 more minutes.
+  - name: test_prometheus_notifications_dropped
+    interval: 1m
+    input_series:
+      - series: 'prometheus_notifications_sent_total{job="prometheus-agg", instance="prometheus-agg:9090", alertmanager="http://am:9093/api/v2/alerts"}'
+        values: '0+10x40'
+      - series: 'prometheus_notifications_errors_total{job="prometheus-agg", instance="prometheus-agg:9090", alertmanager="http://am:9093/api/v2/alerts"}'
+        values: '0x40'
+      - series: 'prometheus_notifications_dropped_total{job="prometheus-agg", instance="prometheus-agg:9090"}'
+        values: '0x5 1+1x35'
+    promql_expr_test:
+      - expr: count by (job) (ALERTS{alertstate="firing", alertname="PrometheusNotificationsFailing"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{job="prometheus-agg"}'
+            value: 1
+
+  # raw appends 100 samples a minute, agg stops appending at minute 10.
+  - name: test_prometheus_not_ingesting
+    interval: 1m
+    input_series:
+      - series: 'prometheus_tsdb_head_samples_appended_total{job="prometheus-raw", instance="localhost:9090"}'
+        values: '0+100x40'
+      - series: 'prometheus_tsdb_head_samples_appended_total{job="prometheus-agg", instance="prometheus-agg:9090"}'
+        values: '0+100x10 1000x30'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="PrometheusNotIngesting", alertstate="firing"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (job, severity) (ALERTS{alertstate="firing", alertname="PrometheusNotIngesting"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{job="prometheus-agg", severity="critical"}'
+            value: 1
+
+  # The heartbeat fires always, with severity none and no job label.
+  - name: test_ai_infra_watchdog
+    interval: 1m
+    input_series:
+      - series: 'up{job="prometheus-raw"}'
+        values: '1x5'
+    promql_expr_test:
+      - expr: count by (severity, layer) (ALERTS{alertstate="firing", alertname="AiInfraWatchdog"})
+        eval_time: 3m
+        exp_samples:
+          - labels: '{severity="none", layer="monitoring"}'
+            value: 1
+      # OpenShift's Watchdog is a different alert: ours must not use that name.
+      - expr: count(ALERTS{alertname="Watchdog"})
+        eval_time: 3m
+        exp_samples: []

@@ -2,13 +2,16 @@
 
 GPU usage per client on OpenShift AI. Two Prometheus instances (A: raw data, 30 days; B: finalized hourly per-client numbers, 180 days), kube-state-metrics, Grafana with three dashboards, recording and alert rules. It runs in namespace `ai-infra-monitoring`. It does not change cluster-wide monitoring settings.
 
+How it works, with diagrams, and what was tested: [docs/architecture.md](docs/architecture.md).
+
 ## Unverified
 
-Tested only on the sandbox: OpenShift 4.20, one NVIDIA L4. Not tested:
+Tested only on the sandbox: OpenShift 4.20, three GPU nodes (1x L4, 4x T4, 4x L4). Not tested:
 
 - Other GPU models (L40, RTX 6000 Ada or RTX PRO 6000 Blackwell Server Edition, B300). Rules, dashboards and the overlay were checked against NVIDIA documentation and run on synthetic series in `rules/tests/gpu-models.test.yaml`, but nobody has looked at them on these cards. "GPU models" below lists what only the hardware can confirm and a day-one checklist.
 - Not seen live: the thermal margin fallback for `GpuTemperature`, `GpuFabricManagerDown` (Fabric Manager status), MIG detection from the DCGM `GPU_I_ID` label (`GpuResourceNotCounted`), and the XID codes 137 and 144-150. They follow the DCGM field reference and the NVIDIA XID catalog only.
-- More than one GPU or GPU node, and shared GPUs (time-slicing, MIG). With one GPU, the two test clients ran one after the other.
+- Shared GPUs (time-slicing, MIG). Several GPUs per node and several GPU nodes were tested, with four clients at once.
+- The alerts added from the best-practice review (docs/best-practices-gaps-2026-12-15.md: serving SLO burn rate, Kueue wait and evictions, lost GPU, ECC, row remap, PCIe, Prometheus meta alerts) were seen evaluating without errors but not firing on real faults; they are covered by promtool tests.
 - `ClientGpuIdle` firing. On the sandbox it was seen only as pending (its `for:` is 2h); the firing case is covered by the `promtool` test in `rules/tests/alerts.test.yaml`.
 - Loki against the production LokiStack. The log panels were verified only on a sandbox LokiStack: Red Hat OpenShift Logging 6.6.3 and Loki Operator 6.6.3, size `1x.demo`, ViaQ data model, MinIO storage (`examples/loki/`). Every Loki panel query returned data through Grafana there, except the node-error panels, which are empty because the node logged no matching errors in the window. Run `tools/loki-preflight.sh` first (below).
 - XID lines in Loki. No XID happened on the sandbox, so none was seen in Loki. Kernel messages do reach the infrastructure tenant (node journal, `"TRANSPORT":"kernel"`), including the NVIDIA driver's `NVRM:` lines, so an XID line should arrive the same way. The Xid and PCI address parsers were checked only on a sample line in the NVIDIA format.
@@ -121,10 +124,12 @@ Volume claims cannot be changed after the first install. To grow a volume later,
 Lines marked `PARAM` in `manifests/base/config/`:
 
 - `prometheus-raw.yml`: Alertmanager address (`alerting.alertmanagers`, `targets: []` by default: rules run, alerts go nowhere; see "Alertmanager"); the model-pod label selectors for the `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`).
-- `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends one alert, `FinalizedHourMissingInAgg`). `make check` fails if the two differ.
+- `prometheus-agg.yml`: the same Alertmanager block as in `prometheus-raw.yml` (B sends `FinalizedHourMissingInAgg` and its heartbeat `AiInfraWatchdogAgg`). `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 
 Thresholds: `ClientGpuIdle` uses `idle_threshold` 0.05 and `idle_for` 2h. They are placeholders for the team to decide; they are in `rules/alerts.rules.yaml` and, for the tests, `rules/tests/alerts.test.yaml`.
+
+Serving alerts are in `rules/serving.rules.yaml`. The success target (`serving:slo:ratio`, 99%) and the latency target (`serving:latency_slo:ratio`, 95%; the 2.5 s and 0.1 s limits are `le` literals in the two `*_good` records) are constants at the top of that file. `VllmMetricsMissing` also finds Ready vLLM and llm-d pods that have no `up` series, by image name: change the `vllm|llm-d` image regex in `rules/health.rules.yaml` if your runtime image has another name. The `llm-d-epp` job drops the request-body label `model_name` and fails the scrape above 5000 series.
 
 ## Label namespaces by client
 
@@ -174,7 +179,9 @@ What the rules do for these models:
 
 - Temperature: a GPU without `DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS` uses current + `DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS` (distance to the nearest slowdown threshold) as its slowdown temperature, so `GpuTemperature` and the panel keep their 80/90% levels.
 - `GpuFabricManagerDown`: a GPU whose Fabric Manager status is neither 0 (not supported, PCIe cards) nor 3 (success) for 15 minutes. Without the NVLink fabric, B300 GPUs lose peer-to-peer.
-- XIDs: 137 (NVLink privilege error, an illegal peer access) is the application's. 144-150 (NVLink5 errors, which replace 74 on Blackwell), 154 and 155 stay hardware or driver, like every other code.
+- XIDs follow NVIDIA's catalog: 13, 31, 43, 45, 137 (NVLink privilege error, an illegal peer access), 94 (contained ECC, restart the application) and 109 (context switch timeout, read with 154) hit one application and only warn (`GpuXidApplication`); 108 and 147 are IGNORE and never alert. 144-150 except 147 (NVLink5 errors, which replace 74 on Blackwell), 154 and 155 stay hardware or driver, like every other code, and an unknown code pages as hardware.
+- Alerts on the overlay's new fields: `GpuEccDoubleBit` (ECC DBE), `GpuPcieLinkDegraded` (PCIe link width against the widest GPU of the same model). `DCGM_FI_DEV_ROW_REMAP_PENDING` is not in the exporter's default counters and stays off. NVLink5 counters on B300 are not enabled: take their field names from `dcgmi dmon -l` on the node, then add them and an alert (day-one checklist).
+- `GpuMissingFromNode` (capacity above allocatable) and `GpuMissingFromMetrics` (fewer GPUs in DCGM than the capacity) catch a single lost GPU; both skip nodes in maintenance and younger than 30 minutes. `GpuPcieReplays` uses a tunable placeholder rate (0.05 per second).
 - MIG with the single strategy keeps the resource `nvidia.com/gpu`; `GpuResourceNotCounted` now also fires on DCGM series with a `GPU_I_ID` label.
 - 8 GPUs per node and multi-GPU pods: allocation joins on GPU UUID, one share per GPU, and a GPU missing from DCGM shows in `pod:gpu_uncounted:count` and `GpuNodeWithoutMetrics`.
 - Thresholds are shares of each GPU's own limits (memory, power, temperature), not L4 numbers. The "Idle allocated" stat on the GPU fleet dashboard turns orange at 0.5 GPUs for the whole fleet.
@@ -303,12 +310,12 @@ Not tried: step 1 changes `openshift-monitoring`. Our alerts would also share th
 
 Some alerts describe the same incident from two sides. Alertmanager is yours, so nothing is shipped, but add these inhibit rules to its configuration (the full list with the YAML is in [docs/promql-guide.md, "Alertmanager inhibit rules (recommended)"](docs/promql-guide.md#alertmanager-inhibit-rules-recommended)):
 
-- `DcgmExporterDown` inhibits `GpuNodeWithoutMetrics` on the same `node`.
+- `DcgmExporterDown` inhibits `GpuNodeWithoutMetrics` and `GpuMissingFromMetrics` on the same `node`.
 - `KueueQuotaIdle` inhibits `ClientGpuIdle` (and `KueueQuotaUsage`) for the same `client`. `GpuFleetFullButIdle` has no client label and inhibits only `GpuModelCapacity`; keep it next to `ClientGpuIdle`, which names whom to ask.
 - `VllmMetricsMissing` inhibits `GpuMemoryUsage` on the same `namespace` and `pod` (a guard: the memory alert already skips vLLM scrape targets).
 - `RemoteWriteToAggFailing` inhibits `FinalizedHourMissing` and `FinalizedHourMissingInAgg`.
 
-Never inhibit `Watchdog`; route it to a dead man's switch receiver.
+Never inhibit `AiInfraWatchdog` (Prometheus A) or `AiInfraWatchdogAgg` (Prometheus B); route both to a dead man's switch receiver, and check each heartbeat on its own. They are not called `Watchdog`, so they never mix with OpenShift's own `Watchdog` in a shared Alertmanager.
 
 ## PromQL guide
 

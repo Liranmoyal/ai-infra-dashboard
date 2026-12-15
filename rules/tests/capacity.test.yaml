@@ -70,53 +70,95 @@ tests:
     interval: 1m
     input_series:
       - series: 'cluster_queue:client:info{cluster_queue="q75", client="c75"}'
-        values: '1x130'
+        values: '1x190'
       - series: 'cluster_queue:client:info{cluster_queue="q85", client="c85"}'
-        values: '1x130'
+        values: '1x190'
       - series: 'cluster_queue:client:info{cluster_queue="q95", client="c95"}'
-        values: '1x130'
+        values: '1x190'
       - series: 'cluster_queue:client:info{cluster_queue="qblk", client="cblk"}'
-        values: '1x130'
+        values: '1x190'
       - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="q75", flavor="f", resource="nvidia.com/gpu"}'
-        values: '20x130'
+        values: '20x190'
       - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="q75", flavor="f", resource="nvidia.com/gpu"}'
-        values: '15x130'
+        values: '15x190'
       - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="q85", flavor="f", resource="nvidia.com/gpu"}'
-        values: '20x130'
+        values: '20x190'
       - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="q85", flavor="f", resource="nvidia.com/gpu"}'
-        values: '17x130'
+        values: '17x190'
       - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="q95", flavor="f", resource="nvidia.com/gpu"}'
-        values: '20x130'
+        values: '20x190'
       - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="q95", flavor="f", resource="nvidia.com/gpu"}'
-        values: '19x130'
+        values: '19x190'
       - series: 'kueue_pending_workloads{job="kueue", cluster_queue="q95", status="inadmissible"}'
-        values: '0x130'
+        values: '0x190'
       - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cluster_queue="qblk", flavor="f", resource="nvidia.com/gpu"}'
-        values: '1x130'
+        values: '1x190'
       - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cluster_queue="qblk", flavor="f", resource="nvidia.com/gpu"}'
-        values: '1x130'
+        values: '1x190'
       - series: 'kueue_pending_workloads{job="kueue", cluster_queue="qblk", status="inadmissible"}'
-        values: '1x130'
+        values: '1x190'
       # Client c95 reserves 19 GPUs and keeps 1.9 of them busy (idle share 0.9);
       # c85 keeps 16 of its 17 busy.
       - series: 'client:kueue_gpu_reserved:sum{client="c95", flavor="f"}'
-        values: '19x130'
+        values: '19x190'
       - series: 'client:kueue_gpu_reserved_not_busy:sum{client="c95"}'
-        values: '17.1x130'
+        values: '17.1x190'
       - series: 'client:kueue_gpu_reserved:sum{client="c85", flavor="f"}'
-        values: '17x130'
+        values: '17x190'
       - series: 'client:kueue_gpu_reserved_not_busy:sum{client="c85"}'
-        values: '1x130'
+        values: '1x190'
+      # Borrowing in a cohort. ccoh may borrow without limit (limit +Inf): 6 reserved of 4
+      # nominal is by design, so nothing fires although jobs wait. clim may borrow 2 on top of 4
+      # and has reserved all 6: at its real ceiling with jobs waiting, so it is blocked.
+      - series: 'cluster_queue:client:info{cluster_queue="qcoh", client="ccoh"}'
+        values: '1x190'
+      - series: 'cluster_queue:client:info{cluster_queue="qlim", client="clim"}'
+        values: '1x190'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cohort="co", cluster_queue="qcoh", flavor="f", resource="nvidia.com/gpu"}'
+        values: '4x190'
+      - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cohort="co", cluster_queue="qcoh", flavor="f", resource="nvidia.com/gpu"}'
+        values: '6x190'
+      - series: 'kueue_cluster_queue_borrowing_limit{job="kueue", cohort="co", cluster_queue="qcoh", flavor="f", resource="nvidia.com/gpu"}'
+        values: '+Inf+0x189'
+      - series: 'kueue_pending_workloads{job="kueue", cluster_queue="qcoh", status="active"}'
+        values: '2x190'
+      - series: 'kueue_cluster_queue_nominal_quota{job="kueue", cohort="co", cluster_queue="qlim", flavor="f", resource="nvidia.com/gpu"}'
+        values: '4x190'
+      - series: 'kueue_cluster_queue_resource_reservation{job="kueue", cohort="co", cluster_queue="qlim", flavor="f", resource="nvidia.com/gpu"}'
+        values: '6x190'
+      - series: 'kueue_cluster_queue_borrowing_limit{job="kueue", cohort="co", cluster_queue="qlim", flavor="f", resource="nvidia.com/gpu"}'
+        values: '2x190'
+      - series: 'kueue_pending_workloads{job="kueue", cluster_queue="qlim", status="active"}'
+        values: '2x190'
     promql_expr_test:
+      - expr: sum(cluster_queue:kueue_gpu_borrowed:max)
+        eval_time: 1m
+        exp_samples:
+          - labels: '{}'
+            value: 4
+      - expr: cluster_queue:kueue_gpu_borrowed:max{cluster_queue="qcoh"}
+        eval_time: 1m
+        exp_samples:
+          - labels: 'cluster_queue:kueue_gpu_borrowed:max{cluster_queue="qcoh", flavor="f"}'
+            value: 2
       - expr: count by (alertname, severity, client) (ALERTS{alertstate="firing", alertname=~"KueueClientBlocked|KueueQuotaUsage"})
         eval_time: 31m
-        exp_samples:
-          - labels: '{alertname="KueueClientBlocked", severity="critical", client="cblk"}'
-            value: 1
+        exp_samples: []
       - expr: count by (alertname, severity, client) (ALERTS{alertstate="firing", alertname=~"KueueClientBlocked|KueueQuotaUsage"})
         eval_time: 61m
         exp_samples:
-          - labels: '{alertname="KueueClientBlocked", severity="critical", client="cblk"}'
+          - labels: '{alertname="KueueQuotaUsage", severity="warning", client="c85"}'
+            value: 1
+          - labels: '{alertname="KueueQuotaUsage", severity="warning", client="c95"}'
+            value: 1
+      # After 2 hours the blocked queues alert, as a warning: cblk is at its own quota with work
+      # waiting, clim at quota plus its borrowing limit. ccoh (unlimited borrowing) never does.
+      - expr: count by (alertname, severity, client) (ALERTS{alertstate="firing", alertname=~"KueueClientBlocked|KueueQuotaUsage"})
+        eval_time: 2h31m
+        exp_samples:
+          - labels: '{alertname="KueueClientBlocked", severity="warning", client="cblk"}'
+            value: 1
+          - labels: '{alertname="KueueClientBlocked", severity="warning", client="clim"}'
             value: 1
           - labels: '{alertname="KueueQuotaUsage", severity="warning", client="c85"}'
             value: 1
@@ -128,6 +170,84 @@ tests:
           - labels: '{alertname="KueueQuotaIdle", client="c95"}'
             value: 1
 
+
+  # Admission wait and evictions. qslow: 4 admissions, the slowest tenth waited about an hour.
+  # qfast: 4 admissions within 5 minutes. qfew: 2 slow admissions only (too few to judge).
+  # qev: 4 Preempted evictions within 4 minutes at 10m. qdeact: 9 user deactivations.
+  # qone: 1 eviction.
+  - name: test_kueue_admission_wait_and_evictions
+    interval: 1m
+    input_series:
+      - series: 'cluster_queue:client:info{cluster_queue="qslow", client="cslow"}'
+        values: '1x200'
+      - series: 'cluster_queue:client:info{cluster_queue="qfast", client="cfast"}'
+        values: '1x200'
+      - series: 'cluster_queue:client:info{cluster_queue="qfew", client="cfew"}'
+        values: '1x200'
+      - series: 'cluster_queue:client:info{cluster_queue="qev", client="cev"}'
+        values: '1x200'
+      - series: 'cluster_queue:client:info{cluster_queue="qdeact", client="cdeact"}'
+        values: '1x200'
+      - series: 'cluster_queue:client:info{cluster_queue="qone", client="cone"}'
+        values: '1x200'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qslow", priority_class="p", le="300"}'
+        values: '0x200'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qslow", priority_class="p", le="1800"}'
+        values: '0x10 1x190'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qslow", priority_class="p", le="3600"}'
+        values: '0x10 4x190'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qslow", priority_class="p", le="+Inf"}'
+        values: '0x10 4x190'
+      - series: 'kueue_admission_wait_time_seconds_count{job="kueue", cluster_queue="qslow", priority_class="p"}'
+        values: '0x10 4x190'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qfast", priority_class="p", le="300"}'
+        values: '0x10 4x190'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qfast", priority_class="p", le="1800"}'
+        values: '0x10 4x190'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qfast", priority_class="p", le="3600"}'
+        values: '0x10 4x190'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qfast", priority_class="p", le="+Inf"}'
+        values: '0x10 4x190'
+      - series: 'kueue_admission_wait_time_seconds_count{job="kueue", cluster_queue="qfast", priority_class="p"}'
+        values: '0x10 4x190'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qfew", priority_class="p", le="300"}'
+        values: '0x200'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qfew", priority_class="p", le="1800"}'
+        values: '0x200'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qfew", priority_class="p", le="3600"}'
+        values: '0x10 2x190'
+      - series: 'kueue_admission_wait_time_seconds_bucket{job="kueue", cluster_queue="qfew", priority_class="p", le="+Inf"}'
+        values: '0x10 2x190'
+      - series: 'kueue_admission_wait_time_seconds_count{job="kueue", cluster_queue="qfew", priority_class="p"}'
+        values: '0x10 2x190'
+      - series: 'kueue_evicted_workloads_total{job="kueue", cluster_queue="qev", reason="Preempted", priority_class="p"}'
+        values: '0x10 1 2 3 4x190'
+      - series: 'kueue_evicted_workloads_total{job="kueue", cluster_queue="qdeact", reason="Deactivated", priority_class="p"}'
+        values: '0x10 3 6 9x190'
+      - series: 'kueue_evicted_workloads_total{job="kueue", cluster_queue="qone", reason="Preempted", priority_class="p"}'
+        values: '0x10 1x190'
+    promql_expr_test:
+      - expr: cluster_queue:kueue_admission_wait_seconds:p90
+        eval_time: 15m
+        exp_samples:
+          - labels: 'cluster_queue:kueue_admission_wait_seconds:p90{cluster_queue="qslow"}'
+            value: 3360
+          - labels: 'cluster_queue:kueue_admission_wait_seconds:p90{cluster_queue="qfast"}'
+            value: 270
+      - expr: count by (alertname, severity, client) (ALERTS{alertstate="firing", alertname=~"KueueAdmissionWaitHigh|KueueWorkloadsEvicted"})
+        eval_time: 14m
+        exp_samples:
+          - labels: '{alertname="KueueWorkloadsEvicted", severity="info", client="cev"}'
+            value: 1
+      - expr: count by (alertname, severity, client) (ALERTS{alertstate="firing", alertname=~"KueueAdmissionWaitHigh|KueueWorkloadsEvicted"})
+        eval_time: 80m
+        exp_samples:
+          - labels: '{alertname="KueueAdmissionWaitHigh", severity="warning", client="cslow"}'
+            value: 1
+      # The slow wait leaves the 2h window, the evictions the 1h window: all quiet.
+      - expr: count(ALERTS{alertstate="firing", alertname=~"KueueAdmissionWaitHigh|KueueWorkloadsEvicted"})
+        eval_time: 190m
+        exp_samples: []
   - name: test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn
     interval: 1m
     input_series:
@@ -194,36 +314,6 @@ tests:
           - labels: '{severity="warning", UUID="fwb", pod="nb-0", client="c1"}'
             value: 1
 
-  - name: test_vllm_kv_cache_needs_waiting_or_preemption
-    interval: 1m
-    input_series:
-      - series: 'namespace:client:info{namespace="ns", client="team", attribution_source="label"}'
-        values: '1x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k75", model_name="m"}'
-        values: '0.75x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k85", model_name="m"}'
-        values: '0.85x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k95", model_name="m"}'
-        values: '0.95x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="kwait", model_name="m"}'
-        values: '0.95x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="kpreempt", model_name="m"}'
-        values: '0.95x20'
-      - series: 'vllm:num_requests_waiting{namespace="ns", pod="k95", model_name="m"}'
-        values: '0x20'
-      - series: 'vllm:num_requests_waiting{namespace="ns", pod="kwait", model_name="m"}'
-        values: '2x20'
-      - series: 'vllm:num_preemptions_total{namespace="ns", pod="kpreempt", model_name="m"}'
-        values: '0+1x20'
-    promql_expr_test:
-      - expr: count by (alertname, severity, pod, client) (ALERTS{alertstate="firing", alertname=~"Vllm.*"})
-        eval_time: 11m
-        exp_samples:
-          - labels: '{alertname="VllmSaturated", severity="critical", pod="kwait", client="team"}'
-            value: 1
-          - labels: '{alertname="VllmSaturated", severity="critical", pod="kpreempt", client="team"}'
-            value: 1
-
   - name: test_temperature_and_clock_throttle
     interval: 1m
     input_series:
@@ -277,6 +367,9 @@ tests:
           - labels: '{alertname="GpuTemperature", severity="critical", UUID="t95"}'
             value: 1
           - labels: '{alertname="GpuClockThrottle", severity="warning", UUID="thot", reason="hw_thermal_slowdown"}'
+            value: 1
+          # Nothing masks another signal: the hot GPU that also throttles shows both alerts.
+          - labels: '{alertname="GpuTemperature", severity="warning", UUID="thot"}'
             value: 1
           - labels: '{alertname="GpuClockThrottle", severity="critical", UUID="tslow", reason="hw_slowdown"}'
             value: 1

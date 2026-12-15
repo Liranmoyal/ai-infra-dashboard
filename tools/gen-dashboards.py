@@ -890,10 +890,12 @@ XID = {13: "Graphics engine exception", 31: "GPU memory page fault", 32: "Invali
        62: "Internal micro-controller halt", 63: "ECC page retirement or row remapping event",
        64: "ECC page retirement or row remapping failure", 74: "NVLink error", 79: "GPU has fallen off the bus",
        92: "High single-bit ECC error rate", 94: "Contained ECC error", 95: "Uncontained ECC error",
+       108: "Ignored by NVIDIA (not fatal)", 109: "Context switch timeout (read with 154)",
        119: "GSP RPC timeout", 120: "GSP error", 137: "NVLink privilege error (illegal peer access)",
        **{c: "NVLink5 error (Blackwell, replaces 74)" for c in range(144, 151)},
-       154: "GPU recovery action changed", 155: "Hardware or driver error (Blackwell)"}
-XID_APP = {13, 31, 43, 45, 137}  # same split as GpuXidApplication / GpuXidHardware in rules/alerts.rules.yaml
+       147: "Ignored by NVIDIA (not fatal)", 154: "GPU recovery action changed", 155: "Hardware or driver error (Blackwell)"}
+XID_APP = {13, 31, 43, 45, 94, 109, 137}  # same split as GpuXidApplication / GpuXidHardware in rules/alerts.rules.yaml
+XID_IGNORE = {108, 147}  # NVIDIA IGNORE: no alert
 XID_OVR = {"matcher": {"id": "byName", "options": "xid"},
            "properties": [{"id": "mappings", "value": [{"type": "value", "options": {
                str(k): {"text": f"{k}: {v}"} for k, v in XID.items()}}]}]}
@@ -1089,9 +1091,9 @@ def serving_platform():
         transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True},
                                                         "renameByName": {"Value": "lines"}}}]), 24, 6)
     xid_md = ("Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not "
-              "complete.** Cause as in the XID alerts: any code not listed as application counts as hardware or driver."
+              "complete.** Cause as in the XID alerts: any code not listed as application or ignored counts as hardware or driver."
               "\n\n| Xid | Meaning | Cause |\n|---|---|---|\n" +
-              "".join(f"| {k} | {v} | {'application' if k in XID_APP else 'hardware or driver'} |\n" for k, v in XID.items()))
+              "".join(f"| {k} | {v} | {'application' if k in XID_APP else 'ignored, no alert' if k in XID_IGNORE else 'hardware or driver'} |\n" for k, v in XID.items()))
     L.add({"type": "text", "title": "Xid lookup",
            "description": describe("Xid lookup", "", None, None),
            "options": {"mode": "markdown", "content": xid_md}}, 24, 10)
