@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Stub oc for tests/test-install.sh: a logged-in cluster-admin on a cluster with a default storage class
+# fast-sc, Kueue in kueue-system (v1beta1 only), no LokiStack. FAKE_NO_DEFAULT_SC=1 drops the default class.
+case "$*" in
+  whoami) echo admin ;;
+  "auth can-i create clusterrole") echo yes ;;
+  "get pods -A -l app=nvidia-dcgm-exporter"*) echo gpu-operator ;;
+  "-n ai-infra-monitoring get "*) ;; # nothing installed yet
+  "get sc -o jsonpath="*) [ -n "${FAKE_NO_DEFAULT_SC:-}" ] || echo fast-sc ;;
+  "get sc fast-sc -o jsonpath={.provisioner}" | "get sc slow-sc -o jsonpath={.provisioner}") echo csi.example.com ;;
+  "get sc "*) echo "Error from server (NotFound)" >&2; exit 1 ;;
+  "get deploy -A --field-selector metadata.name=kueue-controller-manager"*) echo kueue-system ;;
+  api-versions) printf '%s\n' apps/v1 kueue.x-k8s.io/v1beta1 visibility.kueue.x-k8s.io/v1beta2 ;;
+  "-n openshift-logging get svc"*) ;;
+  "get volumesnapshotclass"*) echo example-vsc ;;
+  "get clusterpolicy"*) echo gpu-cluster-policy ;;
+  *) echo "stub oc: unexpected: $*" >&2; exit 9 ;;
+esac
