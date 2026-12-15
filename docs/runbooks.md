@@ -6,17 +6,17 @@ fails if an alert has no `runbook_url` or its section is missing.
 
 **Air-gapped.** This file also ships in the tarball (`docs/runbooks.md`). To point the links at an internal mirror,
 rewrite the URL prefix in the rules, their tests and the linter (GNU sed; on macOS use `sed -i ''`), then apply the
-manifests again (README, "Install"):
+manifests again ([install.md](install.md#upgrade-and-re-apply)):
 
 ```bash
 sed -i 's|https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md|https://git.example.internal/ai-infra-dashboard/docs/runbooks.md|' rules/*.rules.yaml rules/agg/*.rules.yaml rules/tests/*.test.yaml tools/check-alerts.py
 ```
 
 **Conventions.** Dashboard paths are relative to the Grafana route; the alert's own `dashboard` annotation has the
-filled-in variables. `q` runs PromQL on Prometheus A (the README day-one helper), `qb` on Prometheus B. GPU Operator
+filled-in variables. `q` runs PromQL on Prometheus A (the [day-one](operations.md#day-one-checklist) helper), `qb` on Prometheus B. GPU Operator
 pods are in `nvidia-gpu-operator`; `<driver pod>` is the driver daemonset pod on the node, found with
 `oc -n nvidia-gpu-operator get pods -o wide --field-selector spec.nodeName=<node>`. "Related" lists the recommended
-Alertmanager inhibit rules (README, "Alertmanager inhibit rules").
+Alertmanager inhibit rules ([promql-guide.md](promql-guide.md#alertmanager-inhibit-rules-recommended)).
 
 ```bash
 q()  { oc -n ai-infra-monitoring exec prometheus-raw-0 -- promtool query instant http://localhost:9090 "$1"; }
@@ -225,7 +225,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Severity:** critical for 2m; warning for 15m.
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-serving_ns=<namespace>` (Requests by finished reason).
   `q 'serving:request_errors:ratio_rate1d'`; `oc -n <namespace> logs <pod> | grep -i -E "cuda|out of memory|error"`.
-- **Likely causes:** CUDA errors, out-of-memory, a broken model or runtime version (README, "Known issue": CUDA error 803 after a driver upgrade).
+- **Likely causes:** CUDA errors, out-of-memory, a broken model or runtime version ([operations.md](operations.md#gpu-operator-driver-upgrades): CUDA error 803 after a driver upgrade).
 - **What to do:** fix the cause in the engine log; restart a pod stuck in a CUDA error; roll back a recent model or runtime change.
 - **Related:** none in the inhibit list.
 
@@ -400,7 +400,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **First checks:** clients dashboard, `/d/gpu-clients/gpu-clients`.
   `qb 'count_over_time(client:gpu_hour_heartbeat_v1:1h[3h])'` and the same with `q` on A.
 - **Likely causes:** remote write from A to B failed; A did not write the hour (FinalizedHourMissing).
-- **What to do:** if FinalizedHourMissing does not fire, A has the hour: re-sync it to B (README, "Re-sync Prometheus B from A") before A's retention drops it.
+- **What to do:** if FinalizedHourMissing does not fire, A has the hour: re-sync it to B ([operations.md](operations.md#re-sync-prometheus-b-from-a)) before A's retention drops it.
 - **Related:** inhibited by RemoteWriteToAggFailing.
 
 ## Platform
@@ -421,7 +421,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Severity:** critical for 5m (failed); critical for 1h (stuck).
 - **First checks:** GPU fleet dashboard, `/d/gpu-fleet/gpu-fleet?var-node=<node>`.
   `oc get node <node> -L nvidia.com/gpu-driver-upgrade-state`; `oc -n nvidia-gpu-operator logs <driver pod>`; `oc get pods -A -o wide --field-selector spec.nodeName=<node>` (pods that block the drain).
-- **Likely causes:** failed: the new driver does not build or load. Stuck: a pod the drain cannot evict, such as a KServe pod with `emptyDir` (README, "GPU Operator: driver upgrades on KServe clusters") or a PodDisruptionBudget.
+- **Likely causes:** failed: the new driver does not build or load. Stuck: a pod the drain cannot evict, such as a KServe pod with `emptyDir` ([operations.md](operations.md#gpu-operator-driver-upgrades)) or a PodDisruptionBudget.
 - **What to do:** fix the driver pod error, or set `deleteEmptyDir` / move the blocking pod so the drain finishes.
 - **Related:** none in the inhibit list; GpuNodeMaintenanceLong after 12 hours.
 
@@ -484,7 +484,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform`.
   `oc -n ai-infra-monitoring get pod prometheus-agg-0`; `oc -n ai-infra-monitoring logs prometheus-raw-0 | grep -i remote`.
 - **Likely causes:** prometheus-agg down or its disk full (PrometheusStorage); a network policy or service change between the two.
-- **What to do:** bring prometheus-agg back. Afterwards, if FinalizedHourMissingInAgg fires, re-sync the missing hours (README, "Re-sync Prometheus B from A").
+- **What to do:** bring prometheus-agg back. Afterwards, if FinalizedHourMissingInAgg fires, re-sync the missing hours ([operations.md](operations.md#re-sync-prometheus-b-from-a)).
 - **Related:** inhibits FinalizedHourMissing and FinalizedHourMissingInAgg.
 
 ### PrometheusRuleFailures
@@ -524,7 +524,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform`.
   `oc -n ai-infra-monitoring exec prometheus-raw-0 -- wget -qO- localhost:9090/api/v1/alertmanagers` (and `prometheus-agg-0`); the Prometheus log.
 - **Likely causes:** Alertmanager down; wrong address, TLS or token in the `alerting` block.
-- **What to do:** fix Alertmanager or the `alerting` block (identical in both configs, README "Alertmanager") and apply again.
+- **What to do:** fix Alertmanager or the `alerting` block (identical in both configs, [install.md](install.md#alertmanager)) and apply again.
 - **Related:** none in the inhibit list.
 
 ### PrometheusNotIngesting
@@ -544,7 +544,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform`.
   `oc -n ai-infra-monitoring get jobs`; `oc -n ai-infra-monitoring logs job/<latest prometheus-agg-backup job>`; `oc -n ai-infra-monitoring get volumesnapshot -l app.kubernetes.io/managed-by=prometheus-agg-backup`.
 - **Likely causes:** no or wrong VolumeSnapshotClass, snapshot quota, CSI driver errors.
-- **What to do:** fix the cause, then run one now: `oc -n ai-infra-monitoring create job --from=cronjob/prometheus-agg-backup prometheus-agg-backup-manual` (README, "Back up Prometheus B").
+- **What to do:** fix the cause, then run one now: `oc -n ai-infra-monitoring create job --from=cronjob/prometheus-agg-backup prometheus-agg-backup-manual` ([operations.md](operations.md#back-up-and-restore-prometheus-b)).
 - **Related:** none in the inhibit list.
 
 ### AiInfraWatchdog

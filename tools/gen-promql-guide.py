@@ -956,7 +956,7 @@ EXPLAIN = {
                "an hour missing in _v1 and _v2 gives one alert. _v2 is quiet until its first hour arrives."],
         labels="none",
         pitfalls="Fires alone when A evaluated the hour but it never reached B (B down at hh:00, then A restarted). "
-                 "Re-sync the hour from A while A still keeps it (README)."),
+                 "Re-sync the hour from A while A still keeps it (docs/operations.md)."),
 }
 
 

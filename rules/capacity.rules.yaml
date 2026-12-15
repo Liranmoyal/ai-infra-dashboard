@@ -441,7 +441,7 @@ groups:
           runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gputemperature
 
       # Alert: a GPU runs hot. Never masked by another alert; a critical throttle on the
-      # same GPU inhibits it in Alertmanager (README, inhibit rules).
+      # same GPU inhibits it in Alertmanager (docs/promql-guide.md, inhibit rules).
       - alert: GpuTemperature
         expr: |2
               (

@@ -1,7 +1,7 @@
 # Test Alertmanager for ai-infra-monitoring: a sandbox stand-in, not part of manifests/base.
 # Receivers deliver nowhere; read what arrived with: GET /api/v2/alerts.
 # Apply: oc apply -n ai-infra-monitoring -f examples/alertmanager/alertmanager.yaml
-# Then set targets: [alertmanager:9093] in both Prometheus configs (README, "Alertmanager").
+# Then set targets: [alertmanager:9093] in both Prometheus configs (docs/install.md, "Alertmanager").
 apiVersion: v1
 kind: ConfigMap
 metadata:

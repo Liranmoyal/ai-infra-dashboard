@@ -2,8 +2,8 @@
 # loaded by Prometheus A (it reads rules/*.rules.yaml, not this directory).
 # A's FinalizedHourMissing proves the hour was evaluated on A; this proves it
 # arrived on B. A gap here means the hour was lost on the way (B down at hh:00
-# and A restarted before it could resend): re-sync it from A (README, "Re-sync
-# Prometheus B from A") while A still has it (RETENTION_RAW).
+# and A restarted before it could resend): re-sync it from A (docs/operations.md,
+# "Re-sync Prometheus B from A") while A still has it (RETENTION_RAW).
 groups:
   - name: finalized-agg
     interval: 1m
@@ -33,7 +33,7 @@ groups:
           layer: accounting
         annotations:
           summary: A finalized hourly GPU usage sample is missing on prometheus-agg
-          description: Prometheus B has no client:gpu_hour_heartbeat_v1:1h (or _v2:1h) sample in the last 65 minutes, so the finalized numbers of that hour did not reach the long-term store. If FinalizedHourMissing does not fire too, Prometheus A has the hour; re-sync it to B (README, "Re-sync Prometheus B from A") before A's retention drops it.
+          description: Prometheus B has no client:gpu_hour_heartbeat_v1:1h (or _v2:1h) sample in the last 65 minutes, so the finalized numbers of that hour did not reach the long-term store. If FinalizedHourMissing does not fire too, Prometheus A has the hour; re-sync it to B (docs/operations.md, "Re-sync Prometheus B from A") before A's retention drops it.
           dashboard: /d/gpu-clients/gpu-clients
           runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#finalizedhourmissinginagg
 

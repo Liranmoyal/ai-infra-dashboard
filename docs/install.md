@@ -1,0 +1,255 @@
+# Install
+
+[Prerequisites](#prerequisites) · [Mirror](#mirror) · [install.sh](#installsh) · [Manual install](#manual-install) ·
+[Parameters](#parameters) · [Alertmanager](#alertmanager) · [Overlays](#overlays) · [Grafana](#grafana) ·
+[Upgrade](#upgrade-and-re-apply) · [Uninstall](#uninstall)
+
+## Prerequisites
+
+- OpenShift 4.20 and OpenShift AI 3.x; cluster-admin for the install.
+- NVIDIA GPU Operator with the DCGM exporter running (the source of all GPU metrics).
+- A storage class that makes `ReadWriteOnce` volumes (50 Gi for Prometheus A, 10 Gi for B by default).
+- An internal registry holding the images in `images.txt` ([Mirror](#mirror)).
+- Optional: Loki (log panels), an Alertmanager (alert delivery), Red Hat build of Kueue (quota panels), a CSI
+  snapshot driver (backup).
+- Workstation: `oc`, `kubectl` (for `kubectl kustomize`), `jq`.
+
+The tarball `ai-infra-dashboard-<version>.tar.gz` (`<version>` is the commit, for example `f7f620c`) holds
+`manifests/`, `dashboards/`, `rules/`, `tools/`, the docs, `images.txt` and the README, built by `make package` from
+the committed state of the repository. Check it before you carry it in:
+
+```bash
+shasum -a 256 -c ai-infra-dashboard-<version>.tar.gz.sha256      # or sha256sum -c
+tar -xzf ai-infra-dashboard-<version>.tar.gz && cd ai-infra-dashboard-<version>
+```
+
+<a id="mirror"></a>
+## Mirror the images
+
+`images.txt` lists every image the manifests use, pinned by digest. The tarball does not contain the images.
+`ose-oauth-proxy` and `ose-cli` (used only by the backup overlay) come from `registry.redhat.io` and need a pull
+secret on the connected side. Neither option below has been run yet; both follow the documentation.
+
+Option 1, `oc-mirror` v2 (mirror to disk, carry the disk in, mirror to the registry):
+
+```bash
+{ printf 'kind: ImageSetConfiguration\napiVersion: mirror.openshift.io/v2alpha1\nmirror:\n  additionalImages:\n'
+  sed 's/^/    - name: /' images.txt; } > imageset-config.yaml
+oc-mirror -c imageset-config.yaml file://./mirror-out --v2                            # connected side
+oc-mirror -c imageset-config.yaml --from file://./mirror-out docker://REGISTRY --v2   # closed side
+```
+
+`oc-mirror` writes an ImageDigestMirrorSet into its results directory. If you apply it, the cluster pulls the pinned
+images from your registry and `--registry` is not needed.
+
+Option 2, `oc image mirror`, one image at a time (REGISTRY is for example `registry.internal.example:5000`):
+
+```bash
+while read -r img; do
+  repo=${img%@*}; repo=${repo%:*}      # drop digest and tag
+  oc image mirror --keep-manifest-list=true "${repo}@${img#*@}=REGISTRY/${repo#*/}"
+done < images.txt
+```
+
+If the registry needs a pull secret, link it to the service accounts in `ai-infra-monitoring`.
+
+## install.sh
+
+```bash
+./install.sh [--registry REG] [--storage-class SC] [--alertmanager HOST:PORT] [--with-profiling] [--with-backup] [--dry-run]
+```
+
+| Flag | Effect | Without it |
+| --- | --- | --- |
+| `--registry REG` | Rewrites image names to `REG`; tags and digests stay, so images stay pinned. | Public image names (or your ImageDigestMirrorSet). |
+| `--storage-class SC` | Storage class for both Prometheus volumes. | The cluster's default storage class. |
+| `--alertmanager HOST:PORT` | Alertmanager address for Prometheus A and B. | Rules run, alerts go nowhere. |
+| `--with-profiling` | Enables the [DCGM profiling overlay](#dcgm-profiling-recommended); patches the GPU Operator ClusterPolicy. | Busy falls back to `degraded="true"`. |
+| `--with-backup` | Installs the [backup overlay](#back-up-prometheus-b) with the detected VolumeSnapshotClass. | No snapshots of Prometheus B. |
+| `--dry-run` | Renders everything, applies nothing. | |
+
+It checks the prerequisites and detects the Kueue namespace and API version and the LokiStack gateway (and creates
+the `loki-token` Secret). It writes the result to `manifests/overlays/site/`, applies it, waits for the pods, runs a
+health check and prints the Grafana URL. Re-running it is safe; re-run with the same flags, or the overlays you left
+out are not updated.
+
+## Manual install
+
+Without `install.sh`: point the images at your registry in an overlay, edit the [parameters](#parameters), then
+apply. Create `manifests/overlays/my-site/kustomization.yaml`:
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base          # or ../agg-backup for the backup overlay
+images:
+  - {name: docker.io/grafana/grafana, newName: REGISTRY/grafana/grafana}
+  - {name: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9, newName: REGISTRY/openshift4/ose-oauth-proxy-rhel9}
+  - {name: registry.k8s.io/kube-state-metrics/kube-state-metrics, newName: REGISTRY/kube-state-metrics/kube-state-metrics}
+  - {name: quay.io/prometheus/prometheus, newName: REGISTRY/prometheus/prometheus}
+  # with ../agg-backup also:
+  # - {name: registry.redhat.io/openshift4/ose-cli-rhel9, newName: REGISTRY/openshift4/ose-cli-rhel9}
+```
+
+```bash
+kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/overlays/my-site | oc apply --server-side -f -
+oc -n ai-infra-monitoring get pods   # prometheus-raw-0, prometheus-agg-0, kube-state-metrics, grafana
+```
+
+`--server-side`: the rules and dashboards are large ConfigMaps, and a client-side apply would store each in a
+`last-applied-configuration` annotation, which may not exceed 256 KiB. `--load-restrictor=LoadRestrictionsNone`:
+the manifests read `rules/` and `dashboards/` from outside `manifests/`. Then create the [Loki token](#loki-token).
+
+## Parameters
+
+`install.sh` fills these in. For a manual install, edit `manifests/base/params.env`:
+
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `RETENTION_RAW` | `30d` | Prometheus A keeps raw data this long. |
+| `RETENTION_AGG` | `180d` | Prometheus B keeps the finalized hourly series this long. |
+| `STORAGE_RAW`, `STORAGE_AGG` | `50Gi`, `10Gi` | Volume sizes. |
+| `STORAGE_CLASS` | `gp3-csi` | **Change this** (the sandbox's AWS class). Use one from `oc get sc`, or the volumes stay unbound. |
+| `LOKI_URL`, `LOKI_TENANT` | `openshift-logging` LokiStack gateway, `infrastructure` | Read-only Loki data source. |
+| `LOKI_APP_URL`, `LOKI_APP_TENANT` | same gateway, `application` | Second data source (`loki-application`): vLLM, llm-d, GPU Operator and OpenShift AI logs. |
+
+Volume claims cannot change after the first install: to grow a volume, edit the PVC
+(`oc -n ai-infra-monitoring edit pvc data-prometheus-raw-0`). Changing `STORAGE_CLASS` later has no effect.
+
+Lines marked `PARAM` in `manifests/base/config/`:
+
+- `prometheus-raw.yml`: Alertmanager address (`targets: []` by default); the model-pod label selectors of the
+  `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`).
+- `prometheus-agg.yml`: the same Alertmanager block. `make check` fails if the two differ.
+- `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
+
+Alert thresholds: [operations.md, thresholds](operations.md#thresholds-to-tune).
+
+### Loki token
+
+The token lives in Secret `loki-token`, not in `params.env`. It belongs to the service account `loki-reader`, which
+the install creates with ClusterRole `ai-infra-monitoring-loki-reader` (`manifests/base/loki-reader.yaml`): `get` on
+`logs` in the `application` and `infrastructure` tenants (API group `loki.grafana.com`) and `list` on namespaces
+(without it the gateway answers 403 for the application tenant). `install.sh` creates the Secret. To create or renew
+it by hand (`kubectl create token` caps the duration at the API server's maximum; renew before it expires):
+
+```bash
+oc -n ai-infra-monitoring delete secret loki-token --ignore-not-found
+kubectl -n ai-infra-monitoring create token loki-reader --duration=8760h \
+  | oc -n ai-infra-monitoring create secret generic loki-token --from-file=token=/dev/stdin
+oc -n ai-infra-monitoring rollout restart deploy/grafana
+```
+
+Check Loki against the gateway route (`oc -n openshift-logging get route logging-loki`); both tenants must show
+HTTP 200: `LOKI_TOKEN=<token> tools/loki-preflight.sh https://<route-host> infrastructure`.
+
+## Alertmanager
+
+Prometheus A and B send to the same Alertmanager. `--alertmanager HOST:PORT` sets it; by hand, put the same
+`alerting` block in `manifests/base/config/prometheus-raw.yml` and `prometheus-agg.yml` (`make check` compares them):
+
+```yaml
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]   # host:port; add scheme, path_prefix, tls_config or authorization as needed
+```
+
+Check both: `oc -n ai-infra-monitoring exec prometheus-raw-0 -- wget -qO- localhost:9090/api/v1/alertmanagers`
+(and `prometheus-agg-0`) must list the URL under `activeAlertmanagers`.
+
+- Test Alertmanager: `oc -n ai-infra-monitoring apply -f examples/alertmanager/alertmanager.yaml` (pinned upstream
+  image, the inhibit rules, receivers that deliver nowhere), then read `/api/v2/alerts` on port 9093.
+- Inhibit rules: add the list in [promql-guide.md](promql-guide.md#alertmanager-inhibit-rules-recommended) to your
+  Alertmanager. Never inhibit `AiInfraWatchdog` (A) or `AiInfraWatchdogAgg` (B); route both to a dead man's switch
+  and check each on its own.
+- Runbook links: every alert's `runbook_url` points to [runbooks.md](runbooks.md) on GitHub; on a closed network,
+  rewrite the prefix as shown at the top of that file.
+
+### OpenShift built-in Alertmanager
+
+`alertmanager-main` in `openshift-monitoring` answers only on HTTPS (`:9094`, kube-rbac-proxy; plain HTTP gets 400,
+no token 401) and checks the bearer token against `alertmanagers/api` named `main`. Checked only up to the 401. It
+needs a RoleBinding in a namespace that is not yours, our alerts share its routes and are visible to
+cluster-monitoring users, and the inhibit rules can only be added by editing the `alertmanager-main` secret.
+
+1. A cluster-admin runs `oc -n openshift-monitoring create rolebinding ai-infra-alertmanager --role=monitoring-alertmanager-edit --serviceaccount=ai-infra-monitoring:prometheus`.
+2. In both Prometheus configs (the token and service CA are already mounted):
+
+```yaml
+alerting:
+  alertmanagers:
+    - scheme: https
+      authorization:
+        credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tls_config:
+        ca_file: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+        server_name: alertmanager-main.openshift-monitoring.svc
+      static_configs:
+        - targets: [alertmanager-main.openshift-monitoring.svc:9094]
+```
+
+## Overlays
+
+### DCGM profiling (recommended)
+
+The DCGM exporter does not publish profiling fields by default. Without them the efficiency and per-GPU limits
+panels are empty and busy falls back to `DCGM_FI_DEV_GPU_UTIL_RATIO` (`degraded="true"`). The overlay also enables
+the thermal margin (temperature basis for GPUs without a slowdown temperature), Fabric Manager status
+(`GpuFabricManagerDown`), ECC, PCIe and NVLink counters. It adds a metrics ConfigMap in `nvidia-gpu-operator` (change
+the namespace if your GPU Operator lives elsewhere) and patches the GPU Operator ClusterPolicy, so read the header of
+`manifests/overlays/dcgm-profiling/kustomization.yaml` first; the revert command is there too. `--with-profiling`
+does this, or:
+
+```bash
+oc get clusterpolicy                                   # note the name
+oc apply -k manifests/overlays/dcgm-profiling
+oc patch clusterpolicy gpu-cluster-policy --type merge -p "$(cat manifests/overlays/dcgm-profiling/clusterpolicy-patch.yaml)"
+```
+
+### Back up Prometheus B
+
+Prometheus B holds the only copy of up to six months of billing numbers. With a CSI snapshot driver
+(`oc get volumesnapshotclass`), use `--with-backup`, or apply `manifests/overlays/agg-backup` instead of the base
+after setting `SNAPSHOT_CLASS` and `KEEP` (default 14) in its `params.env`. It adds CronJob `prometheus-agg-backup`:
+a daily snapshot of `data-prometheus-agg-0` at 02:30 cluster time, keeping the newest `KEEP` (it deletes only
+snapshots labelled `app.kubernetes.io/managed-by=prometheus-agg-backup`). From then on re-apply
+the overlay, not the base. Take the first snapshot now:
+
+```bash
+oc -n ai-infra-monitoring create job --from=cronjob/prometheus-agg-backup prometheus-agg-backup-first
+oc -n ai-infra-monitoring get volumesnapshot -l app.kubernetes.io/managed-by=prometheus-agg-backup
+```
+
+Restore, backups without snapshots and re-sync: [operations.md](operations.md#back-up-and-restore-prometheus-b).
+
+## Grafana
+
+`oc -n ai-infra-monitoring get route grafana` (`install.sh` prints it). Sign in with your OpenShift login: anyone who
+can `get` the `grafana` service in `ai-infra-monitoring` gets in (for example the `view` role there). Scripts use a
+bearer token under the same rule: `curl -H "Authorization: Bearer $(oc whoami -t)" https://<route>/api/search`; no
+access gives 403. Dashboards are in folder "GPU usage". The Serving and platform dashboard keeps install-time settings
+(operator namespaces, Loki tenants, LogQL label names, llm-d scheduler pod regex) as hidden variables: change the
+defaults in `tools/gen-dashboards.py` and regenerate, or override one in the URL (`&var-gpu_operator_ns=gpu-operator`).
+Every Grafana restart signs users out.
+
+## Upgrade and re-apply
+
+Re-run `install.sh` (same flags) or the manual apply. A change to the rules or Prometheus A's config restarts
+`prometheus-raw-0`, which loses about a minute; an hour with more than one missing minute is published as incomplete,
+and a restart across hh:00 loses that hour. So apply such changes at most once an hour, and not near hh:00. Each such
+apply leaves the previous ConfigMaps (same name, other suffix); they are unused and safe to delete.
+
+## Uninstall
+
+**This deletes Prometheus A and B with their volumes, and the backup VolumeSnapshots in the namespace: all GPU-hour
+history is lost.** Copy Prometheus B out of the cluster first ([operations.md](operations.md#back-up-and-restore-prometheus-b)).
+Use the overlay you installed (`manifests/overlays/site` from `install.sh`):
+
+```bash
+kubectl kustomize --load-restrictor=LoadRestrictionsNone manifests/overlays/site | oc delete --ignore-not-found -f -
+```
+
+This removes the namespace and the `ai-infra-monitoring-*` ClusterRoles and bindings. Revert the profiling overlay
+separately (command in its header).

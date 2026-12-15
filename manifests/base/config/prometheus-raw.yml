@@ -10,7 +10,7 @@ rule_files:
 alerting:
   alertmanagers:
     # PARAM Alertmanager address. Empty: rules are evaluated, alerts are sent nowhere.
-    # Example: targets: [alertmanager:9093] (Alertmanager in this namespace); see README, "Alertmanager", for TLS and token options.
+    # Example: targets: [alertmanager:9093] (Alertmanager in this namespace); see docs/install.md, "Alertmanager", for TLS and token options.
     # Set the same block in prometheus-agg.yml (B sends FinalizedHourMissingInAgg); tests/check-manifests.sh compares them.
     - static_configs:
         - targets: []

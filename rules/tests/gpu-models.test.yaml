@@ -2,7 +2,7 @@
 # HGX B300) with synthetic series in each model's label shape: dcgm-exporter
 # 4.9 labels as in fixtures/dcgm.prom plus the scrape labels job, instance and
 # node. modelName strings are what nvidia-smi / NVML report for these cards
-# (README, "GPU models"). Never seen on the real hardware: these tests show the
+# (docs/operations.md, "GPU models"). Never seen on the real hardware: these tests show the
 # rules hold for the label shapes and fields documented by NVIDIA, nothing more.
 rule_files:
   - ../attribution.rules.yaml

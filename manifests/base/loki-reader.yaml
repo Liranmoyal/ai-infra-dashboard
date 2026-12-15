@@ -1,4 +1,4 @@
-# Service account whose token Grafana sends to the LokiStack gateway. The token itself goes in Secret loki-token (README, Parameters).
+# Service account whose token Grafana sends to the LokiStack gateway. The token itself goes in Secret loki-token (docs/install.md, "Loki token").
 # Logging 6.6 ships no cluster-logging-*-view roles, so this ClusterRole grants what the gateway checks:
 # get on loki.grafana.com/<tenant>, resourceName logs. Cluster-wide, so the application tenant is not namespace-limited.
 # The gateway also lists the caller's projects to scope application-tenant queries: without list on
