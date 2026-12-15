@@ -162,5 +162,6 @@ Placeholders for the team to decide. After a rule change, run `make check` and a
 | Capacity levels | `capacity:warning:ratio`, `capacity:critical:ratio` in `rules/capacity.rules.yaml` | 80%, 90% |
 | `VllmMetricsMissing` image match | `vllm\|llm-d` regex in `rules/health.rules.yaml` | change if your runtime image has another name |
 | "Idle allocated GPUs" stat colour | GPU fleet dashboard (`tools/gen-dashboards.py`) | orange at 0.5 GPUs fleet-wide |
+| Price per GPU-hour (Cost row) | `gpu_hour_price` variable at the top of the GPU clients dashboard; to keep it, change its default in `tools/gen-dashboards.py` or save a copy of the dashboard | 0 (costs hidden) |
 
 The `llm-d-epp` scrape job drops the request-body label `model_name` and fails the scrape above 5000 series.

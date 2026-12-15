@@ -82,8 +82,10 @@ class Layout:
             self.target = p["panels"]
 
 
-# Grafana variables that are not valid PromQL outside a string; swapped for unused durations while formatting.
-GRAFANA_DURATIONS = {"$__rate_interval": "997ms", "$__range": "991ms", "$__interval": "983ms", "$tz": "977ms"}
+# Grafana variables that are not valid PromQL outside a string; swapped for unused durations (or, for the price,
+# an unused number) while formatting.
+GRAFANA_DURATIONS = {"$__rate_interval": "997ms", "$__range": "991ms", "$__interval": "983ms", "$tz": "977ms",
+                     "$gpu_hour_price": "987654.321"}
 _STR = r'"(?:[^"\\]|\\.)*"'
 _STR_ARGS = re.compile(rf"^\s*{_STR}(?:,\s*{_STR})*,?$")
 
@@ -190,6 +192,9 @@ PANEL_HELP = {
     "Tokens per second by client": "vLLM prompt and generation tokens per second per client and model (live).",
     "Tokens per hour": "vLLM tokens per client and model per hour.",
     "Tokens in range per client and model": "Total vLLM tokens per client and model in the range, complete hours only.",
+    "Cost per client": "Allocated and idle GPU-hours x the price per GPU-hour, complete hours only.",
+    "Cost per 1M generated tokens": "Allocated cost / vLLM generation tokens x 1M, for clients with tokens.",
+    "Idle cost in range": "Idle GPU-hours x the price per GPU-hour for the selected clients.",
     "Allocated vs busy GPU-hours per day": "Allocated and busy GPU-hours per client per day. DEGRADED = busy from "
         "the GPU_UTIL fallback.",
     "Idle GPU-hours per day": "Idle (allocated minus busy) GPU-hours per client per day.",
@@ -350,6 +355,12 @@ def unit_override(name, unit):
     """Table column unit, with the same decimals as panels of that unit."""
     props = [{"id": "unit", "value": unit}] + ([{"id": "decimals", "value": DECIMALS[unit]}] if unit in DECIMALS else [])
     return {"matcher": {"id": "byName", "options": name}, "properties": props}
+
+
+def money(name):
+    """Table cost column: plain number with cents (the currency is whatever the price was typed in)."""
+    return {"matcher": {"id": "byName", "options": name},
+            "properties": [{"id": "unit", "value": "short"}, {"id": "decimals", "value": 2}]}
 
 
 def qvar(name, label, query, ds=RAW, all_value=None):
@@ -634,6 +645,11 @@ def fin(m, sel='client=~"$client"', v=1):
     return f"({hour(f'client:gpu_{name}_v{v}:1h{{{sel}}}')} and on({on}) ({hour(f'client:gpu_hour_complete_v{v}:1h')} == 1))"
 
 
+def cost(expr):
+    """expr x the price per GPU-hour; nothing (not 0) while the price is 0, so the panels say to set it."""
+    return f"({expr}) * $gpu_hour_price and on () (vector($gpu_hour_price) > 0)"
+
+
 def total(m, sel='client=~"$client"', by="client", v=1):
     agg = f"sum by ({by})" if by else "sum"
     return f"{agg} (sum_over_time({fin(m, sel, v)}[$__range:1h]))"
@@ -765,6 +781,26 @@ def clients():
                   [unit_override("Busy share", "percentunit"), unit_override("Hours marked incomplete (excluded)", "short")]),
         24, 8)
 
+    L.row("Cost", collapsed=True)
+    no_price = "Set the price per GPU-hour above"
+    one_price = "One price for all GPU models (per-model prices not supported yet)."
+    gen_sel = '{client=~"$client", type="generation"}'
+    gen_tokens = (f"sum by (client) (sum_over_time(({hour(TOKENS + gen_sel)} and on (client) "
+                  f"({hour(COMPLETE)} == 1))[$__range:1h])) > 0")
+    L.add(stat("Idle cost in range", cost(total("idle", by=None)), one_price, "short", AGG, noValue=no_price,
+               decimals=2), 6, 8)
+    L.add(table("Cost per client", [
+        t(cost(total("allocated")), ref="A", ds=AGG, instant=True, fmt="table"),
+        t(cost(total("idle")), ref="B", ds=AGG, instant=True, fmt="table"),
+        t(f'({cost(total("idle"))}) / ({cost(total("allocated"))})', ref="C", ds=AGG, instant=True, fmt="table"),
+    ], {"client": "Client", "Value #A": "Allocated cost", "Value #B": "Idle cost", "Value #C": "Idle share"},
+        desc=one_price, ds=AGG, noValue=no_price, cell_noValue="0",
+        overrides=[money("Allocated cost"), money("Idle cost"), unit_override("Idle share", "percentunit")]), 10, 8)
+    L.add(table("Cost per 1M generated tokens", [
+        t(f'({cost(total("allocated"))}) / ({gen_tokens}) * 1e6', ref="A", ds=AGG, instant=True, fmt="table"),
+    ], {"client": "Client", "Value": "Cost per 1M tokens"}, desc=one_price, ds=AGG, merge=False,
+        noValue=no_price + " (or no vLLM tokens)", overrides=[money("Cost per 1M tokens")]), 8, 8)
+
     L.row("Live allocation", collapsed=True)
     L.add(ts("Allocated GPUs now per client", [t('sum by (client) (client:gpu_allocated:count{client=~"$client"})', "{{client}}")],
              "", "none",
@@ -892,7 +928,8 @@ def clients():
                          "tooltip": {"mode": "multi", "sort": "desc"}},
                 noValue=NO_FIN, decimals=0, **HOURLY), 24, 4)
 
-    variables = [qvar("client", "Client", "label_values(client:gpu_allocated_hours_v1:1h, client)", ds=AGG, all_value=".*"), tz_var()]
+    variables = [qvar("client", "Client", "label_values(client:gpu_allocated_hours_v1:1h, client)", ds=AGG, all_value=".*"), tz_var(),
+                 textvar("gpu_hour_price", "Price per GPU-hour", "0", "Used by the Cost row; 0 hides the costs.")]
     return dashboard("gpu-clients", "GPU clients",
                      "Per client busy vs allocated GPU-hours, idle hours, trend and attribution. History from finalized "
                      "_v1 series (prometheus-agg, 180 days); live from prometheus-raw.",
