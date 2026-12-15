@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-version=$(git describe --always)
+version=$(git describe --tags --always)
 if [ -n "$(git status --porcelain)" ]; then
   echo "build-package: uncommitted changes are NOT in the package (built from HEAD, $version)" >&2
 fi
