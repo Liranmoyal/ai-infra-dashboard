@@ -1,0 +1,49 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # git describe names the package
+      - name: Install promtool and kubectl
+        env:
+          PROM_VERSION: "3.17.0"
+          KUBECTL_VERSION: "v1.33.4"
+        run: |
+          curl -fsSL "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin --strip-components=1 "prometheus-${PROM_VERSION}.linux-amd64/promtool"
+          curl -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl && rm kubectl
+          promtool --version | head -1; kubectl version --client
+      - run: make check
+      - run: make package && make test-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: ai-infra-dashboard-*.tar.gz*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+      - name: Publish the tarball and checksum on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ai-infra-dashboard-*.tar.gz* --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag
