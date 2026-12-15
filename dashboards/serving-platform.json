@@ -24,12 +24,20 @@
       "tags": [
         "gpu-usage"
       ],
-      "asDropdown": true,
+      "asDropdown": false,
       "title": "GPU dashboards",
       "includeVars": false,
       "keepTime": true
     }
   ],
+  "timepicker": {
+    "refresh_intervals": [
+      "1m",
+      "5m",
+      "15m",
+      "1h"
+    ]
+  },
   "templating": {
     "list": [
       {
@@ -162,7 +170,7 @@
         "label": "llm-d scheduler pod regex",
         "query": ".*-(epp|router-scheduler).*",
         "description": "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it <LLMInferenceService>-kserve-router-scheduler-<hash>.",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": ".*-(epp|router-scheduler).*",
           "value": ".*-(epp|router-scheduler).*"
@@ -181,7 +189,7 @@
         "label": "GPU Operator namespace",
         "query": "nvidia-gpu-operator",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "nvidia-gpu-operator",
           "value": "nvidia-gpu-operator"
@@ -200,7 +208,7 @@
         "label": "NFD namespace",
         "query": "openshift-nfd",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "openshift-nfd",
           "value": "openshift-nfd"
@@ -219,7 +227,7 @@
         "label": "OpenShift AI operator namespace",
         "query": "redhat-ods-operator",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "redhat-ods-operator",
           "value": "redhat-ods-operator"
@@ -238,7 +246,7 @@
         "label": "OpenShift AI applications namespace",
         "query": "redhat-ods-applications",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "redhat-ods-applications",
           "value": "redhat-ods-applications"
@@ -293,7 +301,8 @@
         },
         "description": "Loki data source for this tenant. With LokiStack each tenant is its own data source path.",
         "name": "loki_infra",
-        "label": "Loki tenant: infrastructure"
+        "label": "Loki tenant: infrastructure",
+        "hide": 2
       },
       {
         "type": "datasource",
@@ -305,7 +314,8 @@
         },
         "description": "Loki data source for this tenant. With LokiStack each tenant is its own data source path.",
         "name": "loki_app",
-        "label": "Loki tenant: application"
+        "label": "Loki tenant: application",
+        "hide": 2
       },
       {
         "type": "textbox",
@@ -313,7 +323,7 @@
         "label": "LogQL label: log type",
         "query": "log_type",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "log_type",
           "value": "log_type"
@@ -332,7 +342,7 @@
         "label": "log type value: infrastructure",
         "query": "infrastructure",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "infrastructure",
           "value": "infrastructure"
@@ -351,7 +361,7 @@
         "label": "log type value: application",
         "query": "application",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "application",
           "value": "application"
@@ -370,7 +380,7 @@
         "label": "LogQL label: node",
         "query": "kubernetes_host",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "kubernetes_host",
           "value": "kubernetes_host"
@@ -389,7 +399,7 @@
         "label": "LogQL label: namespace",
         "query": "kubernetes_namespace_name",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "kubernetes_namespace_name",
           "value": "kubernetes_namespace_name"
@@ -408,7 +418,7 @@
         "label": "LogQL label: pod",
         "query": "kubernetes_pod_name",
         "description": "",
-        "hide": 0,
+        "hide": 2,
         "current": {
           "text": "kubernetes_pod_name",
           "value": "kubernetes_pod_name"
@@ -487,591 +497,1100 @@
   "panels": [
     {
       "type": "row",
-      "title": "vLLM",
+      "title": "Overview",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Requests per second",
+      "description": "Finished requests per second over all selected vLLM models. A drop to 0 while users send traffic means serving is down. Finished vLLM requests per second, all reasons, selected namespaces, models and pods. Unit: requests per second. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(\n  rate(\n    vllm:request_success_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
+          "legendFormat": "__auto",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 2,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Time to first token (p95)",
+      "description": "How long the slowest 5% of users wait for the first word of an answer. Lower is better. 95th percentile over all selected vLLM pods. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.95,\n  sum by (le) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "__auto",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Waiting requests",
+      "description": "Requests waiting in line in the selected vLLM pods. Above 0 for long means the model servers are saturated. Requests queued in the selected vLLM pods. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(vllm:num_requests_waiting{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"})",
+          "legendFormat": "__auto",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "KV cache usage (fullest pod)",
+      "description": "How full the working memory of the fullest vLLM pod is. High alone can be normal; it is a problem when requests also wait. Amber and red are the alert levels. Highest vllm:kv_cache_usage_perc of the selected pods. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "max(vllm:kv_cache_usage_perc{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"})",
+          "legendFormat": "__auto",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 0.9
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Component pods not ready",
+      "description": "Platform component pods (GPU Operator, NFD, OpenShift AI, llm-d) that are not ready. 0 is good. Pods of the GPU Operator, NFD, OpenShift AI and llm-d namespaces that are not ready (completed pods left out). Details: Platform health row. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  (\n    count(\n        pod:status_ready:bool{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"}\n      ==\n        0\n    )\n  )\nor\n    0\n  *\n    count(\n      pod:status_ready:bool{namespace=~\"$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}\"}\n    )",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No component pods found",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Scrape targets down (raw)",
+      "description": "Metric sources Prometheus A cannot reach. 0 is good. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "(count(up == 0)) or 0 * count(up)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "Prometheus A not answering",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 7,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "Trends",
+      "collapsed": false,
+      "panels": [],
+      "id": 8,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests by finished reason",
+      "description": "Finished requests per second, split by why they ended. Mostly 'stop' is healthy. 'repetition' or 'length' (orange) hint at loops or runaway answers; 'abort' and 'error' (red) are failures. stop = normal end. repetition = the model looped (agent loop signal); length = hit max tokens (truncation or runaway output); abort and error = failed requests. Unit: requests per second. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (model_name, finished_reason) (\n  rate(\n    vllm:request_success_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
+          "legendFormat": "{{model_name}} {{finished_reason}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*(repetition|length)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*(abort|error)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Running vs waiting requests",
+      "description": "Requests being processed and requests waiting in line. Waiting above 0 for long means the model server is saturated. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (model_name) (\n  vllm:num_requests_running{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
+          "legendFormat": "{{model_name}} running",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (model_name) (\n  vllm:num_requests_waiting{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
+          "legendFormat": "{{model_name}} waiting",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Time to first token",
+      "description": "How long users wait for the first word of an answer (median, p95, p99). Lower is better. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p50 {{model_name}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p95 {{model_name}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p99 {{model_name}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 14
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Time between tokens",
+      "description": "Time between words while an answer streams. Lower is smoother; a rise means the server is overloaded. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p50 {{model_name}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p95 {{model_name}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p99 {{model_name}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 14
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "End-to-end request latency",
+      "description": "Total time per request, from arrival to the last token (median, p95, p99). Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p50 {{model_name}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p95 {{model_name}}",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
+          "legendFormat": "p99 {{model_name}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 1,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 13,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 14
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Tokens per second",
+      "description": "Tokens read (prompt) and written (generation) per second per model. A drop while traffic stays the same means slowdown. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (model_name) (\n  rate(\n    vllm:prompt_tokens_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
+          "legendFormat": "{{model_name}} prompt",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (model_name) (\n  rate(\n    vllm:generation_tokens_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
+          "legendFormat": "{{model_name}} generation",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 22
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Queue length per pod",
+      "description": "Requests waiting in each model pod. Above 0 for long means that pod needs more capacity. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (pod) (\n  vllm:num_requests_waiting{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
+          "legendFormat": "{{pod}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 15,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 22
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "KV cache usage per pod",
+      "description": "How full the model's working memory for running requests is. High alone can be normal (vLLM fills it under load); it is a problem when requests also wait or get preempted (VllmSaturated). Amber and red are the alert levels. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "max by (pod) (\n  vllm:kv_cache_usage_perc{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
+          "legendFormat": "{{pod}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "No vLLM pods in the selected namespaces",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity",
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 0.9
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 16,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 22
+      }
+    },
+    {
+      "type": "row",
+      "title": "vLLM diagnostics",
       "collapsed": true,
       "panels": [
         {
           "type": "timeseries",
-          "title": "Requests by finished reason (requests/s)",
-          "description": "Finished requests per second, split by why they ended. Mostly 'stop' is healthy. 'repetition' or 'length' (orange) hint at loops or runaway answers; 'abort' and 'error' (red) are failures. stop = normal end. repetition = the model looped (agent loop signal); length = hit max tokens (truncation or runaway output); abort and error = failed requests. Unit: requests per second. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (model_name, finished_reason) (\n  rate(\n    vllm:request_success_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
-              "legendFormat": "{{model_name}} {{finished_reason}}",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "reqps",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10
-              }
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byRegexp",
-                  "options": ".*(repetition|length)"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "orange"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byRegexp",
-                  "options": ".*(abort|error)"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "mode": "fixed",
-                      "fixedColor": "red"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "mean",
-                "max"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 2,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 0,
-            "y": 1
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Running vs waiting requests",
-          "description": "Requests being processed and requests waiting in line. Waiting above 0 for long means the model server is saturated. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (model_name) (\n  vllm:num_requests_running{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
-              "legendFormat": "{{model_name}} running",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (model_name) (\n  vllm:num_requests_waiting{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
-              "legendFormat": "{{model_name}} waiting",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "mean",
-                "max"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 3,
-          "gridPos": {
-            "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 1
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Time to first token",
-          "description": "How long users wait for the first word of an answer (median, p95, p99). Lower is better. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p50 {{model_name}}",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p95 {{model_name}}",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "C",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:time_to_first_token_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p99 {{model_name}}",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "s",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "mean",
-                "max"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 4,
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 0,
-            "y": 9
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Time between tokens",
-          "description": "Time between words while an answer streams. Lower is smoother; a rise means the server is overloaded. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p50 {{model_name}}",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p95 {{model_name}}",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "C",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:inter_token_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p99 {{model_name}}",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "s",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "mean",
-                "max"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 5,
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 8,
-            "y": 9
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "End-to-end request latency",
-          "description": "Total time per request, from arrival to the last token (median, p95, p99). Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.5,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p50 {{model_name}}",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.95,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p95 {{model_name}}",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "C",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "histogram_quantile(\n  0.99,\n  sum by (le, model_name) (\n    rate(\n      vllm:e2e_request_latency_seconds_bucket{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n    )\n  )\n)",
-              "legendFormat": "p99 {{model_name}}",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "s",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "mean",
-                "max"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 6,
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 16,
-            "y": 9
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Tokens per second",
-          "description": "Tokens read (prompt) and written (generation) per second per model. A drop while traffic stays the same means slowdown. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (model_name) (\n  rate(\n    vllm:prompt_tokens_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
-              "legendFormat": "{{model_name}} prompt",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (model_name) (\n  rate(\n    vllm:generation_tokens_total{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}[$__rate_interval]\n  )\n)",
-              "legendFormat": "{{model_name}} generation",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "mean",
-                "max"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 7,
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 0,
-            "y": 17
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Queue length per pod",
-          "description": "Requests waiting in each model pod. Above 0 for long means that pod needs more capacity. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum by (pod) (\n  vllm:num_requests_waiting{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
-              "legendFormat": "{{pod}}",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "mean",
-                "max"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 8,
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 8,
-            "y": 17
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "KV cache usage per pod",
-          "description": "How full the model's working memory for running requests is. High alone can be normal (vLLM fills it under load); it is a problem when requests also wait or get preempted (VllmSaturated). Yellow and red are the alert levels. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "max by (pod) (\n  vllm:kv_cache_usage_perc{model_name=~\"$vllm_model\",namespace=~\"$serving_ns\",pod=~\"$vllm_pod\"}\n)",
-              "legendFormat": "{{pod}}",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "percentunit",
-              "custom": {
-                "spanNulls": false,
-                "showPoints": "never",
-                "lineWidth": 1,
-                "fillOpacity": 10,
-                "thresholdsStyle": {
-                  "mode": "line+area"
-                }
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  },
-                  {
-                    "color": "yellow",
-                    "value": 0.8
-                  },
-                  {
-                    "color": "red",
-                    "value": 0.9
-                  }
-                ]
-              },
-              "min": 0,
-              "max": 1
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
-              "calcs": [
-                "mean",
-                "max"
-              ]
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "id": 9,
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 16,
-            "y": 17
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Queue time (waiting before scheduling)",
-          "description": "How long requests wait before the model starts on them (median, p95, p99). Rising queue time is an early sign of overload. Time a request waits in the vLLM queue. Rises before time to first token does: a saturation signal. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
+          "title": "Queue time",
+          "description": "How long requests wait before the model starts on them (median, p95, p99). Rising queue time is an early sign of overload. Time a request waits in the vLLM queue before scheduling. Rises before time to first token does: a saturation signal. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1114,41 +1633,51 @@
           "fieldConfig": {
             "defaults": {
               "unit": "s",
+              "decimals": 1,
+              "noValue": "No vLLM pods in the selected namespaces",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
                 "lineWidth": 1,
-                "fillOpacity": 10
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
               }
             },
             "overrides": []
           },
           "options": {
             "legend": {
+              "showLegend": true,
               "displayMode": "table",
               "placement": "bottom",
               "calcs": [
+                "lastNotNull",
                 "mean",
                 "max"
-              ]
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
             },
             "tooltip": {
               "mode": "multi",
               "sort": "desc"
             }
           },
-          "id": 10,
+          "id": 18,
           "gridPos": {
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 25
+            "y": 31
           }
         },
         {
           "type": "timeseries",
           "title": "Preemptions per second",
-          "description": "Requests pushed out of memory and recomputed. 0 is good; above 0 means memory pressure and slow tail answers. KV cache evictions that force recompute; non-zero means KV cache pressure and tail-latency spikes. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "Requests pushed out of memory and recomputed. 0 is good; above 0 means memory pressure and slow tail answers. KV cache evictions that force recompute; non-zero means KV cache pressure and tail-latency spikes. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1168,35 +1697,46 @@
           ],
           "fieldConfig": {
             "defaults": {
+              "unit": "short",
+              "decimals": 2,
+              "noValue": "No vLLM pods in the selected namespaces",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
                 "lineWidth": 1,
-                "fillOpacity": 10
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
               }
             },
             "overrides": []
           },
           "options": {
             "legend": {
+              "showLegend": true,
               "displayMode": "table",
               "placement": "bottom",
               "calcs": [
+                "lastNotNull",
                 "mean",
                 "max"
-              ]
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
             },
             "tooltip": {
               "mode": "multi",
               "sort": "desc"
             }
           },
-          "id": 11,
+          "id": 19,
           "gridPos": {
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 25
+            "y": 31
           }
         },
         {
@@ -1223,11 +1763,17 @@
           "fieldConfig": {
             "defaults": {
               "unit": "percentunit",
+              "decimals": 1,
+              "noValue": "No prompt traffic (or no vLLM pods)",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
                 "lineWidth": 1,
-                "fillOpacity": 10
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
               },
               "min": 0,
               "max": 1
@@ -1236,40 +1782,108 @@
           },
           "options": {
             "legend": {
+              "showLegend": true,
               "displayMode": "table",
               "placement": "bottom",
               "calcs": [
+                "lastNotNull",
                 "mean",
                 "max"
-              ]
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
             },
             "tooltip": {
               "mode": "multi",
               "sort": "desc"
             }
           },
-          "id": 12,
+          "id": 20,
           "gridPos": {
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 25
+            "y": 31
           }
         }
       ],
-      "id": 1,
+      "id": 17,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 0
+        "y": 30
       }
     },
     {
       "type": "row",
-      "title": "llm-d router (scheduler)",
+      "title": "llm-d router",
       "collapsed": true,
       "panels": [
+        {
+          "type": "stat",
+          "title": "Ready endpoints",
+          "description": "Model server endpoints the llm-d router can send traffic to. 0 means no traffic can be served. From the llm-d scheduler (EPP) pods, scrape job llm-d-epp.  Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "sum(llm_d_epp_ready_endpoints{namespace=~\"$llmd_ns\"})",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "llm-d not installed (no scheduler metrics)",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
+          },
+          "id": 22,
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 0,
+            "y": 40
+          }
+        },
         {
           "type": "timeseries",
           "title": "Router request rate and errors",
@@ -1305,41 +1919,67 @@
           "fieldConfig": {
             "defaults": {
               "unit": "reqps",
+              "decimals": 2,
+              "noValue": "llm-d not installed (no scheduler metrics)",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
                 "lineWidth": 1,
-                "fillOpacity": 10
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
               }
             },
-            "overrides": []
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "error.*"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "red"
+                    }
+                  }
+                ]
+              }
+            ]
           },
           "options": {
             "legend": {
+              "showLegend": true,
               "displayMode": "table",
               "placement": "bottom",
               "calcs": [
+                "lastNotNull",
                 "mean",
                 "max"
-              ]
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
             },
             "tooltip": {
               "mode": "multi",
               "sort": "desc"
             }
           },
-          "id": 14,
+          "id": 23,
           "gridPos": {
             "h": 8,
-            "w": 10,
-            "x": 0,
-            "y": 34
+            "w": 9,
+            "x": 6,
+            "y": 40
           }
         },
         {
           "type": "timeseries",
-          "title": "Router request latency (end to end)",
-          "description": "Time per request through the llm-d router (median, p95, p99). From the llm-d scheduler (EPP) pods, scrape job llm-d-epp.  Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
+          "title": "Router request latency",
+          "description": "Time per request through the llm-d router (median, p95, p99). From the llm-d scheduler (EPP) pods, scrape job llm-d-epp. End to end. Unit: seconds. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1382,103 +2022,54 @@
           "fieldConfig": {
             "defaults": {
               "unit": "s",
+              "decimals": 1,
+              "noValue": "llm-d not installed (no scheduler metrics)",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
                 "lineWidth": 1,
-                "fillOpacity": 10
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
               }
             },
             "overrides": []
           },
           "options": {
             "legend": {
+              "showLegend": true,
               "displayMode": "table",
               "placement": "bottom",
               "calcs": [
+                "lastNotNull",
                 "mean",
                 "max"
-              ]
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
             },
             "tooltip": {
               "mode": "multi",
               "sort": "desc"
             }
           },
-          "id": 15,
+          "id": 24,
           "gridPos": {
             "h": 8,
-            "w": 10,
-            "x": 10,
-            "y": 34
-          }
-        },
-        {
-          "type": "stat",
-          "title": "Ready endpoints",
-          "description": "Model server endpoints the llm-d router can send traffic to. 0 means no traffic can be served. From the llm-d scheduler (EPP) pods, scrape job llm-d-epp.  Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "sum(llm_d_epp_ready_endpoints{namespace=~\"$llmd_ns\"})",
-              "legendFormat": "__auto",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  }
-                ]
-              },
-              "color": {
-                "mode": "thresholds"
-              },
-              "noValue": "no llm-d found"
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "auto"
-          },
-          "id": 16,
-          "gridPos": {
-            "h": 8,
-            "w": 4,
-            "x": 20,
-            "y": 34
+            "w": 9,
+            "x": 15,
+            "y": 40
           }
         }
       ],
-      "id": 13,
+      "id": 21,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 33
+        "y": 39
       }
     },
     {
@@ -1521,19 +2112,20 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no pods found"
+              }
             },
             "overrides": []
           },
@@ -1547,14 +2139,17 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "value_and_name"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 18,
+          "id": 26,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 0,
-            "y": 43
+            "y": 49
           }
         },
         {
@@ -1592,19 +2187,20 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no pods found"
+              }
             },
             "overrides": []
           },
@@ -1618,14 +2214,17 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "value_and_name"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 19,
+          "id": 27,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 4,
-            "y": 43
+            "y": 49
           }
         },
         {
@@ -1663,19 +2262,20 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no pods found"
+              }
             },
             "overrides": []
           },
@@ -1689,14 +2289,17 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "value_and_name"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 20,
+          "id": 28,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 8,
-            "y": 43
+            "y": 49
           }
         },
         {
@@ -1734,19 +2337,20 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no pods found"
+              }
             },
             "overrides": []
           },
@@ -1760,14 +2364,17 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "value_and_name"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 21,
+          "id": 29,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 12,
-            "y": 43
+            "y": 49
           }
         },
         {
@@ -1805,19 +2412,20 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no pods found"
+              }
             },
             "overrides": []
           },
@@ -1831,14 +2439,17 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "value_and_name"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 22,
+          "id": 30,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 16,
-            "y": 43
+            "y": 49
           }
         },
         {
@@ -1876,19 +2487,20 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no pods found"
+              }
             },
             "overrides": []
           },
@@ -1902,14 +2514,17 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "value_and_name"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 23,
+          "id": 31,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 20,
-            "y": 43
+            "y": 49
           }
         },
         {
@@ -1947,19 +2562,20 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no pods found"
+              }
             },
             "overrides": []
           },
@@ -1973,14 +2589,17 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "value_and_name"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 24,
+          "id": 32,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 0,
-            "y": 47
+            "y": 53
           }
         },
         {
@@ -2018,19 +2637,20 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no pods found"
+              }
             },
             "overrides": []
           },
@@ -2044,14 +2664,17 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "value_and_name"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 25,
+          "id": 33,
           "gridPos": {
             "h": 4,
             "w": 4,
             "x": 4,
-            "y": 47
+            "y": 53
           }
         },
         {
@@ -2089,75 +2712,14 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No pods found",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
-                  }
-                ]
-              },
-              "color": {
-                "mode": "thresholds"
-              },
-              "noValue": "no pods found"
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "value_and_name"
-          },
-          "id": 26,
-          "gridPos": {
-            "h": 4,
-            "w": 4,
-            "x": 8,
-            "y": 47
-          }
-        },
-        {
-          "type": "stat",
-          "title": "Scrape targets down (prometheus-raw)",
-          "description": "Metric sources Prometheus A cannot reach. 0 is good. Data source: Prometheus A (raw metrics, 30 days).",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus-raw"
-              },
-              "expr": "(count(up == 0)) or 0 * count(up)",
-              "legendFormat": "__auto",
-              "range": false,
-              "instant": true
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  },
-                  {
-                    "color": "red",
-                    "value": 1
                   }
                 ]
               },
@@ -2175,22 +2737,25 @@
               "fields": "",
               "values": false
             },
-            "colorMode": "background",
+            "colorMode": "value",
             "graphMode": "none",
-            "textMode": "auto"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 27,
+          "id": 34,
           "gridPos": {
             "h": 4,
             "w": 4,
-            "x": 12,
-            "y": 47
+            "x": 8,
+            "y": 53
           }
         },
         {
           "type": "stat",
-          "title": "Scrape targets down (prometheus-agg)",
-          "description": "Metric sources Prometheus B cannot reach. 0 is good. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+          "title": "Scrape targets down (agg)",
+          "description": "Metric sources Prometheus B cannot reach. 0 is good. Unit: count. Data source: Prometheus B (finalized hourly numbers, 180 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-agg"
@@ -2210,6 +2775,9 @@
           ],
           "fieldConfig": {
             "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "Prometheus B not answering",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
@@ -2237,22 +2805,25 @@
               "fields": "",
               "values": false
             },
-            "colorMode": "background",
+            "colorMode": "value",
             "graphMode": "none",
-            "textMode": "auto"
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 28,
+          "id": 35,
           "gridPos": {
             "h": 4,
             "w": 4,
-            "x": 16,
-            "y": 47
+            "x": 12,
+            "y": 53
           }
         },
         {
           "type": "stat",
           "title": "Prometheus disk used",
-          "description": "How full the disk of each Prometheus is. Yellow and red are the PrometheusStorage alert levels. prometheus-agg holds the finalized billing data: if its disk fills, billing history is lost. Blocks + WAL + head chunks of each Prometheus over its PVC size (recorded series prometheus:storage_used:ratio; prometheus-raw scrapes prometheus-agg for its numbers). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "How full the disk of each Prometheus is. Amber and red are the PrometheusStorage alert levels. prometheus-agg holds the finalized billing data: if its disk fills, billing history is lost. Blocks + WAL + head chunks of each Prometheus over its PVC size (recorded series prometheus:storage_used:ratio; prometheus-raw scrapes prometheus-agg for its numbers). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2273,6 +2844,8 @@
           "fieldConfig": {
             "defaults": {
               "unit": "percentunit",
+              "decimals": 1,
+              "noValue": "No storage metrics",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
@@ -2281,7 +2854,7 @@
                     "value": null
                   },
                   {
-                    "color": "yellow",
+                    "color": "orange",
                     "value": 0.8
                   },
                   {
@@ -2292,8 +2865,7 @@
               },
               "color": {
                 "mode": "thresholds"
-              },
-              "noValue": "no data"
+              }
             },
             "overrides": []
           },
@@ -2305,22 +2877,25 @@
               "fields": "",
               "values": false
             },
-            "colorMode": "background",
+            "colorMode": "value",
             "graphMode": "none",
-            "textMode": "auto"
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 29,
+          "id": 36,
           "gridPos": {
             "h": 4,
             "w": 4,
-            "x": 20,
-            "y": 47
+            "x": 16,
+            "y": 53
           }
         },
         {
           "type": "stat",
           "title": "Hours without complete data (last 24h)",
-          "description": "Hours of the last day whose hourly numbers are missing or incomplete. 0 is good. Hours in the range in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Data source: Prometheus B (finalized hourly numbers, 180 days).",
+          "description": "Hours of the last day whose hourly numbers are missing or incomplete. 0 is good. Hours in the range (from the first recorded hour on) in which collection was incomplete: Prometheus A was unavailable for more than a minute of the hour, or the hourly heartbeat was not written at all. An hour with no GPU allocated is not missing. Missing hours are excluded from every total and shown as gaps, never as zero. Unit: count. Data source: Prometheus B (finalized hourly numbers, 180 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-agg"
@@ -2332,7 +2907,7 @@
                 "type": "prometheus",
                 "uid": "prometheus-agg"
               },
-              "expr": "  count_over_time(vector(1)[1d:1h])\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[1d:1h]\n      )\n    or\n      vector(0)\n  )",
+              "expr": "  (\n      (\n          (\n              floor(\n                  (\n                      time()\n                    -\n                      min_over_time(\ntimestamp(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)))[180d:1h]\n                      )\n                  )\n                /\n                  3600\n              )\n            +\n              1\n          )\n        <\n          count_over_time(vector(1)[1d:1h])\n      )\n    or\n      count_over_time(vector(1)[1d:1h])\n  )\n-\n  (\n      count_over_time(\n(max(last_over_time(client:gpu_hour_heartbeat_v1:1h[1h] offset -59m)) >= 59 / 60)[1d:1h]\n      )\n    or\n      vector(0)\n  )",
               "legendFormat": "__auto",
               "range": false,
               "instant": true
@@ -2340,6 +2915,9 @@
           ],
           "fieldConfig": {
             "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "No data from Prometheus B",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
@@ -2367,21 +2945,24 @@
               "fields": "",
               "values": false
             },
-            "colorMode": "background",
+            "colorMode": "value",
             "graphMode": "none",
-            "textMode": "auto"
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 30,
+          "id": 37,
           "gridPos": {
             "h": 4,
             "w": 4,
-            "x": 0,
-            "y": 51
+            "x": 20,
+            "y": 53
           }
         },
         {
           "type": "table",
-          "title": "Problems: targets down, pods not ready",
+          "title": "Targets down and pods not ready",
           "description": "Metric sources that are down and component pods that are not ready. Empty is good. Empty = all scrape targets up and all component pods ready. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
@@ -2414,7 +2995,13 @@
             }
           ],
           "fieldConfig": {
-            "defaults": {},
+            "defaults": {
+              "noValue": "All targets up, all component pods ready",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
             "overrides": []
           },
           "options": {
@@ -2423,16 +3010,22 @@
           },
           "transformations": [
             {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "job",
+                    "instance",
+                    "namespace",
+                    "pod"
+                  ]
+                }
+              }
+            },
+            {
               "id": "organize",
               "options": {
-                "excludeByName": {
-                  "Time": true,
-                  "Value #A": true,
-                  "Value #B": true,
-                  "__name__": true,
-                  "condition": true,
-                  "uid": true
-                },
+                "excludeByName": {},
                 "renameByName": {
                   "job": "Job",
                   "instance": "Instance",
@@ -2448,18 +3041,18 @@
               }
             }
           ],
-          "id": 31,
+          "id": 38,
           "gridPos": {
             "h": 7,
-            "w": 12,
-            "x": 4,
-            "y": 51
+            "w": 24,
+            "x": 0,
+            "y": 57
           }
         },
         {
           "type": "table",
-          "title": "Container restarts in the time range",
-          "description": "Component pods that restarted in the selected range, with the count. Empty is good. Empty = no restarts. Data source: Prometheus A (raw metrics, 30 days).",
+          "title": "Container restarts",
+          "description": "Component pods that restarted in the selected range, with the count. Empty is good. Component pods that restarted in the time range. Empty = no restarts. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2479,8 +3072,31 @@
             }
           ],
           "fieldConfig": {
-            "defaults": {},
-            "overrides": []
+            "defaults": {
+              "noValue": "No restarts in this time range",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Restarts"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
           },
           "options": {
             "showHeader": true,
@@ -2488,11 +3104,21 @@
           },
           "transformations": [
             {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "namespace",
+                    "pod",
+                    "Value"
+                  ]
+                }
+              }
+            },
+            {
               "id": "organize",
               "options": {
-                "excludeByName": {
-                  "Time": true
-                },
+                "excludeByName": {},
                 "renameByName": {
                   "namespace": "Namespace",
                   "pod": "Pod",
@@ -2506,32 +3132,32 @@
               }
             }
           ],
-          "id": 32,
+          "id": 39,
           "gridPos": {
             "h": 7,
-            "w": 12,
+            "w": 24,
             "x": 0,
-            "y": 58
+            "y": 64
           }
         }
       ],
-      "id": 17,
+      "id": 25,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 42
+        "y": 48
       }
     },
     {
       "type": "row",
-      "title": "Kernel and operator errors (Loki)",
+      "title": "Kernel and operator logs (Loki)",
       "collapsed": true,
       "panels": [
         {
           "type": "stat",
-          "title": "Node log lines (journal, kernel), selected nodes",
-          "description": "How many node log lines arrived. 'NO LOGS FOUND' means logs are not forwarded, not that the node is healthy. All node log lines from the selected nodes in the time range. NO LOGS FOUND means log forwarding is missing or the label names or tenant are wrong, not that the node is healthy. Unit: count. Data source: Loki, infrastructure tenant.",
+          "title": "Node log lines",
+          "description": "How many node log lines arrived. 'NO LOGS FOUND' means logs are not forwarded, not that the node is healthy. All node log lines (journal, kernel) from the selected nodes in the time range. NO LOGS FOUND means log forwarding is missing or the label names or tenant are wrong, not that the node is healthy. Unit: count. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2551,6 +3177,19 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              },
               "noValue": "NO LOGS FOUND",
               "mappings": [
                 {
@@ -2570,18 +3209,23 @@
             "reduceOptions": {
               "calcs": [
                 "lastNotNull"
-              ]
+              ],
+              "fields": "",
+              "values": false
             },
-            "textMode": "value_and_name",
             "colorMode": "value",
-            "graphMode": "none"
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 34,
+          "id": 41,
           "gridPos": {
             "h": 4,
-            "w": 8,
+            "w": 6,
             "x": 0,
-            "y": 66
+            "y": 72
           }
         },
         {
@@ -2607,7 +3251,24 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
-              "noValue": "NO LOGS FOUND"
+              "decimals": 0,
+              "noValue": "NO LOGS FOUND",
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 1
+                  }
+                ]
+              }
             },
             "overrides": []
           },
@@ -2615,24 +3276,103 @@
             "reduceOptions": {
               "calcs": [
                 "lastNotNull"
-              ]
+              ],
+              "fields": "",
+              "values": false
             },
-            "textMode": "value_and_name",
             "colorMode": "value",
-            "graphMode": "none"
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 35,
+          "id": 42,
           "gridPos": {
             "h": 4,
-            "w": 8,
-            "x": 8,
-            "y": 66
+            "w": 6,
+            "x": 6,
+            "y": 72
           }
         },
         {
-          "type": "table",
-          "title": "Log lines per node",
-          "description": "Node log lines per node. A node missing here sends no logs. A selected node that is missing here sends no node (journal) logs. Data source: Loki, infrastructure tenant.",
+          "type": "stat",
+          "title": "Operator log lines, application tenant",
+          "description": "Log lines from the operator and serving namespaces in this tenant. 'NO LOGS FOUND' means none arrive. All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive. Unit: count. Data source: Loki, application tenant.",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_app}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "${loki_app}"
+              },
+              "expr": "sum (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} [$__range]))",
+              "legendFormat": "",
+              "queryType": "instant"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              },
+              "noValue": "NO LOGS FOUND",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "NO LOGS FOUND",
+                      "color": "red"
+                    }
+                  }
+                }
+              ]
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
+          },
+          "id": 43,
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 12,
+            "y": 72
+          }
+        },
+        {
+          "type": "stat",
+          "title": "Operator log lines, infrastructure tenant",
+          "description": "Log lines from the operator and serving namespaces in this tenant. 'NO LOGS FOUND' means none arrive. All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive. Unit: count. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2644,37 +3384,63 @@
                 "type": "loki",
                 "uid": "${loki_infra}"
               },
-              "expr": "sum by (${host_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} [$__range]))",
+              "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} [$__range]))",
               "legendFormat": "",
               "queryType": "instant"
             }
           ],
           "fieldConfig": {
-            "defaults": {},
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              },
+              "noValue": "NO LOGS FOUND",
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "NO LOGS FOUND",
+                      "color": "red"
+                    }
+                  }
+                }
+              ]
+            },
             "overrides": []
           },
           "options": {
-            "showHeader": true
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "transformations": [
-            {
-              "id": "organize",
-              "options": {
-                "excludeByName": {
-                  "Time": true
-                },
-                "renameByName": {
-                  "Value": "lines"
-                }
-              }
-            }
-          ],
-          "id": 36,
+          "id": 44,
           "gridPos": {
             "h": 4,
-            "w": 8,
-            "x": 16,
-            "y": 66
+            "w": 6,
+            "x": 18,
+            "y": 72
           }
         },
         {
@@ -2770,28 +3536,41 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No error lines (or no node logs)",
               "custom": {
                 "drawStyle": "bars",
                 "fillOpacity": 60
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
               }
             },
             "overrides": []
           },
           "options": {
             "legend": {
-              "displayMode": "list",
-              "placement": "bottom"
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "sum",
+                "max"
+              ],
+              "sortBy": "Total",
+              "sortDesc": true
             },
             "tooltip": {
-              "mode": "multi"
+              "mode": "multi",
+              "sort": "desc"
             }
           },
-          "id": 37,
+          "id": 45,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 70
+            "y": 76
           }
         },
         {
@@ -2817,34 +3596,117 @@
           "fieldConfig": {
             "defaults": {
               "unit": "short",
+              "decimals": 0,
+              "noValue": "No error lines (or no node logs)",
               "custom": {
                 "drawStyle": "bars",
                 "fillOpacity": 60
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
               }
             },
             "overrides": []
           },
           "options": {
             "legend": {
-              "displayMode": "list",
-              "placement": "bottom"
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "sum",
+                "max"
+              ],
+              "sortBy": "Total",
+              "sortDesc": true
             },
             "tooltip": {
-              "mode": "multi"
+              "mode": "multi",
+              "sort": "desc"
             }
           },
-          "id": 38,
+          "id": 46,
           "gridPos": {
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 70
+            "y": 76
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Operator lines matching severity",
+          "description": "Operator log lines with the chosen severity words, per namespace and pod. Spikes point at the failing component. Lines containing the selected severity words (severity variable), by namespace and pod. Unit: count. Data source: Loki, application and infrastructure tenants.",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Mixed --"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "${loki_app}"
+              },
+              "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
+              "legendFormat": "",
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "loki",
+                "uid": "${loki_infra}"
+              },
+              "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
+              "legendFormat": "",
+              "queryType": "range"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "No matching operator lines (or no logs)",
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 60
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "sum",
+                "max"
+              ],
+              "sortBy": "Total",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 47,
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 84
           }
         },
         {
           "type": "table",
-          "title": "Latest errors (node, Xid, GPU PCI address)",
-          "description": "The newest error-looking node log lines, with the XID code and the GPU address when the line has them. Newest first. pci_bus_id is rebuilt from the PCI address in the line into the DCGM format (to be verified); click it to filter the GPU table to that GPU. The Xid column shows a short meaning (to be verified, not complete). Data source: Loki, infrastructure tenant.",
+          "title": "Latest kernel errors",
+          "description": "The newest error-looking node log lines, with the XID code and the GPU address when the line has them. Newest first: node, Xid and GPU PCI address. pci_bus_id is rebuilt from the PCI address in the line into the DCGM format (to be verified); click it to filter the GPU table to that GPU. The Xid column shows a short meaning (to be verified, not complete). Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -2862,7 +3724,9 @@
             }
           ],
           "fieldConfig": {
-            "defaults": {},
+            "defaults": {
+              "noValue": "No kernel error lines in this time range"
+            },
             "overrides": [
               {
                 "matcher": {
@@ -2983,7 +3847,8 @@
             ]
           },
           "options": {
-            "showHeader": true
+            "showHeader": true,
+            "cellHeight": "sm"
           },
           "transformations": [
             {
@@ -3019,18 +3884,121 @@
               }
             }
           ],
-          "id": 39,
+          "id": 48,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 78
+            "y": 92
+          }
+        },
+        {
+          "type": "logs",
+          "title": "Operator logs",
+          "description": "The operator and serving log lines with the chosen severity words, newest first. GPU Operator, NFD, OpenShift AI operator, KServe and serving namespaces (vLLM, llm-d scheduler), both tenants, filtered by the severity variable. Data source: Loki, application and infrastructure tenants.",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Mixed --"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "${loki_app}"
+              },
+              "expr": "{${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
+              "legendFormat": "",
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "loki",
+                "uid": "${loki_infra}"
+              },
+              "expr": "{${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
+              "legendFormat": "",
+              "queryType": "range"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "No operator lines with these severity words"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showTime": true,
+            "sortOrder": "Descending",
+            "wrapLogMessage": true,
+            "enableLogDetails": true
+          },
+          "id": 49,
+          "gridPos": {
+            "h": 10,
+            "w": 24,
+            "x": 0,
+            "y": 100
           }
         },
         {
           "type": "table",
-          "title": "GPUs on the selected nodes (PCI address map from DCGM)",
-          "description": "Maps a GPU address in a log line to the GPU and node. Links a kernel error to a GPU through pci_bus_id (to be verified). Data source: Prometheus A (raw metrics, 30 days).",
+          "title": "Log lines per node",
+          "description": "Node log lines per node. A node missing here sends no logs. A selected node that is missing here sends no node (journal) logs. Unit: count. Data source: Loki, infrastructure tenant.",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_infra}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "${loki_infra}"
+              },
+              "expr": "sum by (${host_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}=\"\", ${host_label}=~`${node:regex}`} [$__range]))",
+              "legendFormat": "",
+              "queryType": "instant"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "NO LOGS FOUND"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "Value": "lines"
+                }
+              }
+            }
+          ],
+          "id": 50,
+          "gridPos": {
+            "h": 6,
+            "w": 24,
+            "x": 0,
+            "y": 110
+          }
+        },
+        {
+          "type": "table",
+          "title": "GPU PCI address map",
+          "description": "Maps a GPU address in a log line to the GPU and node. GPUs on the selected nodes, from DCGM. Links a kernel error to a GPU through pci_bus_id (to be verified). Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -3050,8 +4018,27 @@
             }
           ],
           "fieldConfig": {
-            "defaults": {},
-            "overrides": []
+            "defaults": {
+              "noValue": "No DCGM data for these nodes",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "UUID"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 330
+                  }
+                ]
+              }
+            ]
           },
           "options": {
             "showHeader": true,
@@ -3059,12 +4046,23 @@
           },
           "transformations": [
             {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "hostname",
+                    "gpu",
+                    "UUID",
+                    "modelName",
+                    "pci_bus_id"
+                  ]
+                }
+              }
+            },
+            {
               "id": "organize",
               "options": {
-                "excludeByName": {
-                  "Time": true,
-                  "Value": true
-                },
+                "excludeByName": {},
                 "renameByName": {
                   "hostname": "Node",
                   "gpu": "GPU",
@@ -3082,18 +4080,18 @@
               }
             }
           ],
-          "id": 40,
+          "id": 51,
           "gridPos": {
             "h": 7,
-            "w": 10,
+            "w": 24,
             "x": 0,
-            "y": 86
+            "y": 116
           }
         },
         {
           "type": "table",
-          "title": "Xid codes seen in the time range",
-          "description": "How often each XID (driver error) code appeared in node logs. Empty is good. Count per Xid code with a short meaning (to be verified, not complete). GPU health alerts come from DCGM metrics, not from this panel. Data source: Loki, infrastructure tenant.",
+          "title": "Xid codes seen",
+          "description": "How often each XID (driver error) code appeared in node logs. Empty is good. Count per Xid code in the time range, with a short meaning (to be verified, not complete). GPU health alerts come from DCGM metrics, not from this panel. Unit: count. Data source: Loki, infrastructure tenant.",
           "datasource": {
             "type": "loki",
             "uid": "${loki_infra}"
@@ -3111,7 +4109,11 @@
             }
           ],
           "fieldConfig": {
-            "defaults": {},
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "No Xid in node logs in this time range"
+            },
             "overrides": [
               {
                 "matcher": {
@@ -3215,7 +4217,8 @@
             ]
           },
           "options": {
-            "showHeader": true
+            "showHeader": true,
+            "cellHeight": "sm"
           },
           "transformations": [
             {
@@ -3230,250 +4233,37 @@
               }
             }
           ],
-          "id": 41,
+          "id": 52,
           "gridPos": {
-            "h": 7,
-            "w": 7,
-            "x": 10,
-            "y": 86
+            "h": 6,
+            "w": 24,
+            "x": 0,
+            "y": 123
           }
         },
         {
           "type": "text",
-          "title": "Xid lookup (to be verified, not complete)",
+          "title": "Xid lookup",
           "description": "Short meaning of common XID codes.",
           "options": {
             "mode": "markdown",
             "content": "Short meanings from the NVIDIA Xid catalog (docs.nvidia.com/deploy/xid-errors). **To be verified, not complete.** Cause as in the XID alerts: any code not listed as application counts as hardware or driver.\n\n| Xid | Meaning | Cause |\n|---|---|---|\n| 13 | Graphics engine exception | application |\n| 31 | GPU memory page fault | application |\n| 32 | Invalid or corrupted push buffer stream | hardware or driver |\n| 43 | GPU stopped processing (often an application fault) | application |\n| 45 | Preemptive cleanup after earlier errors | application |\n| 48 | Double-bit ECC error | hardware or driver |\n| 61 | Internal micro-controller breakpoint or warning | hardware or driver |\n| 62 | Internal micro-controller halt | hardware or driver |\n| 63 | ECC page retirement or row remapping event | hardware or driver |\n| 64 | ECC page retirement or row remapping failure | hardware or driver |\n| 74 | NVLink error | hardware or driver |\n| 79 | GPU has fallen off the bus | hardware or driver |\n| 92 | High single-bit ECC error rate | hardware or driver |\n| 94 | Contained ECC error | hardware or driver |\n| 95 | Uncontained ECC error | hardware or driver |\n| 119 | GSP RPC timeout | hardware or driver |\n| 120 | GSP error | hardware or driver |\n| 137 | NVLink privilege error (illegal peer access) | application |\n| 144 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 145 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 146 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 147 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 148 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 149 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 150 | NVLink5 error (Blackwell, replaces 74) | hardware or driver |\n| 154 | GPU recovery action changed | hardware or driver |\n| 155 | Hardware or driver error (Blackwell) | hardware or driver |\n"
           },
-          "id": 42,
-          "gridPos": {
-            "h": 7,
-            "w": 7,
-            "x": 17,
-            "y": 86
-          }
-        },
-        {
-          "type": "stat",
-          "title": "Operator log lines, application tenant",
-          "description": "Log lines from the operator and serving namespaces in this tenant. 'NO LOGS FOUND' means none arrive. All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive. Unit: count. Data source: Loki, application tenant.",
-          "datasource": {
-            "type": "loki",
-            "uid": "${loki_app}"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "loki",
-                "uid": "${loki_app}"
-              },
-              "expr": "sum (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} [$__range]))",
-              "legendFormat": "",
-              "queryType": "instant"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "noValue": "NO LOGS FOUND",
-              "mappings": [
-                {
-                  "type": "value",
-                  "options": {
-                    "0": {
-                      "text": "NO LOGS FOUND",
-                      "color": "red"
-                    }
-                  }
-                }
-              ]
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ]
-            },
-            "textMode": "value_and_name",
-            "colorMode": "value",
-            "graphMode": "none"
-          },
-          "id": 43,
-          "gridPos": {
-            "h": 4,
-            "w": 6,
-            "x": 0,
-            "y": 93
-          }
-        },
-        {
-          "type": "stat",
-          "title": "Operator log lines, infrastructure tenant",
-          "description": "Log lines from the operator and serving namespaces in this tenant. 'NO LOGS FOUND' means none arrive. All log lines from the operator and serving namespaces in this tenant. NO LOGS FOUND means none arrive. Unit: count. Data source: Loki, infrastructure tenant.",
-          "datasource": {
-            "type": "loki",
-            "uid": "${loki_infra}"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "loki",
-                "uid": "${loki_infra}"
-              },
-              "expr": "sum (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} [$__range]))",
-              "legendFormat": "",
-              "queryType": "instant"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short",
-              "noValue": "NO LOGS FOUND",
-              "mappings": [
-                {
-                  "type": "value",
-                  "options": {
-                    "0": {
-                      "text": "NO LOGS FOUND",
-                      "color": "red"
-                    }
-                  }
-                }
-              ]
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ]
-            },
-            "textMode": "value_and_name",
-            "colorMode": "value",
-            "graphMode": "none"
-          },
-          "id": 44,
-          "gridPos": {
-            "h": 4,
-            "w": 6,
-            "x": 6,
-            "y": 93
-          }
-        },
-        {
-          "type": "timeseries",
-          "title": "Operator lines matching severity, by namespace and pod",
-          "description": "Operator log lines with the chosen severity words, per namespace and pod. Spikes point at the failing component. Lines containing the selected severity words (severity variable). Unit: count. Data source: Loki, application and infrastructure tenants.",
-          "datasource": {
-            "type": "datasource",
-            "uid": "-- Mixed --"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "loki",
-                "uid": "${loki_app}"
-              },
-              "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
-              "legendFormat": "",
-              "queryType": "range"
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "loki",
-                "uid": "${loki_infra}"
-              },
-              "expr": "sum by (${ns_label}, ${pod_label}) (count_over_time({${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})` [$__interval]))",
-              "legendFormat": "",
-              "queryType": "range"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "short"
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom"
-            },
-            "tooltip": {
-              "mode": "multi"
-            }
-          },
-          "id": 45,
-          "gridPos": {
-            "h": 4,
-            "w": 12,
-            "x": 12,
-            "y": 93
-          }
-        },
-        {
-          "type": "logs",
-          "title": "Operator and component logs (severity filter)",
-          "description": "The operator and serving log lines with the chosen severity words, newest first. GPU Operator, NFD, OpenShift AI operator, KServe and serving namespaces (vLLM, llm-d scheduler), both tenants, filtered by the severity variable. Data source: Loki, application and infrastructure tenants.",
-          "datasource": {
-            "type": "datasource",
-            "uid": "-- Mixed --"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "loki",
-                "uid": "${loki_app}"
-              },
-              "expr": "{${log_type_label}=\"${app_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
-              "legendFormat": "",
-              "queryType": "range"
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "loki",
-                "uid": "${loki_infra}"
-              },
-              "expr": "{${log_type_label}=\"${infra_log_type}\", ${ns_label}!=\"\", ${ns_label}=~`${gpu_operator_ns}|${nfd_ns}|${rhoai_operator_ns}|${rhoai_apps_ns}|${serving_ns:pipe}|${llmd_ns:pipe}`} |~ `(?i)(${severity:pipe})`",
-              "legendFormat": "",
-              "queryType": "range"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {},
-            "overrides": []
-          },
-          "options": {
-            "showTime": true,
-            "sortOrder": "Descending",
-            "wrapLogMessage": true,
-            "enableLogDetails": true
-          },
-          "id": 46,
+          "id": 53,
           "gridPos": {
             "h": 10,
             "w": 24,
             "x": 0,
-            "y": 97
+            "y": 129
           }
         }
       ],
-      "id": 33,
+      "id": 40,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 65
+        "y": 71
       }
     }
   ]

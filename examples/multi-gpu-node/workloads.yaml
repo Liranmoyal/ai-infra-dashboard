@@ -1,0 +1,33 @@
+# Sandbox only: two clients on the 4x T4 node. t4-team runs one pod with 2 busy GPUs (dcgmproftester load);
+# t4-idle-team holds 1 GPU and does nothing, to test ClientGpuIdle on a second node and GPU model.
+apiVersion: v1
+kind: Namespace
+metadata: {name: t4-team, labels: {client: t4-team}}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: t4-idle, labels: {client: t4-idle-team}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: busy-2gpu, namespace: t4-team}
+spec:
+  nodeSelector: {nvidia.com/gpu.product: Tesla-T4}
+  restartPolicy: Always
+  containers:
+    - name: load
+      image: nvcr.io/nvidia/cloud-native/dcgm:4.7.0-ubi10@sha256:63b6ed736cb7f7f3683b704aa99b3d719fe10da8ae152981466116f83b2ad136
+      # 1004 = tensor-core activity; runs on every GPU the pod sees.
+      command: [dcgmproftester13, --no-dcgm-validation, -t, "1004", -d, "86400"]
+      resources: {limits: {nvidia.com/gpu: "2"}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: idle-1gpu, namespace: t4-idle}
+spec:
+  nodeSelector: {nvidia.com/gpu.product: Tesla-T4}
+  containers:
+    - name: idle
+      image: nvcr.io/nvidia/cloud-native/dcgm:4.7.0-ubi10@sha256:63b6ed736cb7f7f3683b704aa99b3d719fe10da8ae152981466116f83b2ad136
+      command: [sleep, infinity]
+      resources: {limits: {nvidia.com/gpu: "1"}}

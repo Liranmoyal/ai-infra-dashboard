@@ -24,12 +24,20 @@
       "tags": [
         "gpu-usage"
       ],
-      "asDropdown": true,
+      "asDropdown": false,
       "title": "GPU dashboards",
       "includeVars": false,
       "keepTime": true
     }
   ],
+  "timepicker": {
+    "refresh_intervals": [
+      "1m",
+      "5m",
+      "15m",
+      "1h"
+    ]
+  },
   "templating": {
     "list": [
       {
@@ -130,7 +138,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "Fleet now",
+      "title": "Overview",
       "collapsed": false,
       "panels": [],
       "id": 1,
@@ -144,7 +152,7 @@
     {
       "type": "stat",
       "title": "GPUs",
-      "description": "How many GPUs send metrics right now. Should match the GPUs you own; fewer means a GPU or its exporter is missing. GPUs reporting DCGM data (selected model, node, GPU). Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "How many GPUs send metrics right now. Should match the GPUs you own; fewer means a GPU or its exporter is missing. GPUs reporting DCGM data (selected model, node, GPU). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -164,11 +172,14 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No DCGM data for this selection",
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               }
             ]
@@ -189,7 +200,10 @@
         },
         "colorMode": "value",
         "graphMode": "none",
-        "textMode": "auto"
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
       },
       "id": 2,
       "gridPos": {
@@ -202,7 +216,7 @@
     {
       "type": "stat",
       "title": "GPUs allocated",
-      "description": "How many GPUs are held by running pods right now. Close to 'GPUs' means the fleet is fully handed out. GPU requests of running pods, joined to the GPU by UUID (a shared GPU counts once). Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "How many GPUs are held by running pods right now. Close to 'GPUs' means the fleet is fully handed out. GPU requests of running pods, joined to the GPU by UUID (a shared GPU counts once). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -216,17 +230,20 @@
           },
           "expr": "  (sum(gpu:allocated:share{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))\nor\n  0 * count(group by (UUID) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))",
           "legendFormat": "__auto",
-          "range": false,
-          "instant": true
+          "range": true,
+          "instant": false
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "noValue": "No DCGM data for this selection",
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               }
             ]
@@ -246,8 +263,11 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "auto"
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
       },
       "id": 3,
       "gridPos": {
@@ -259,7 +279,7 @@
     },
     {
       "type": "stat",
-      "title": "Busy (avg over GPUs)",
+      "title": "Busy (fleet average)",
       "description": "On average, how much of the time the GPUs are actually working. High is good use; low means GPUs sit idle. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
@@ -274,18 +294,20 @@
           },
           "expr": "avg(max by (UUID) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))",
           "legendFormat": "__auto",
-          "range": false,
-          "instant": true
+          "range": true,
+          "instant": false
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "No DCGM data for this selection",
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
               }
             ]
@@ -305,8 +327,11 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "auto"
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
       },
       "id": 4,
       "gridPos": {
@@ -318,8 +343,8 @@
     },
     {
       "type": "stat",
-      "title": "Idle allocated (GPU equivalents)",
-      "description": "GPUs that are handed out but not working, added up. For example 1.5 = one and a half GPUs wasted right now. Lower is better. Allocated GPUs times (1 - busy): the allocated capacity that is not busy now. Data source: Prometheus A (raw metrics, 30 days).",
+      "title": "Idle allocated GPUs",
+      "description": "GPUs that are handed out but not working, added up. For example 1.5 = one and a half GPUs wasted right now. Lower is better. Allocated GPUs times (1 - busy): the allocated capacity that is not busy now. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -333,12 +358,15 @@
           },
           "expr": "  (\n    sum(\n        (1 - gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})\n      * ignoring (degraded, client, workload_type)\n        gpu:allocated:share{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n    )\n  )\nor\n  0 * count(group by (UUID) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}))",
           "legendFormat": "__auto",
-          "range": false,
-          "instant": true
+          "range": true,
+          "instant": false
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "noValue": "No DCGM data for this selection",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -367,8 +395,11 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "auto"
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
       },
       "id": 5,
       "gridPos": {
@@ -395,13 +426,15 @@
           },
           "expr": "sum(DCGM_FI_DEV_BOARD_POWER_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
           "legendFormat": "__auto",
-          "range": false,
-          "instant": true
+          "range": true,
+          "instant": false
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "watt",
+          "decimals": 0,
+          "noValue": "No DCGM data for this selection",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -426,8 +459,11 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "auto"
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
       },
       "id": 6,
       "gridPos": {
@@ -440,7 +476,7 @@
     {
       "type": "stat",
       "title": "GPUs with an XID",
-      "description": "GPUs that reported a driver error (XID). 'none reported' is the normal, healthy state. Any number here needs a look at the kernel log. GPUs whose last reported XID code is non-zero. The DCGM XID series exists only after a first XID since driver load, so 'none reported' is the normal state. Kernel log XIDs: Serving and platform dashboard, kernel errors row. Data source: Prometheus A (raw metrics, 30 days).",
+      "description": "GPUs that reported a driver error (XID). 'none reported' is the normal, healthy state. Any number here needs a look at the kernel log. GPUs whose last reported XID code is non-zero. The DCGM XID series exists only after a first XID since driver load, so 'none reported' is the normal state. Kernel log XIDs: Serving and platform dashboard, Kernel and operator logs row. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -460,6 +496,9 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "none reported",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -475,8 +514,7 @@
           },
           "color": {
             "mode": "thresholds"
-          },
-          "noValue": "none reported"
+          }
         },
         "overrides": []
       },
@@ -488,9 +526,12 @@
           "fields": "",
           "values": false
         },
-        "colorMode": "background",
+        "colorMode": "value",
         "graphMode": "none",
-        "textMode": "auto"
+        "textMode": "value",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
       },
       "id": 7,
       "gridPos": {
@@ -501,9 +542,169 @@
       }
     },
     {
+      "type": "row",
+      "title": "Trends",
+      "collapsed": false,
+      "panels": [],
+      "id": 8,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Busy by GPU model",
+      "description": "How busy each GPU model is over time, on average. Low lines on a model nobody can get means it is held but not used. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "avg by (modelName) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
+          "legendFormat": "{{modelName}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "No DCGM data for this selection",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Allocated GPUs by model",
+      "description": "How many GPUs of each model are held by pods over time. GPU requests of running pods. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum by (modelName) (gpu:allocated:share{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
+          "legendFormat": "{{modelName}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "noValue": "No GPU held by a pod",
+          "custom": {
+            "spanNulls": false,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0,
+          "max": null
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "max"
+          ],
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
+      }
+    },
+    {
+      "type": "row",
+      "title": "Details",
+      "collapsed": false,
+      "panels": [],
+      "id": 11,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      }
+    },
+    {
       "type": "table",
-      "title": "GPU assignments (who uses each GPU)",
-      "description": "One row per GPU: who uses it, which pod and which model, and how busy it is now. Empty user = the GPU is free. Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. A GPU with no pod has empty user, namespace and pod. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Data source: Prometheus A (raw metrics, 30 days).",
+      "title": "Who uses each GPU",
+      "description": "One row per GPU: who uses it, which pod and which model, and how busy it is now. Empty user = the GPU is free. Who holds each GPU now. User = namespace label 'client', else the openshift.io/requester annotation, else unattributed (Attribution column: label, requester, none). Model = InferenceService name, else notebook name, else '-'. Served model = vLLM model_name of the pod, '-' without vLLM metrics. Model source = KServe storageUri (pod annotation serving.kserve.io/storage-initializer-sourceuri: s3://, pvc://, oci://); empty when the model has no storageUri, e.g. a runtime that downloads the model at start-up. A GPU with no pod shows '-' for user, namespace and pod. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Data source: Prometheus A (raw metrics, 30 days).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -547,8 +748,26 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "noValue": "No DCGM data for this selection",
+          "custom": {
+            "align": "auto",
+            "minWidth": 80
+          }
+        },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -558,6 +777,10 @@
               {
                 "id": "unit",
                 "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
               }
             ]
           },
@@ -570,6 +793,46 @@
               {
                 "id": "unit",
                 "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "UUID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 330
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pod"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 280
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model source"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
               }
             ]
           }
@@ -585,13 +848,32 @@
           "options": {}
         },
         {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "hostname",
+                "modelName",
+                "gpu",
+                "UUID",
+                "client",
+                "attribution_source",
+                "namespace",
+                "pod",
+                "workload_type",
+                "model",
+                "served_model",
+                "model_source",
+                "Value #B",
+                "Value #C"
+              ]
+            }
+          }
+        },
+        {
           "id": "organize",
           "options": {
-            "excludeByName": {
-              "Time": true,
-              "Value #A": true,
-              "__name__": true
-            },
+            "excludeByName": {},
             "renameByName": {
               "hostname": "Node",
               "modelName": "GPU model",
@@ -627,25 +909,12 @@
           }
         }
       ],
-      "id": 8,
+      "id": 12,
       "gridPos": {
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 5
-      }
-    },
-    {
-      "type": "row",
-      "title": "Per GPU model",
-      "collapsed": false,
-      "panels": [],
-      "id": 9,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 13
+        "y": 15
       }
     },
     {
@@ -768,9 +1037,25 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "n/a"
+          "noValue": "No DCGM data for this selection",
+          "custom": {
+            "align": "auto",
+            "minWidth": 80
+          }
         },
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "n/a"
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -780,6 +1065,10 @@
               {
                 "id": "unit",
                 "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 1
               }
             ]
           },
@@ -792,6 +1081,10 @@
               {
                 "id": "unit",
                 "value": "watt"
+              },
+              {
+                "id": "decimals",
+                "value": 0
               }
             ]
           },
@@ -804,6 +1097,10 @@
               {
                 "id": "unit",
                 "value": "celsius"
+              },
+              {
+                "id": "decimals",
+                "value": 0
               }
             ]
           },
@@ -816,6 +1113,10 @@
               {
                 "id": "unit",
                 "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
               }
             ]
           },
@@ -828,6 +1129,58 @@
               {
                 "id": "unit",
                 "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GPUs"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Degraded GPUs"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Allocated"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
               }
             ]
           },
@@ -851,7 +1204,7 @@
                       "value": null
                     },
                     {
-                      "color": "yellow",
+                      "color": "orange",
                       "value": 0.8
                     },
                     {
@@ -864,7 +1217,7 @@
               {
                 "id": "custom.cellOptions",
                 "value": {
-                  "type": "color-background"
+                  "type": "color-text"
                 }
               }
             ]
@@ -881,11 +1234,28 @@
           "options": {}
         },
         {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "modelName",
+                "Value #A",
+                "Value #B",
+                "Value #G",
+                "Value #C",
+                "Value #D",
+                "Value #E",
+                "Value #L1",
+                "Value #L2",
+                "Value #L3"
+              ]
+            }
+          }
+        },
+        {
           "id": "organize",
           "options": {
-            "excludeByName": {
-              "Time": true
-            },
+            "excludeByName": {},
             "renameByName": {
               "modelName": "Model",
               "Value #A": "GPUs",
@@ -913,545 +1283,492 @@
           }
         }
       ],
-      "id": 10,
+      "id": 13,
       "gridPos": {
-        "h": 5,
+        "h": 6,
         "w": 24,
         "x": 0,
-        "y": 14
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Busy by model (avg)",
-      "description": "How busy each GPU model is over time, on average. Low lines on a model nobody can get means it is held but not used. Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "avg by (modelName) (gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
-          "legendFormat": "{{modelName}}",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10
-          },
-          "min": 0,
-          "max": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 11,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 19
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Allocated GPUs by model",
-      "description": "How many GPUs of each model are held by pods over time. GPU requests of running pods. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "sum by (modelName) (gpu:allocated:share{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"})",
-          "legendFormat": "{{modelName}}",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10
-          },
-          "min": 0,
-          "max": null
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 12,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 19
+        "y": 23
       }
     },
     {
       "type": "row",
-      "title": "Per node and GPU",
-      "collapsed": false,
-      "panels": [],
-      "id": 13,
+      "title": "Per GPU",
+      "collapsed": true,
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Busy per GPU",
+          "description": "How busy each GPU is over time. A dashed orange line means the number is a rough fallback (no profiling data). Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "max by (hostname, UUID, gpu, degraded) (\n  gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
+              "legendFormat": "{{hostname}} GPU {{gpu}} degraded={{degraded}}",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 1,
+              "noValue": "No DCGM data for this selection",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              },
+              "min": 0,
+              "max": 1
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*degraded=true.*"
+                },
+                "properties": [
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash",
+                      "dash": [
+                        10,
+                        10
+                      ]
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "orange"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 15,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 30
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Efficiency per GPU (SM active)",
+          "description": "How much of each GPU's compute cores are active. For depth only: low here is not waste by itself. Efficiency = DCGM_FI_PROF_SM_UTIL_RATIO (formerly SM_ACTIVE), exported only with the dcgm-profiling overlay. Shown for depth only: a low value on a busy GPU (for example memory-bound LLM decoding) is not waste. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "gpu:efficiency:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 1,
+              "noValue": "No profiling data (dcgm-profiling overlay off)",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              },
+              "min": 0,
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 16,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 30
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Memory used per GPU",
+          "description": "How full each GPU's memory is. Near 100% risks out-of-memory errors; vLLM reserves most memory on purpose, so high is normal for model servers. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "  gpu:fb_used:bytes{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n/\n  DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 1,
+              "noValue": "No DCGM data for this selection",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "thresholdsStyle": {
+                  "mode": "line+area"
+                }
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.8
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.9
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 17,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 38
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Power per GPU (% of limit)",
+          "description": "Power draw compared with each GPU's power limit. Near or above 100% means the GPU is power-capped and slows down. Needs DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "  DCGM_FI_DEV_BOARD_POWER_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n/\n  DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 1,
+              "noValue": "Power limit counter not exported",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              },
+              "min": 0,
+              "max": null
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 18,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 38
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Temperature (% of slowdown)",
+          "description": "How close each GPU is to the temperature where it slows itself down to cool off. Amber and red are the GpuTemperature alert levels; hot under load is normal while it stays green. Current temperature divided by the slowdown temperature the GPU reports (recorded series gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS; a GPU that leaves it blank uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (thermal margin). n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "gpu:temperature_to_slowdown:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 1,
+              "noValue": "Slowdown temperature not exported",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity",
+                "thresholdsStyle": {
+                  "mode": "line+area"
+                }
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.8
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.9
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 19,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 46
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Temperature per GPU",
+          "description": "Temperature of each GPU over time. Compare with 'Temperature (% of slowdown)'; a steady climb means cooling trouble. Unit: degrees Celsius. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "DCGM_FI_DEV_GPU_TEMP_CELSIUS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "decimals": 0,
+              "noValue": "No DCGM data for this selection",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 20,
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 46
+          }
+        }
+      ],
+      "id": 14,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 27
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Busy per GPU",
-      "description": "How busy each GPU is over time. A dashed orange line means the number is a rough fallback (no profiling data). Busy = DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO (formerly GR_ENGINE_ACTIVE), the fraction of time the graphics engine was active. GPUs without profiling fields fall back to DCGM_FI_DEV_GPU_UTIL_RATIO and are marked degraded=true (dashed orange line). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "max by (hostname, UUID, gpu, degraded) (\n  gpu:busy:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n)",
-          "legendFormat": "{{hostname}} GPU {{gpu}} degraded={{degraded}}",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10
-          },
-          "min": 0,
-          "max": 1
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byRegexp",
-              "options": ".*degraded=true.*"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    10
-                  ]
-                }
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "orange"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 14,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 28
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Efficiency per GPU (SM active)",
-      "description": "How much of each GPU's compute cores are active. For depth only: low here is not waste by itself. Efficiency = DCGM_FI_PROF_SM_UTIL_RATIO (formerly SM_ACTIVE), exported only with the dcgm-profiling overlay. Shown for depth only: a low value on a busy GPU (for example memory-bound LLM decoding) is not waste. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "gpu:efficiency:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
-          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10
-          },
-          "min": 0,
-          "max": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 15,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 28
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Framebuffer used (% of capacity)",
-      "description": "How full each GPU's memory is. Near 100% risks out-of-memory errors; vLLM reserves most memory on purpose, so high is normal for model servers. Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "  gpu:fb_used:bytes{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n/\n  DCGM_FI_DEV_FB_CAPACITY_BYTES{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
-          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "thresholdsStyle": {
-              "mode": "line+area"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 0.8
-              },
-              {
-                "color": "red",
-                "value": 0.9
-              }
-            ]
-          },
-          "min": 0,
-          "max": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 16,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 36
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Power draw (% of power limit)",
-      "description": "Power draw compared with each GPU's power limit. Near or above 100% means the GPU is power-capped and slows down. Needs DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "  DCGM_FI_DEV_BOARD_POWER_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}\n/\n  DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
-          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10
-          },
-          "min": 0,
-          "max": null
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 17,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 36
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Temperature (% of slowdown temperature)",
-      "description": "How close each GPU is to the temperature where it slows itself down to cool off. Yellow and red are the GpuTemperature alert levels; hot under load is normal while it stays green. Current temperature divided by the slowdown temperature the GPU reports (recorded series gpu:temperature_to_slowdown:ratio). Needs DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS; a GPU that leaves it blank uses current + DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (thermal margin). n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Unit: percent. Data source: Prometheus A (raw metrics, 30 days).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "gpu:temperature_to_slowdown:ratio{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
-          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "thresholdsStyle": {
-              "mode": "line+area"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 0.8
-              },
-              {
-                "color": "red",
-                "value": 0.9
-              }
-            ]
-          },
-          "min": 0,
-          "max": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 18,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 44
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "GPU temperature",
-      "description": "Temperature of each GPU over time. Compare with the headroom panel; a steady climb means cooling trouble. Unit: degrees Celsius. Data source: Prometheus A (raw metrics, 30 days).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "DCGM_FI_DEV_GPU_TEMP_CELSIUS{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}",
-          "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "celsius",
-          "custom": {
-            "spanNulls": false,
-            "showPoints": "never",
-            "lineWidth": 1,
-            "fillOpacity": 10
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 19,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 44
+        "y": 29
       }
     },
     {
@@ -1462,7 +1779,7 @@
         {
           "type": "stat",
           "title": "GPU nodes (count)",
-          "description": "How many nodes the cluster labels as having GPUs, whatever the filters above. Nodes labelled with GPUs by GPU feature discovery (all nodes, not filtered by the variables). Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "How many nodes the cluster labels as having GPUs, whatever the filters above. Nodes labelled with GPUs by GPU feature discovery (all nodes, not filtered by the variables). Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1482,11 +1799,14 @@
           ],
           "fieldConfig": {
             "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "No GPU nodes labelled (kube-state-metrics)",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
@@ -1507,20 +1827,23 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "auto"
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 21,
+          "id": 22,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 0,
-            "y": 53
+            "y": 55
           }
         },
         {
           "type": "stat",
           "title": "GPUs (node capacity)",
-          "description": "How many GPUs the nodes announce to Kubernetes. Should match 'GPUs' at the top; a gap means GPUs without metrics. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "How many GPUs the nodes announce to Kubernetes. Should match 'GPUs' at the top; a gap means GPUs without metrics. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1540,11 +1863,14 @@
           ],
           "fieldConfig": {
             "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "No GPU nodes labelled (kube-state-metrics)",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
                   {
-                    "color": "green",
+                    "color": "text",
                     "value": null
                   }
                 ]
@@ -1565,20 +1891,23 @@
             },
             "colorMode": "value",
             "graphMode": "none",
-            "textMode": "auto"
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 22,
+          "id": 23,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 8,
-            "y": 53
+            "y": 55
           }
         },
         {
           "type": "stat",
           "title": "GPU nodes without DCGM data",
-          "description": "GPU nodes that send no GPU metrics. 0 is good; anything else means usage on that node is not counted. Nodes labelled with GPUs that have no DCGM series. Data source: Prometheus A (raw metrics, 30 days).",
+          "description": "GPU nodes that send no GPU metrics. 0 is good; anything else means usage on that node is not counted. Nodes labelled with GPUs that have no DCGM series. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -1598,6 +1927,9 @@
           ],
           "fieldConfig": {
             "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "noValue": "No GPU nodes labelled (kube-state-metrics)",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
@@ -1625,16 +1957,19 @@
               "fields": "",
               "values": false
             },
-            "colorMode": "background",
+            "colorMode": "value",
             "graphMode": "none",
-            "textMode": "auto"
+            "textMode": "value",
+            "justifyMode": "center",
+            "wideLayout": true,
+            "showPercentChange": false
           },
-          "id": 23,
+          "id": 24,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 16,
-            "y": 53
+            "y": 55
           }
         },
         {
@@ -1708,7 +2043,13 @@
             }
           ],
           "fieldConfig": {
-            "defaults": {},
+            "defaults": {
+              "noValue": "No GPU nodes labelled (kube-state-metrics)",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
+            },
             "overrides": [
               {
                 "matcher": {
@@ -1719,6 +2060,42 @@
                   {
                     "id": "unit",
                     "value": "bytes"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "GPUs allocatable"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "CPU cores"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
                   }
                 ]
               },
@@ -1733,16 +2110,36 @@
                     "value": "NO DCGM DATA"
                   },
                   {
-                    "id": "custom.cellOptions",
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "type": "special",
+                        "options": {
+                          "match": "null",
+                          "result": {
+                            "text": "NO DCGM DATA",
+                            "color": "red"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "thresholds",
                     "value": {
-                      "type": "color-text"
+                      "mode": "absolute",
+                      "steps": [
+                        {
+                          "color": "text",
+                          "value": null
+                        }
+                      ]
                     }
                   },
                   {
-                    "id": "color",
+                    "id": "custom.cellOptions",
                     "value": {
-                      "mode": "fixed",
-                      "fixedColor": "red"
+                      "type": "color-text"
                     }
                   }
                 ]
@@ -1759,12 +2156,27 @@
               "options": {}
             },
             {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "node",
+                    "label_node_kubernetes_io_instance_type",
+                    "label_nvidia_com_gpu_product",
+                    "label_nvidia_com_gpu_count",
+                    "label_nvidia_com_gpu_memory",
+                    "Value #B",
+                    "Value #C",
+                    "Value #D",
+                    "Value #E"
+                  ]
+                }
+              }
+            },
+            {
               "id": "organize",
               "options": {
-                "excludeByName": {
-                  "Time": true,
-                  "Value #A": true
-                },
+                "excludeByName": {},
                 "renameByName": {
                   "node": "Node",
                   "label_node_kubernetes_io_instance_type": "Instance type",
@@ -1790,17 +2202,17 @@
               }
             }
           ],
-          "id": 24,
+          "id": 25,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 57
+            "y": 59
           }
         },
         {
           "type": "table",
-          "title": "GPU list and limits (from DCGM, per GPU)",
+          "title": "GPU limits",
           "description": "Every GPU with its memory size, power limit and slowdown temperature, as the GPU itself reports them. Limits come from each GPU's own DCGM fields. n/a = the counter is not exported (it is commented out in the default dcgm-exporter counters). Data source: Prometheus A (raw metrics, 30 days).",
           "datasource": {
             "type": "prometheus",
@@ -1846,9 +2258,25 @@
           ],
           "fieldConfig": {
             "defaults": {
-              "noValue": "n/a"
+              "noValue": "No DCGM data for this selection",
+              "custom": {
+                "align": "auto",
+                "minWidth": 80
+              }
             },
             "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": ".*"
+                },
+                "properties": [
+                  {
+                    "id": "noValue",
+                    "value": "n/a"
+                  }
+                ]
+              },
               {
                 "matcher": {
                   "id": "byName",
@@ -1858,6 +2286,10 @@
                   {
                     "id": "unit",
                     "value": "bytes"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 1
                   }
                 ]
               },
@@ -1870,6 +2302,10 @@
                   {
                     "id": "unit",
                     "value": "watt"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
                   }
                 ]
               },
@@ -1882,6 +2318,22 @@
                   {
                     "id": "unit",
                     "value": "celsius"
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "UUID"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 330
                   }
                 ]
               }
@@ -1897,11 +2349,26 @@
               "options": {}
             },
             {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "hostname",
+                    "modelName",
+                    "gpu",
+                    "UUID",
+                    "pci_bus_id",
+                    "Value #L1",
+                    "Value #L2",
+                    "Value #L3"
+                  ]
+                }
+              }
+            },
+            {
               "id": "organize",
               "options": {
-                "excludeByName": {
-                  "Time": true
-                },
+                "excludeByName": {},
                 "renameByName": {
                   "hostname": "Node",
                   "modelName": "Model",
@@ -1925,21 +2392,21 @@
               }
             }
           ],
-          "id": 25,
+          "id": 26,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 65
+            "y": 67
           }
         }
       ],
-      "id": 20,
+      "id": 21,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 52
+        "y": 54
       }
     }
   ]
