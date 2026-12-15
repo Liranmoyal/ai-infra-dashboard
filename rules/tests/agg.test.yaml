@@ -28,6 +28,50 @@ tests:
         eval_time: 4h10m
         exp_samples: []
 
+  # The same hour lost for _v1 and _v2 (they travel together): one alert, not two.
+  - name: test_finalized_hour_missing_in_agg_v1_and_v2_once
+    interval: 1h
+    input_series:
+      - series: 'client:gpu_hour_heartbeat_v1:1h'
+        values: '_ 1 1 _ 1 1'
+      - series: 'client:gpu_hour_heartbeat_v2:1h'
+        values: '_ 1 1 _ 1 1'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg", alertstate="firing"})
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg", alertstate="firing"})
+        eval_time: 4h10m
+        exp_samples: []
+
+  # Only the _v2 hour is lost (e.g. dropped by the remote-write keep regex): it still alerts.
+  - name: test_finalized_hour_missing_in_agg_v2_only
+    interval: 1h
+    input_series:
+      - series: 'client:gpu_hour_heartbeat_v1:1h'
+        values: '_ 1 1 1 1 1'
+      - series: 'client:gpu_hour_heartbeat_v2:1h'
+        values: '_ 1 1 _ 1 1'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg", alertstate="firing"})
+        eval_time: 3h30m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # Before _v2 is deployed only _v1 arrives: the missing _v2 is not an alert.
+  - name: test_no_v2_yet_quiet
+    interval: 1h
+    input_series:
+      - series: 'client:gpu_hour_heartbeat_v1:1h'
+        values: '_ 1 1 1 1 1'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="FinalizedHourMissingInAgg"})
+        eval_time: 5h
+        exp_samples: []
+
   # Fresh install: no heartbeat yet, nothing fires.
   - name: test_no_heartbeat_yet_quiet
     interval: 1h

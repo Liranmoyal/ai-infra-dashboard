@@ -20,7 +20,7 @@ remote_write:
     write_relabel_configs:
       # Only the finalized hourly per-client series go to Prometheus B; raw series never do.
       - source_labels: [__name__]
-        regex: client:.*_v1:1h
+        regex: client:.*_v[12]:1h
         action: keep
 
 scrape_configs:

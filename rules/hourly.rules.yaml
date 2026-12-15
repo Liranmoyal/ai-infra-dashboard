@@ -1,5 +1,6 @@
 # Finalized hourly series (evaluated on Prometheus A, remote-written to
-# Prometheus B, which keeps only names matching `client:.*_v1:1h`).
+# Prometheus B, which keeps only names matching `client:.*_v[12]:1h`).
+# Group gpu-hourly-v2 (end of file) writes the same series per GPU model.
 #
 # Each *_v1:1h rule is gated by `and on () (minute() == 0)`: one sample is
 # written per UTC hour, stamped at hh:00 plus this group's evaluation offset
@@ -191,5 +192,181 @@ groups:
                 (client:gpu_hour_coverage_v1:1h >= bool 59 / 60)
               * on (client)
                 (sum_over_time(client:gpu_fully_counted:bool[1h] offset 1m) >= bool 59)
+            and on ()
+              (minute() == 0)
+
+  # The _v1 GPU-time series again, per client AND GPU model: same meaning plus
+  # a modelName label (DCGM's model name, as in model:gpu_allocated:ratio), so
+  # an hour on one model is never added to an hour on another. Written next to
+  # _v1 (unchanged) from the deploy date on; older hours exist only as _v1.
+  # Tokens and Kueue quota have no GPU model and stay _v1 only.
+  - name: gpu-hourly-v2
+    interval: 1m
+    rules:
+      # How many GPUs does each client hold right now, per GPU model?
+      - record: client_model:gpu_allocated:count
+        expr: |
+          sum by (client, workload_type, modelName) (topk by (UUID, namespace, pod) (1, gpu:allocated:share))
+
+      # How many GPUs' worth of busy time does each client use right now, per GPU model?
+      - record: client_model:gpu_busy:sum
+        expr: |
+          sum by (client, workload_type, modelName) (
+              gpu:busy:ratio
+            * ignoring (degraded, client, workload_type) group_left (client, workload_type)
+              topk by (UUID, namespace, pod) (1, gpu:allocated:share)
+          )
+
+      # How much of that busy number comes from the GPU_UTIL fallback, per GPU model?
+      - record: client_model:gpu_busy_degraded:sum
+        expr: |
+          (
+              sum by (client, workload_type, modelName) (
+                  gpu:busy:ratio{degraded="true"}
+                * ignoring (degraded, client, workload_type) group_left (client, workload_type)
+                  topk by (UUID, namespace, pod) (1, gpu:allocated:share)
+              )
+            or
+              client_model:gpu_busy:sum * 0
+          )
+
+      # Efficiency summed over each client's allocated GPUs, per GPU model (numerator of the hourly average).
+      - record: client_model:gpu_efficiency_weighted:sum
+        expr: |
+          sum by (client, workload_type, modelName) (
+              gpu:efficiency:ratio
+            * ignoring (client, workload_type) group_left (client, workload_type)
+              topk by (UUID, namespace, pod) (1, gpu:allocated:share)
+          )
+
+      # Allocated GPUs that report efficiency, per client and GPU model (denominator of the hourly average).
+      - record: client_model:gpu_efficiency_allocated:sum
+        expr: |
+          sum by (client, workload_type, modelName) (
+              topk by (UUID, namespace, pod) (1, gpu:allocated:share)
+            and ignoring (client, workload_type)
+              gpu:efficiency:ratio
+          )
+
+      # How many requested GPUs of each client are not counted right now, per GPU model?
+      # The model comes from the pod's counted GPUs; a pod with none counted
+      # (its node's exporter is down) gets modelName="unknown".
+      - record: client_model:gpu_uncounted:count
+        expr: |
+          sum by (client, modelName) (
+              pod:gpu_uncounted:count
+            * on (namespace, pod) group_left (modelName)
+              (
+                  topk by (namespace, pod) (1, group by (namespace, pod, modelName) (gpu:allocated:share))
+                or on (namespace, pod)
+                  label_replace(group by (namespace, pod) (pod:gpu_uncounted:count), "modelName", "unknown", "", "")
+              )
+            * on (namespace) group_left (client)
+              (
+                  topk by (namespace) (1, namespace:client:info)
+                or on (namespace)
+                  label_replace(group by (namespace) (pod:gpu_uncounted:count), "client", "unattributed", "", "")
+              )
+          )
+
+      # Are all of each client's requested GPUs of this model counted this minute (1 = yes, 0 = no)?
+      # Uncounted GPUs of unknown model count against every model of the
+      # client, so a short hour is never published as complete.
+      - record: client_model:gpu_fully_counted:bool
+        expr: |2
+              (
+                  client_model:gpu_uncounted:count{modelName!="unknown"}
+                + on (client) group_left ()
+                  (
+                      sum by (client) (client_model:gpu_uncounted:count{modelName="unknown"})
+                    or
+                      sum by (client) (client_model:gpu_uncounted:count) * 0
+                  )
+              )
+            == bool
+              0
+
+      # How many GPU-hours did each client hold in the past UTC hour, per GPU model?
+      - record: client:gpu_allocated_hours_v2:1h
+        expr: |2
+              sum_over_time(client_model:gpu_allocated:count[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
+      # How many of those GPU-hours were busy, per GPU model?
+      - record: client:gpu_busy_hours_v2:1h
+        expr: |2
+              sum_over_time(client_model:gpu_busy:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
+      # How many busy GPU-hours were measured with the GPU_UTIL fallback, per GPU model?
+      - record: client:gpu_busy_hours_degraded_v2:1h
+        expr: |2
+              sum_over_time(client_model:gpu_busy_degraded:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
+      # How many allocated GPU-hours were idle (allocated minus busy), per GPU model?
+      - record: client:gpu_idle_hours_v2:1h
+        expr: |2
+              (client:gpu_allocated_hours_v2:1h - client:gpu_busy_hours_v2:1h)
+            and on ()
+              (minute() == 0)
+
+      # What was each client's average efficiency in the past hour, per GPU model?
+      - record: client:gpu_efficiency_v2:1h
+        expr: |2
+              sum_over_time(client_model:gpu_efficiency_weighted:sum[1h] offset 1m)
+            /
+              sum_over_time(client_model:gpu_efficiency_allocated:sum[1h] offset 1m)
+          and on ()
+            (minute() == 0)
+
+      # How many efficiency-weighted GPU-hours did each client have in the past hour, per GPU model?
+      - record: client:gpu_efficiency_weighted_hours_v2:1h
+        expr: |2
+              sum_over_time(client_model:gpu_efficiency_weighted:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
+      # How many allocated GPU-hours had efficiency data in the past hour, per GPU model?
+      - record: client:gpu_efficiency_allocated_hours_v2:1h
+        expr: |2
+              sum_over_time(client_model:gpu_efficiency_allocated:sum[1h] offset 1m) / 60
+            and on ()
+              (minute() == 0)
+
+      # What share of the past hour did collection work, cluster-wide (0..1), under the _v2 name?
+      # The value of client:gpu_hour_heartbeat_v1:1h; it lets Prometheus B see
+      # that the _v2 series arrive. No modelName: collection is cluster-wide.
+      - record: client:gpu_hour_heartbeat_v2:1h
+        expr: |2
+              (
+                  count_over_time(gpu:collection:up[1h] offset 1m) / 60
+                or on ()
+                  vector(0)
+              )
+            and on ()
+              (minute() == 0)
+
+      # The same share, per client and GPU model seen in the hour.
+      - record: client:gpu_hour_coverage_v2:1h
+        expr: |2
+              group by (client, modelName) (count_over_time(client_model:gpu_allocated:count[1h] offset 1m))
+            * on () group_left ()
+              client:gpu_hour_heartbeat_v2:1h
+          and on ()
+            (minute() == 0)
+
+      # Is the past hour complete enough to publish for this client and GPU model (1 = yes, 0 = no)?
+      # The _v1 rule per client and model: at most one minute missing
+      # cluster-wide AND all of the client's GPUs of this model counted in at
+      # least 59 minutes. A model whose GPUs were missed does not spoil another.
+      - record: client:gpu_hour_complete_v2:1h
+        expr: |2
+                (client:gpu_hour_coverage_v2:1h >= bool 59 / 60)
+              * on (client, modelName)
+                (sum_over_time(client_model:gpu_fully_counted:bool[1h] offset 1m) >= bool 59)
             and on ()
               (minute() == 0)

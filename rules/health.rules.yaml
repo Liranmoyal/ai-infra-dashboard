@@ -120,7 +120,7 @@ groups:
           dashboard: /d/serving-platform/serving-platform
 
       # Alert: finalized billing data does not reach Prometheus B.
-      # Remote write only sends the hourly _v1 series, so a lag of the sent
+      # Remote write only sends the hourly _v1 and _v2 series, so a lag of the sent
       # timestamp is normal; failed, retried or dropped samples, samples stuck pending,
       # or B down are not. Counters are read over 10 minutes, so the alert ends
       # about 10 minutes after recovery.
