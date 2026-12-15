@@ -8,7 +8,10 @@
 #                                                             -> KueueReservedNotAllocated
 #   up{job=...}, prometheus_remote_storage_samples_failed_total,
 #   prometheus_remote_storage_samples_pending, kube_pod_status_ready, kube_pod_start_time,
-#   prometheus_rule_evaluation_failures_total, prometheus_rule_group_iterations_missed_total
+#   prometheus_rule_evaluation_failures_total, prometheus_rule_group_iterations_missed_total,
+#   prometheus_remote_storage_samples_{retried,dropped}_total, prometheus_config_last_reload_successful,
+#   prometheus_notifications_{errors,sent,dropped}_total, prometheus_tsdb_head_samples_appended_total
+#     (jobs prometheus-raw and prometheus-agg, the latter scraped by Prometheus A)
 groups:
   - name: gpu-health
     interval: 1m
@@ -117,10 +120,16 @@ groups:
 
       # Alert: finalized billing data does not reach Prometheus B.
       # Remote write only sends the hourly _v1 series, so a lag of the sent
-      # timestamp is normal; failed samples, samples stuck pending, or B down are not.
+      # timestamp is normal; failed, retried or dropped samples, samples stuck pending,
+      # or B down are not. Counters are read over 10 minutes, so the alert ends
+      # about 10 minutes after recovery.
       - alert: RemoteWriteToAggFailing
         expr: |2
-                increase(prometheus_remote_storage_samples_failed_total{job="prometheus-raw"}[1h]) > 0
+                increase(prometheus_remote_storage_samples_failed_total{job="prometheus-raw"}[10m]) > 0
+              or
+                increase(prometheus_remote_storage_samples_retried_total{job="prometheus-raw"}[10m]) > 0
+              or
+                increase(prometheus_remote_storage_samples_dropped_total{job="prometheus-raw"}[10m]) > 0
               or
                 prometheus_remote_storage_samples_pending{job="prometheus-raw"} > 0
             or
@@ -131,19 +140,20 @@ groups:
           layer: monitoring
         annotations:
           summary: Finalized billing data is not reaching prometheus-agg
-          description: Remote write from prometheus-raw to prometheus-agg is failing, stuck, or prometheus-agg is down. Finalized hourly billing samples are lost once prometheus-raw drops them. Check the prometheus-agg pod and the remote write errors in the prometheus-raw log.
+          description: Remote write from prometheus-raw to prometheus-agg is failing, retrying, dropping samples, stuck, or prometheus-agg is down. Finalized hourly billing samples are lost once prometheus-raw drops them. Check the prometheus-agg pod and the remote write errors in the prometheus-raw log.
           dashboard: /d/serving-platform/serving-platform
 
       # Alert: a rule group failed to evaluate or skipped an evaluation.
       # A failed or missed minute-0 evaluation of gpu-hourly-v1 loses a
-      # finalized hour; a failing recording rule silently empties a panel.
+      # finalized hour for good, so it is critical at once (no `for`); a failing
+      # recording rule also silently empties a panel.
       - alert: PrometheusRuleFailures
         expr: |2
               sum by (job, rule_group) (increase(prometheus_rule_evaluation_failures_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
             or
               sum by (job, rule_group) (increase(prometheus_rule_group_iterations_missed_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
         labels:
-          severity: warning
+          severity: critical
           layer: monitoring
         annotations:
           summary: '{{ $labels.job }} rule group {{ $labels.rule_group }} fails or misses evaluations'
@@ -216,15 +226,68 @@ groups:
           description: Pod {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}, ClusterQueue {{ $labels.cluster_queue }}) was admitted by Kueue but has been unschedulable for 15 minutes, while pods that Kueue does not manage hold GPUs. Kueue counts quota, not physical GPUs. Find those pods in the table "GPU assignments (who uses each GPU)" on the GPU fleet dashboard (pods without the kueue.x-k8s.io/cluster-queue-name label), then move them under Kueue or lower the quota to the GPUs Kueue really controls.
           dashboard: /d/gpu-fleet/gpu-fleet
 
-      # Alert: always firing, so a missing Watchdog means Prometheus A or its alert path is down.
-      # Route it to a dead man's switch receiver in Alertmanager.
-      - alert: Watchdog
+      # Alert: Prometheus A cannot load its configuration or rule files.
+      # A failed reload keeps the old rules running: a new or fixed alert never goes live
+      # and nothing says so. Both Prometheus (B through A's scrape).
+      - alert: PrometheusBadConfig
+        expr: |
+          max by (job, instance) (max_over_time(prometheus_config_last_reload_successful{job=~"prometheus-(raw|agg)"}[5m])) == 0
+        for: 10m
+        labels:
+          severity: critical
+          layer: monitoring
+        annotations:
+          summary: '{{ $labels.job }} could not reload its configuration'
+          description: 'The last configuration or rule reload of {{ $labels.job }} failed, so it keeps running the old rules and config. Check the Prometheus log for the error (promtool check config and check rules on the mounted files) and fix the ConfigMap.'
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: Prometheus cannot deliver its alerts to Alertmanager.
+      # Send errors above 1% of sends, or any alert dropped (queue full, or the
+      # Alertmanager answered with an error). Without an Alertmanager configured
+      # (empty targets) these series do not exist and the alert stays quiet.
+      - alert: PrometheusNotificationsFailing
+        expr: |2
+              (
+                  sum by (job) (rate(prometheus_notifications_errors_total{job=~"prometheus-(raw|agg)"}[5m]))
+                /
+                  sum by (job) (rate(prometheus_notifications_sent_total{job=~"prometheus-(raw|agg)"}[5m]))
+              ) > 0.01
+            or
+              sum by (job) (increase(prometheus_notifications_dropped_total{job=~"prometheus-(raw|agg)"}[10m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+          layer: monitoring
+        annotations:
+          summary: '{{ $labels.job }} fails to send alerts to Alertmanager'
+          description: '{{ $labels.job }} gets send errors from Alertmanager or drops alerts, so some alerts, including the accounting alerts, never reach anyone. Check the Alertmanager pod and address in the alerting block of the Prometheus config, its TLS and token, and the Prometheus log.'
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: a Prometheus ingests no samples.
+      # Its own head appends nothing for 10 minutes, so no data is stored (scrapes fail, or the
+      # storage is broken). A Prometheus that is down shows in the up-based alerts, not here.
+      - alert: PrometheusNotIngesting
+        expr: |
+          sum by (job) (rate(prometheus_tsdb_head_samples_appended_total{job=~"prometheus-(raw|agg)"}[5m])) <= 0
+        for: 10m
+        labels:
+          severity: critical
+          layer: monitoring
+        annotations:
+          summary: '{{ $labels.job }} stores no samples'
+          description: '{{ $labels.job }} has appended no samples to its database for 10 minutes. No usage is recorded meanwhile and the hour is finalized as incomplete. Check the Prometheus log for scrape and storage errors, and the disk.'
+          dashboard: /d/serving-platform/serving-platform
+
+      # Alert: always firing, so a missing AiInfraWatchdog means Prometheus A or its alert path is down.
+      # Named AiInfraWatchdog, not Watchdog, so it never mixes with OpenShift's own Watchdog
+      # if both go to the same Alertmanager. Route it to a dead man's switch receiver in Alertmanager.
+      - alert: AiInfraWatchdog
         expr: |
           vector(1)
         labels:
           severity: none
           layer: monitoring
         annotations:
-          summary: Alerting pipeline heartbeat
+          summary: Alerting pipeline heartbeat of Prometheus A
           description: This alert always fires. If the receiver stops getting it, Prometheus A or the path to Alertmanager is down and no other alert can arrive.
           dashboard: /d/serving-platform/serving-platform
