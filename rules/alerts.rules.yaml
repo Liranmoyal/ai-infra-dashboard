@@ -11,6 +11,9 @@
 #   DCGM_FI_DEV_PCIE_REPLAY_TOTAL                              -> GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuPcieReplays
 #   DCGM_FI_DEV_ECC_DBE_VOL_TOTAL / _AGG_TOTAL, DCGM_FI_DEV_PCIE_LINK_WIDTH (dcgm-profiling overlay)
 #                                                              -> GpuEccDoubleBit, GpuPcieLinkDegraded
+#   DCGM_FI_DEV_NVLINK_{CRC_ERROR,REPLAY,RECOVERY,RECOVERY_SUCCESSFUL}_TOTAL,
+#   DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL (dcgm-profiling overlay)
+#                                                              -> GpuNvlinkErrors, GpuNvlinkRecoveryFailed
 # All other inputs are recorded series of rules/attribution.rules.yaml,
 # capacity.rules.yaml (gpu:owner:info, client:gpu_busy_source:info) and
 # health.rules.yaml (node:gpu_maintenance:info).
@@ -383,6 +386,50 @@ groups:
         annotations:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} runs a x{{ $value }} PCIe link
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} has a PCIe link of {{ $value }} lanes, fewer than other {{ $labels.modelName }} GPUs, for 30 minutes. It costs host-to-GPU bandwidth. Reseat the card or riser. Needs DCGM_FI_DEV_PCIE_LINK_WIDTH from the dcgm-profiling overlay.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+
+      # Alert: a GPU has a steady rate of NVLink errors (NVLink GPUs such as B300).
+      # PLACEHOLDER, tunable: 0.05 per second (about 90 in 30 minutes) for 30
+      # minutes on any one of the data-link CRC, replay and recovery counters
+      # (Hopper fields) or the NVLink5 successful recoveries (Blackwell). One
+      # branch per counter: rate() over several names at once fails on equal
+      # label sets. GPUs without NVLink (L40, RTX) have none of these series and
+      # never alert. rate() reads a counter drop (driver reload) as a reset, not
+      # as errors. UUID!="" keeps the per-GPU series and drops the per-link
+      # copies (labels gpu_uuid, nvlink). Change rules/tests/gpu-models.test.yaml with it.
+      - alert: GpuNvlinkErrors
+        expr: |2
+              max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+            or
+              max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_REPLAY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+            or
+              max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+            or
+              max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+        for: 30m
+        labels:
+          severity: warning
+          layer: hardware
+        annotations:
+          summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} has NVLink errors ({{ $value | humanize }} per second)
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} counted {{ $value | humanize }} NVLink CRC errors, replays or link recoveries per second (one counter) for 30 minutes. Each recovery stalls peer-to-peer traffic, so multi-GPU jobs on this node slow down. Check `nvidia-smi nvlink -s` and `nvidia-smi nvlink -e` on the node and the kernel log for XID 144-150; drain the node and open a hardware case if it continues. Needs the NVLink fields of the dcgm-profiling overlay.
+          dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
+
+      # Alert: an NVLink5 link of a GPU failed to recover in the last hour (the link is likely down).
+      # DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL (NVLink5, Blackwell and newer)
+      # counts recoveries that did not bring the link back. dcgm-exporter 4.9
+      # has no per-link up/down field (it only reads links that were up when it
+      # started), so this counter is the link-down signal. increase() ignores a
+      # reset to 0. GPUs without NVLink have no series.
+      - alert: GpuNvlinkRecoveryFailed
+        expr: |2
+            increase(DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL{job="dcgm-exporter", UUID!=""}[1h]) > 0
+        labels:
+          severity: critical
+          layer: hardware
+        annotations:
+          summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} failed to recover an NVLink link
+          description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} counted {{ $value | humanize }} failed NVLink recovery event(s) in the last hour, so at least one link is probably down and peer-to-peer traffic runs degraded or fails. Check `nvidia-smi nvlink -s` on the node (links not Active) and the kernel log for XID 144-150; drain the node, reset the GPU, and open a hardware case if the link stays down. Needs the NVLink fields of the dcgm-profiling overlay.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
       # Alert: the finalized number for the last hour was not written.

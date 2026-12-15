@@ -1773,6 +1773,265 @@
     },
     {
       "type": "row",
+      "title": "NVLink",
+      "collapsed": true,
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "NVLink TX per GPU",
+          "description": "How fast each GPU sends data to the other GPUs over NVLink. Only GPUs with NVLink (HGX boards) show lines. Per-GPU sum over all NVLink links (DCGM_FI_DEV_NVLINK_TX_BYTES_TOTAL, NVLink5 only, from the dcgm-profiling overlay). PCIe GPUs have no NVLink and show no series. Not checked on hardware. Unit: bytes per second. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "rate(\n  DCGM_FI_DEV_NVLINK_TX_BYTES_TOTAL{UUID!=\"\",UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}[$__rate_interval]\n)",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "decimals": 1,
+              "noValue": "No NVLink on these GPUs (PCIe cards), or the overlay's NVLink fields are off",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              },
+              "min": 0,
+              "max": null
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 22,
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 55
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "NVLink RX per GPU",
+          "description": "How fast each GPU receives data from the other GPUs over NVLink. Only GPUs with NVLink (HGX boards) show lines. Per-GPU sum over all NVLink links (DCGM_FI_DEV_NVLINK_RX_BYTES_TOTAL, NVLink5 only, from the dcgm-profiling overlay). PCIe GPUs have no NVLink and show no series. Not checked on hardware. Unit: bytes per second. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "rate(\n  DCGM_FI_DEV_NVLINK_RX_BYTES_TOTAL{UUID!=\"\",UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}[$__rate_interval]\n)",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}})",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "decimals": 1,
+              "noValue": "No NVLink on these GPUs (PCIe cards), or the overlay's NVLink fields are off",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              },
+              "min": 0,
+              "max": null
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 23,
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 55
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "NVLink errors per GPU",
+          "description": "NVLink link errors per second on each GPU. Flat at 0 is healthy; a steady line or any failed recovery points at a bad link. Errors per second per GPU: data-link CRC errors, replays and recoveries (Hopper fields) and NVLink5 successful and failed recoveries (Blackwell). 0 is healthy. Alerts: GpuNvlinkErrors (steady rate), GpuNvlinkRecoveryFailed (a link did not come back). Not checked on hardware. Unit: count. Data source: Prometheus A (raw metrics, 30 days).",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "rate(\n  DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL{UUID!=\"\",UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}[$__rate_interval]\n)",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}}) CRC errors",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "rate(\n  DCGM_FI_DEV_NVLINK_REPLAY_TOTAL{UUID!=\"\",UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}[$__rate_interval]\n)",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}}) replays",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "rate(\n  DCGM_FI_DEV_NVLINK_RECOVERY_TOTAL{UUID!=\"\",UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}[$__rate_interval]\n)",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}}) recovery errors",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "D",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "rate(\n  DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{UUID!=\"\",UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}[$__rate_interval]\n)",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}}) successful recoveries",
+              "range": true,
+              "instant": false
+            },
+            {
+              "refId": "E",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus-raw"
+              },
+              "expr": "rate(\n  DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL{UUID!=\"\",UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"}[$__rate_interval]\n)",
+              "legendFormat": "{{hostname}} GPU {{gpu}} ({{modelName}}) failed recoveries",
+              "range": true,
+              "instant": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 2,
+              "noValue": "No NVLink on these GPUs (PCIe cards), or the overlay's NVLink fields are off",
+              "custom": {
+                "spanNulls": false,
+                "showPoints": "never",
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "gradientMode": "opacity"
+              },
+              "color": {
+                "mode": "palette-classic-by-name"
+              },
+              "min": 0,
+              "max": null
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "mean",
+                "max"
+              ],
+              "sortBy": "Mean",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 24,
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 55
+          }
+        }
+      ],
+      "id": 21,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 54
+      }
+    },
+    {
+      "type": "row",
       "title": "Inventory",
       "collapsed": true,
       "panels": [
@@ -1832,12 +2091,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 22,
+          "id": 26,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 0,
-            "y": 55
+            "y": 64
           }
         },
         {
@@ -1896,12 +2155,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 23,
+          "id": 27,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 8,
-            "y": 55
+            "y": 64
           }
         },
         {
@@ -1964,12 +2223,12 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 24,
+          "id": 28,
           "gridPos": {
             "h": 4,
             "w": 8,
             "x": 16,
-            "y": 55
+            "y": 64
           }
         },
         {
@@ -2202,12 +2461,12 @@
               }
             }
           ],
-          "id": 25,
+          "id": 29,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 59
+            "y": 68
           }
         },
         {
@@ -2392,21 +2651,21 @@
               }
             }
           ],
-          "id": 26,
+          "id": 30,
           "gridPos": {
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 67
+            "y": 76
           }
         }
       ],
-      "id": 21,
+      "id": 25,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 54
+        "y": 63
       }
     }
   ]

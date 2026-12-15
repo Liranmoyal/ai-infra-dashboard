@@ -40,6 +40,10 @@ data:
       - source_matchers: [alertname="GpuXidHardware"]
         target_matchers: [alertname=~"GpuClockThrottle|GpuTemperature|GpuMemoryUsage|GpuXidApplication"]
         equal: [UUID]
+      # A failed NVLink recovery or a hardware XID (144-150 are NVLink5) explains NVLink errors on the same GPU.
+      - source_matchers: [alertname=~"GpuNvlinkRecoveryFailed|GpuXidHardware"]
+        target_matchers: [alertname="GpuNvlinkErrors"]
+        equal: [UUID]
       # A critical throttle explains a critical temperature on the same GPU.
       - source_matchers: [alertname="GpuClockThrottle", severity="critical"]
         target_matchers: [alertname="GpuTemperature"]

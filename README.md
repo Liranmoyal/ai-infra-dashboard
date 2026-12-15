@@ -11,7 +11,7 @@ and whether the hardware, the serving stack and the scheduler are healthy.
 ![NVIDIA DCGM](https://img.shields.io/badge/NVIDIA-DCGM-76B900?logo=nvidia&logoColor=white)
 ![Prometheus](https://img.shields.io/badge/Prometheus-30d%20raw%20%2B%20180d%20hourly-E6522C?logo=prometheus&logoColor=white)
 ![Grafana](https://img.shields.io/badge/Grafana-3%20dashboards-F46800?logo=grafana&logoColor=white)
-![Alerts](https://img.shields.io/badge/alerts-56%20in%207%20layers-blue)
+![Alerts](https://img.shields.io/badge/alerts-58%20in%207%20layers-blue)
 ![Air-gapped](https://img.shields.io/badge/install-air--gapped%20tarball-555)
 
 [Architecture](docs/architecture.md) ·
@@ -97,8 +97,8 @@ flowchart LR
 ### Alerts by layer
 
 ```mermaid
-pie showData title 56 alerts
-  "hardware" : 13
+pie showData title 58 alerts
+  "hardware" : 15
   "monitoring" : 13
   "serving" : 9
   "accounting" : 8
@@ -132,6 +132,7 @@ Read [Prerequisites](#prerequisites), [Mirror the images](#mirror-the-images) an
 Tested only on the sandbox: OpenShift 4.20, three GPU nodes (1x L4, 4x T4, 4x L4). Not tested:
 
 - Other GPU models (L40, RTX 6000 Ada or RTX PRO 6000 Blackwell Server Edition, B300). Rules, dashboards and the overlay were checked against NVIDIA documentation and run on synthetic series in `rules/tests/gpu-models.test.yaml`, but nobody has looked at them on these cards. "GPU models" below lists what only the hardware can confirm and a day-one checklist.
+- NVLink on B300 (unverified on hardware): the overlay's NVLink fields (`DCGM_FI_DEV_NVLINK_TX_BYTES_TOTAL`, `_RX_BYTES_TOTAL`, `_CRC_ERROR_TOTAL`, `_REPLAY_TOTAL`, `_RECOVERY_TOTAL`, `_RECOVERY_SUCCESSFUL_TOTAL`, `_RECOVERY_FAILED_TOTAL`), the GPU fleet NVLink row, and `GpuNvlinkErrors` / `GpuNvlinkRecoveryFailed`. Names come from dcgm-exporter 4.9.0 and go-dcgm v1.4712.2; whether a B300 reports the Hopper data-link counters, and the size of the per-link copies, are unknown. There is no link up/down alert: dcgm-exporter 4.9 has no per-link status field (it only reads links that were up at start), so a failed recovery stands in for it. Day-one checklist step 11.
 - Not seen live: the thermal margin fallback for `GpuTemperature`, `GpuFabricManagerDown` (Fabric Manager status), MIG detection from the DCGM `GPU_I_ID` label (`GpuResourceNotCounted`), and the XID codes 137 and 144-150. They follow the DCGM field reference and the NVIDIA XID catalog only.
 - Shared GPUs (time-slicing, MIG). Several GPUs per node and several GPU nodes were tested, with four clients at once.
 - The alerts added from the best-practice review (docs/best-practices-gaps-2026-12-15.md: serving SLO burn rate, Kueue wait and evictions, lost GPU, ECC, row remap, PCIe, Prometheus meta alerts) were seen evaluating without errors but not firing on real faults; they are covered by promtool tests.
@@ -303,7 +304,7 @@ What the rules do for these models:
 - Temperature: a GPU without `DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS` uses current + `DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS` (distance to the nearest slowdown threshold) as its slowdown temperature, so `GpuTemperature` and the panel keep their 80/90% levels.
 - `GpuFabricManagerDown`: a GPU whose Fabric Manager status is neither 0 (not supported, PCIe cards) nor 3 (success) for 15 minutes. Without the NVLink fabric, B300 GPUs lose peer-to-peer.
 - XIDs follow NVIDIA's catalog: 13, 31, 43, 45, 137 (NVLink privilege error, an illegal peer access), 94 (contained ECC, restart the application) and 109 (context switch timeout, read with 154) hit one application and only warn (`GpuXidApplication`); 108 and 147 are IGNORE and never alert. 144-150 except 147 (NVLink5 errors, which replace 74 on Blackwell), 154 and 155 stay hardware or driver, like every other code, and an unknown code pages as hardware.
-- Alerts on the overlay's new fields: `GpuEccDoubleBit` (ECC DBE), `GpuPcieLinkDegraded` (PCIe link width against the widest GPU of the same model). `DCGM_FI_DEV_ROW_REMAP_PENDING` is not in the exporter's default counters and stays off. NVLink5 counters on B300 are not enabled: take their field names from `dcgmi dmon -l` on the node, then add them and an alert (day-one checklist).
+- Alerts on the overlay's new fields: `GpuEccDoubleBit` (ECC DBE), `GpuPcieLinkDegraded` (PCIe link width against the widest GPU of the same model). `DCGM_FI_DEV_ROW_REMAP_PENDING` is not in the exporter's default counters and stays off. NVLink counters are enabled: `GpuNvlinkErrors` (a steady rate of CRC errors, replays or recoveries on any one counter; tunable placeholder 0.05 per second for 30 minutes) and `GpuNvlinkRecoveryFailed` (a link did not come back; critical). Bandwidth comes from the `DCGM_FI_DEV_NVLINK_TX/RX_BYTES_TOTAL` counters, not the profiling fields. PCIe cards report none of these and stay quiet.
 - `GpuMissingFromNode` (capacity above allocatable) and `GpuMissingFromMetrics` (fewer GPUs in DCGM than the capacity) catch a single lost GPU; both skip nodes in maintenance and younger than 30 minutes. `GpuPcieReplays` uses a tunable placeholder rate (0.05 per second).
 - MIG with the single strategy keeps the resource `nvidia.com/gpu`; `GpuResourceNotCounted` now also fires on DCGM series with a `GPU_I_ID` label.
 - 8 GPUs per node and multi-GPU pods: allocation joins on GPU UUID, one share per GPU, and a GPU missing from DCGM shows in `pod:gpu_uncounted:count` and `GpuNodeWithoutMetrics`.
@@ -333,6 +334,7 @@ q() { oc -n ai-infra-monitoring exec prometheus-raw-0 -- promtool query instant 
 8. Fabric: `q 'DCGM_FI_DEV_FABRIC_MANAGER_STATUS != 0'` is 3 on every B300 GPU. On a B300 node, `oc -n nvidia-gpu-operator logs <driver pod> | grep -i -E "fabric|nvlsm"` shows both started.
 9. MIG is off: `q 'count by (node) ({job="dcgm-exporter", GPU_I_ID!=""})'` is empty.
 10. Pods are attached: `q 'count(DCGM_FI_DEV_GPU_UTIL_RATIO{pod!=""})'` equals `q 'sum(pod:gpu_requested:count)'`.
+11. NVLink (B300): `q 'count by (modelName, __name__) ({job="dcgm-exporter", UUID!="", __name__=~"DCGM_FI_DEV_NVLINK_.*_TOTAL"})'` is 8 per B300 node for each field the card reports and returns nothing for L40 and RTX. Write down which of `_CRC_ERROR`, `_REPLAY`, `_RECOVERY` (Hopper fields) appear. While a multi-GPU job runs, `q 'max by (modelName) (rate(DCGM_FI_DEV_NVLINK_TX_BYTES_TOTAL{UUID!=""}[5m]))'` is above 0; the GPU fleet NVLink row shows lines for B300 and its text for the others. `q 'count by (__name__) ({job="dcgm-exporter", nvlink!=""})'` shows the per-link copies (up to 18 links per GPU); if the series count hurts, drop them in the scrape config. On a B300 node, `nvidia-smi nvlink -s` lists every link Active and `nvidia-smi nvlink -e` agrees with the counters.
 
 Sources: DCGM field identifiers and feature overview (docs.nvidia.com/datacenter/dcgm/latest), `dcgm_structs.h` in github.com/NVIDIA/DCGM (Fabric Manager status values), NVIDIA XID catalog (docs.nvidia.com/deploy/xid-errors), GPU Operator platform support and 26.7 release notes, Fabric Manager user guide, NVIDIA product pages, Oracle OCI B300 quick start (nvidia-smi output), NVIDIA cluster-readiness-engine ADR 094 (B300 node label), DigitalOcean monitoring limits (RTX 6000 Ada profiling).
 
@@ -434,6 +436,7 @@ Not tried: step 1 changes `openshift-monitoring`. Our alerts would also share th
 Some alerts describe the same incident from two sides. Alertmanager is yours, so nothing is shipped, but add these inhibit rules to its configuration (the full list with the YAML is in [docs/promql-guide.md, "Alertmanager inhibit rules (recommended)"](docs/promql-guide.md#alertmanager-inhibit-rules-recommended)):
 
 - `DcgmExporterDown` inhibits `GpuNodeWithoutMetrics` and `GpuMissingFromMetrics` on the same `node`.
+- `GpuNvlinkRecoveryFailed` and `GpuXidHardware` (XID 144-150 are NVLink5) inhibit `GpuNvlinkErrors` on the same `UUID`.
 - `KueueQuotaIdle` inhibits `ClientGpuIdle` (and `KueueQuotaUsage`) for the same `client`. `GpuFleetFullButIdle` has no client label and inhibits only `GpuModelCapacity`; keep it next to `ClientGpuIdle`, which names whom to ask.
 - `VllmMetricsMissing` inhibits `GpuMemoryUsage` on the same `namespace` and `pod` (a guard: the memory alert already skips vLLM scrape targets).
 - `RemoteWriteToAggFailing` inhibits `FinalizedHourMissing` and `FinalizedHourMissingInAgg`.
