@@ -117,7 +117,8 @@ requester (dry run by default).
 
 ## 3. Alerts: layers and correlation
 
-59 alerts in 7 layers (57 on Prometheus A, 2 on B). Each alert carries `layer`, `severity` and a `dashboard` link to the panel that explains it.
+59 alerts in 7 layers (57 on Prometheus A, 2 on B). Each alert carries `layer`, `severity`, a `dashboard` link to the panel that explains it, and a `runbook_url` to
+its section in [runbooks.md](runbooks.md) (`tools/check-alerts.py` fails if the section is missing).
 
 ```mermaid
 flowchart TB
@@ -209,4 +210,4 @@ From the [best-practice gap analysis](best-practices-gaps-2026-12-15.md), stages
    sent to B, so the forecast reads Prometheus A's 30 days.
 3. B300 NVLink5 counters: done but unverified on hardware (overlay fields, NVLink row, `GpuNvlinkErrors`,
    `GpuNvlinkRecoveryFailed`, promtool tests). Open: confirm on a B300 (README day-one checklist step 11).
-4. `runbook_url` on every alert and a severity routing table; cost per token and an idle-cost view.
+4. A severity routing table; cost per token and an idle-cost view.

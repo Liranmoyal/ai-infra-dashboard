@@ -69,6 +69,7 @@ tests:
               summary: kube-state-metrics is down
               description: Without kube-state-metrics no GPU usage is counted at all (attribution needs each pod's GPU request and its namespace owner), and the hours it lasts are finalized as incomplete. Restart the kube-state-metrics pod and check its logs.
               dashboard: /d/serving-platform/serving-platform
+              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kubestatemetricsdown
 
   - name: test_remote_write_to_agg_failing
     interval: 1m
@@ -402,6 +403,7 @@ tests:
               summary: Kueue admitted aid-demo/gpu-train-a-1, but no GPU is free for it
               description: Pod aid-demo/gpu-train-a-1 (client demo-team, ClusterQueue demo-team) was admitted by Kueue but has been unschedulable for 15 minutes, while pods that Kueue does not manage hold GPUs. Kueue counts quota, not physical GPUs. Find those pods in the table "GPU assignments (who uses each GPU)" on the GPU fleet dashboard (pods without the kueue.x-k8s.io/cluster-queue-name label), then move them under Kueue or lower the quota to the GPUs Kueue really controls.
               dashboard: /d/gpu-fleet/gpu-fleet
+              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueuereservednotallocated
 
   # Every GPU is held by Kueue pods: an unschedulable Kueue pod is a plain
   # quota-vs-capacity question, not this alert.
