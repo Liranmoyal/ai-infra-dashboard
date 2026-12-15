@@ -27,6 +27,9 @@ prometheusAgg: {retention: 180d, size: 10Gi}
 
 # Namespace of the GPU Operator's dcgm-exporter (OpenShift: nvidia-gpu-operator; upstream: usually gpu-operator).
 gpuOperatorNamespace: nvidia-gpu-operator
+# Namespace of the LiteLLM gateway to scrape (optional; no pod there = no target). Its API key goes in Secret
+# litellm-metrics-token in the release namespace (docs/operations.md, "LiteLLM gateway").
+litellm: {namespace: litellm}
 # Alertmanager HOST:PORT for Prometheus A and B; empty = rules run, alerts go nowhere.
 alertmanager: ""
 

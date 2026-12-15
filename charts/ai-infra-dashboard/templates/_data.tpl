@@ -298,7 +298,7 @@
         kubernetes_sd_configs:
           - role: pod
             namespaces:
-              names: [litellm] # PARAM LiteLLM namespace
+              names: [{{ $.Values.litellm.namespace }}] # PARAM LiteLLM namespace
         relabel_configs:
           - source_labels: [__meta_kubernetes_pod_phase]
             regex: Running

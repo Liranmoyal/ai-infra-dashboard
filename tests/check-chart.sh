@@ -32,6 +32,9 @@ for line in sys.stdin:
     if list(o) == ["Error"]:
         sys.exit("check-chart: YAML error: " + o["Error"])
     kind, name = o.get("kind"), o.get("metadata", {}).get("name")
+    if kind == "ConfigMap":  # chart-only annotation on hashed ConfigMaps (tools/gen-chart.py)
+        o["metadata"].get("annotations", {}).pop("helm.sh/resource-policy", None)
+        if not o["metadata"].get("annotations", 1): del o["metadata"]["annotations"]
     if not o or kind == "Namespace" or kind == "Secret" and name in ("loki-token", "grafana-admin"):
         continue  # Namespace: helm --create-namespace; the two Secrets: chart only (install.sh creates them)
     objs.append(json.dumps(o, indent=1, sort_keys=True))
@@ -60,6 +63,9 @@ for p in openshift kubernetes; do
       fail "helm template ($p $b) differs from the kustomize render (above: - kustomize, + helm)"
   done
 done
+# Every ConfigMap is named by a hash and must survive an upgrade that renames it (old pods may still mount it).
+[ "$(grep -c '^kind: ConfigMap$' "$tmp/helm-kubernetesbackup.yaml")" -eq "$(grep -c 'helm.sh/resource-policy: keep' "$tmp/helm-kubernetesbackup.yaml")" ] ||
+  fail "a ConfigMap lacks helm.sh/resource-policy: keep"
 echo "chart: helm lint ok; helm template = kustomize render (openshift, kubernetes, with and without backup)"
 
 # Mirror: every image moves to the mirror, and no public registry name is left anywhere in the output.
