@@ -167,6 +167,7 @@ tests:
               hostname: node-a
               namespace: ns-a
               pod: p1
+              client: team-x
             exp_annotations:
               summary: GPU GPU-1 reported XID error 79
               description: GPU GPU-1 on node-a reported hardware or driver XID 79. Check the node kernel log and the NVIDIA XID catalogue; drain the node if the code needs a GPU reset.
@@ -542,6 +543,7 @@ tests:
             value: 1
 
   # Overlay fields: a double-bit ECC error and a narrow PCIe link alert; a GPU whose link is as wide as its peers does not.
+  # The ECC alert carries the pod holding the GPU (for the cross-layer inhibit rules); a free GPU has none.
   - name: test_ecc_double_bit_and_pcie_link
     interval: 1m
     input_series:
@@ -553,17 +555,21 @@ tests:
         values: '4x10 5x70'
       - series: 'DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter", UUID="BAD", gpu="0", hostname="n1", modelName="NVIDIA L40S"}'
         values: '4x80'
+      - series: 'gpu:owner:info{UUID="BAD", namespace="ns-a", pod="p1", client="team-x", workload_type="training", model="-"}'
+        values: '1x80'
+      - series: 'gpu:owner:info{UUID="AGG", client="none"}'
+        values: '1x80'
       - series: 'DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter", UUID="OK", gpu="1", hostname="n1", modelName="NVIDIA L40S"}'
         values: '16x80'
       - series: 'DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter", UUID="AGG", gpu="2", hostname="n1", modelName="NVIDIA L40S"}'
         values: '16x80'
     promql_expr_test:
-      - expr: sort(count by (alertname, severity, layer, UUID) (ALERTS{alertstate="firing", alertname=~"GpuEccDoubleBit|GpuPcieLinkDegraded"}))
+      - expr: sort(count by (alertname, severity, layer, UUID, pod, client) (ALERTS{alertstate="firing", alertname=~"GpuEccDoubleBit|GpuPcieLinkDegraded"}))
         eval_time: 40m
         exp_samples:
-          - labels: '{alertname="GpuEccDoubleBit", severity="critical", layer="hardware", UUID="AGG"}'
+          - labels: '{alertname="GpuEccDoubleBit", severity="critical", layer="hardware", UUID="AGG", client="none"}'
             value: 1
-          - labels: '{alertname="GpuEccDoubleBit", severity="critical", layer="hardware", UUID="BAD"}'
+          - labels: '{alertname="GpuEccDoubleBit", severity="critical", layer="hardware", UUID="BAD", pod="p1", client="team-x"}'
             value: 1
           - labels: '{alertname="GpuPcieLinkDegraded", severity="warning", layer="hardware", UUID="BAD"}'
             value: 1

@@ -23,3 +23,4 @@ configMapGenerator:
       - ../../../dashboards/gpu-clients.json
       - ../../../dashboards/gpu-fleet.json
       - ../../../dashboards/serving-platform.json
+      - ../../../dashboards/start-here.json
