@@ -35,7 +35,7 @@ groups:
           summary: A finalized hourly GPU usage sample is missing on prometheus-agg
           description: Prometheus B has no client:gpu_hour_heartbeat_v1:1h (or _v2:1h) sample in the last 65 minutes, so the finalized numbers of that hour did not reach the long-term store. If FinalizedHourMissing does not fire too, Prometheus A has the hour; re-sync it to B (docs/operations.md, "Re-sync Prometheus B from A") before A's retention drops it.
           dashboard: /d/gpu-clients/gpu-clients
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#finalizedhourmissinginagg
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#finalizedhourmissinginagg
 
       # Alert: always firing, so a missing AiInfraWatchdogAgg means Prometheus B or its alert path is down.
       # B has its own heartbeat because FinalizedHourMissingInAgg is silent if B cannot evaluate or send.
@@ -50,4 +50,4 @@ groups:
           summary: Alerting pipeline heartbeat of Prometheus B
           description: This alert always fires. If the receiver stops getting it, Prometheus B or its path to Alertmanager is down and FinalizedHourMissingInAgg cannot arrive.
           dashboard: /d/gpu-clients/gpu-clients
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#aiinfrawatchdogagg
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#aiinfrawatchdogagg

@@ -65,7 +65,7 @@ groups:
           summary: GPU driver upgrade failed on node {{ $labels.node }}
           description: The GPU Operator reports upgrade-failed on node {{ $labels.node }}. Its GPUs stay unusable; the maintenance alerts for this node are silenced for the first 2 hours only. Check the nvidia-driver-daemonset pod logs on the node.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpudriverupgradestuck
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpudriverupgradestuck
 
       # Alert: a GPU driver upgrade on a node has not finished after an hour.
       # upgrade-required (queued behind other nodes) is not counted: a long
@@ -87,7 +87,7 @@ groups:
           summary: GPU driver upgrade on node {{ $labels.node }} is stuck in {{ $labels.upgrade_state }}
           description: Node {{ $labels.node }} has been in GPU driver upgrade state {{ $labels.upgrade_state }} for more than an hour. Its maintenance alerts were silenced for the first 2 hours only. Check for pods that block the drain and the GPU Operator logs.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpudriverupgradestuck
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpudriverupgradestuck
 
       # Alert: a GPU node has been in maintenance or cordoned for more than 12 hours.
       # 12h: longer than a driver upgrade (GpuDriverUpgradeStuck fires at 1h) or
@@ -106,7 +106,7 @@ groups:
           summary: GPU node {{ $labels.node }} has been in maintenance or cordoned for more than 12 hours
           description: Node {{ $labels.node }} has been cordoned or in a GPU driver upgrade for more than 12 hours, so its GPUs take no new work. Its maintenance alerts are no longer silenced (the silence lasts 2 hours). Uncordon the node if the work is done (oc adm uncordon {{ $labels.node }}), or finish the repair.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunodemaintenancelong
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunodemaintenancelong
 
       # Alert: kube-state-metrics is down.
       - alert: KubeStateMetricsDown
@@ -122,7 +122,7 @@ groups:
           summary: kube-state-metrics is down
           description: Without kube-state-metrics no GPU usage is counted at all (attribution needs each pod's GPU request and its namespace owner), and the hours it lasts are finalized as incomplete. Restart the kube-state-metrics pod and check its logs.
           dashboard: /d/serving-platform/serving-platform
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kubestatemetricsdown
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kubestatemetricsdown
 
       # Alert: finalized billing data does not reach Prometheus B.
       # Remote write only sends the hourly _v1 and _v2 series, so a lag of the sent
@@ -148,7 +148,7 @@ groups:
           summary: Finalized billing data is not reaching prometheus-agg
           description: Remote write from prometheus-raw to prometheus-agg is failing, retrying, dropping samples, stuck, or prometheus-agg is down. Finalized hourly billing samples are lost once prometheus-raw drops them. Check the prometheus-agg pod and the remote write errors in the prometheus-raw log.
           dashboard: /d/serving-platform/serving-platform
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#remotewritetoaggfailing
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#remotewritetoaggfailing
 
       # Alert: a rule group failed to evaluate or skipped an evaluation.
       # A failed or missed minute-0 evaluation of gpu-hourly-v1 loses a
@@ -166,7 +166,7 @@ groups:
           summary: '{{ $labels.job }} rule group {{ $labels.rule_group }} fails or misses evaluations'
           description: 'Rule group {{ $labels.rule_group }} on {{ $labels.job }} had {{ $value }} failed or missed evaluations in the last 10 minutes. Recorded series and alerts of that group have gaps; a gap at minute 0 of gpu-hourly-v1 loses a finalized hour. Check the Prometheus log for the rule error, or CPU limits if evaluations are missed.'
           dashboard: /d/serving-platform/serving-platform
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusrulefailures
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusrulefailures
 
       # Alert: a Ready model pod has had no serving metrics for 10 minutes.
       # Two cases: the scrape fails (up == 0 for the vllm, llm-d and llm-d-epp jobs), or the pod has no `up`
@@ -210,7 +210,7 @@ groups:
           summary: No serving metrics from {{ $labels.namespace }}/{{ $labels.pod }}
           description: Pod {{ $labels.namespace }}/{{ $labels.pod }} on {{ $labels.node }} is Ready but no serving metrics arrive from it (the scrape fails or the pod is not a scrape target at all). Its tokens, KV cache and latency (or, for the llm-d scheduler, its router panels) are not counted and its serving alerts cannot fire. Check the prometheus.io annotations and the metrics port; for llm-d, the HTTPS port 8000 of the engine and the metrics-reader token for the scheduler.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmmetricsmissing
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmmetricsmissing
 
       # Alert: Kueue is in use (LocalQueues exist) but its metrics do not arrive.
       - alert: KueueMetricsMissing
@@ -226,7 +226,7 @@ groups:
           summary: Kueue is used but its metrics do not arrive
           description: LocalQueues exist but the kueue scrape job has no healthy target, so quota alerts and the Quota vs use panels are blind. Check the Kueue namespace PARAM in prometheus-raw.yml and the metrics service.
           dashboard: /d/gpu-clients/gpu-clients
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueuemetricsmissing
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueuemetricsmissing
 
       # Alert: Kueue admitted a GPU pod, but the scheduler finds no free GPU while pods outside Kueue hold GPUs.
       # Unschedulable (kube_pod_status_unschedulable: PodScheduled false with
@@ -257,7 +257,7 @@ groups:
           summary: Kueue admitted {{ $labels.namespace }}/{{ $labels.pod }}, but no GPU is free for it
           description: Pod {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}, ClusterQueue {{ $labels.cluster_queue }}) was admitted by Kueue but has been unschedulable for 15 minutes, while pods that Kueue does not manage hold GPUs. Kueue counts quota, not physical GPUs. Find those pods in the table "GPU assignments (who uses each GPU)" on the GPU fleet dashboard (pods without the kueue.x-k8s.io/cluster-queue-name label), then move them under Kueue or lower the quota to the GPUs Kueue really controls.
           dashboard: /d/gpu-fleet/gpu-fleet
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueuereservednotallocated
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#kueuereservednotallocated
 
       # Alert: Prometheus A cannot load its configuration or rule files.
       # A failed reload keeps the old rules running: a new or fixed alert never goes live
@@ -273,7 +273,7 @@ groups:
           summary: '{{ $labels.job }} could not reload its configuration'
           description: 'The last configuration or rule reload of {{ $labels.job }} failed, so it keeps running the old rules and config. Check the Prometheus log for the error (promtool check config and check rules on the mounted files) and fix the ConfigMap.'
           dashboard: /d/serving-platform/serving-platform
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusbadconfig
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusbadconfig
 
       # Alert: Prometheus cannot deliver its alerts to Alertmanager.
       # Send errors above 1% of sends, or any alert dropped (queue full, or the
@@ -296,7 +296,7 @@ groups:
           summary: '{{ $labels.job }} fails to send alerts to Alertmanager'
           description: '{{ $labels.job }} gets send errors from Alertmanager or drops alerts, so some alerts, including the accounting alerts, never reach anyone. Check the Alertmanager pod and address in the alerting block of the Prometheus config, its TLS and token, and the Prometheus log.'
           dashboard: /d/serving-platform/serving-platform
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusnotificationsfailing
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusnotificationsfailing
 
       # Alert: a Prometheus ingests no samples.
       # Its own head appends nothing for 10 minutes, so no data is stored (scrapes fail, or the
@@ -312,7 +312,7 @@ groups:
           summary: '{{ $labels.job }} stores no samples'
           description: '{{ $labels.job }} has appended no samples to its database for 10 minutes. No usage is recorded meanwhile and the hour is finalized as incomplete. Check the Prometheus log for scrape and storage errors, and the disk.'
           dashboard: /d/serving-platform/serving-platform
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusnotingesting
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusnotingesting
 
       # Alert: no recent snapshot of Prometheus B (agg-backup overlay).
       # The last successful run of the daily CronJob is older than 26 hours, or it never succeeded
@@ -334,7 +334,7 @@ groups:
           summary: No recent backup of Prometheus B
           description: 'CronJob {{ $labels.namespace }}/prometheus-agg-backup has not made a snapshot of data-prometheus-agg-0 for more than 26 hours, so the 180-day billing record has no fresh copy. Check the last job: oc -n {{ $labels.namespace }} logs job/<latest prometheus-agg-backup job>, and oc get volumesnapshot (snapshot class, quota, CSI driver).'
           dashboard: /d/serving-platform/serving-platform
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusaggbackupstale
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusaggbackupstale
 
       # Alert: always firing, so a missing AiInfraWatchdog means Prometheus A or its alert path is down.
       # Named AiInfraWatchdog, not Watchdog, so it never mixes with OpenShift's own Watchdog
@@ -349,4 +349,4 @@ groups:
           summary: Alerting pipeline heartbeat of Prometheus A
           description: This alert always fires. If the receiver stops getting it, Prometheus A or the path to Alertmanager is down and no other alert can arrive.
           dashboard: /d/serving-platform/serving-platform
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#aiinfrawatchdog
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#aiinfrawatchdog

@@ -45,7 +45,7 @@ groups:
           summary: Client {{ $labels.client }} holds GPUs that are almost idle
           description: Client {{ $labels.client }} ({{ $labels.workload_type }}) kept its allocated GPUs {{ $value | humanizePercentage }} busy, below the idle threshold, for the idle duration.{{ if eq $labels.degraded "true" }} Approximate, some of its GPUs have no profiling metrics and busy uses GPU_UTIL, which overstates use.{{ end }}
           dashboard: /d/gpu-clients/gpu-clients?var-client={{ $labels.client }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#clientgpuidle
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#clientgpuidle
 
       # Alert: two or more pods are reported on the same GPU.
       # One GPU, one pod is a design assumption; a share below 1 means several
@@ -59,7 +59,7 @@ groups:
           layer: accounting
         annotations:
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpusharedbymultiplepods
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpusharedbymultiplepods
           summary: More than one pod is reported on GPU {{ $labels.UUID }}
           description: Pod {{ $labels.namespace }}/{{ $labels.pod }} shares GPU {{ $labels.UUID }} with other pods. The design assumes one GPU per pod; usage of this GPU is split evenly between the pods and its attribution is not valid.
 
@@ -79,7 +79,7 @@ groups:
           layer: monitoring
         annotations:
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#dcgmexporterdown
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#dcgmexporterdown
           summary: DCGM exporter target is down or no GPU metrics arrive
           description: GPU metrics are missing, so GPU usage is not being counted.
 
@@ -97,7 +97,7 @@ groups:
           layer: monitoring
         annotations:
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunodewithoutmetrics
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunodewithoutmetrics
           summary: GPU node {{ $labels.node }} runs GPU pods without GPU metrics
           description: '{{ $value }} GPU(s) requested by running pods on node {{ $labels.node }} have no DCGM metrics, so their usage is not counted and the owners'' hours are marked incomplete.'
 
@@ -124,7 +124,7 @@ groups:
           layer: accounting
         annotations:
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuresourcenotcounted
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuresourcenotcounted
           summary: Node {{ $labels.node }} offers {{ $labels.resource }}, which GPU accounting does not count
           description: Node {{ $labels.node }} advertises the resource {{ $labels.resource }} (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using {{ $labels.resource }} are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
 
@@ -139,7 +139,7 @@ groups:
           layer: accounting
         annotations:
           dashboard: /d/gpu-clients/gpu-clients?var-client=unattributed
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#namespacewithoutowner
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#namespacewithoutowner
           summary: Namespace {{ $labels.namespace }} uses GPUs but has no owner
           description: Namespace {{ $labels.namespace }} has neither a client label nor an openshift.io/requester annotation, so its GPU usage is reported as unattributed. Run the attribution helper or label the namespace.
 
@@ -191,7 +191,7 @@ groups:
           summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} caused XID {{ $value }} on GPU {{ $labels.UUID }}
           description: GPU {{ $labels.UUID }} on {{ $labels.hostname }} reported XID {{ $value }} while used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}). This XID is limited to the application (bad memory access, a killed CUDA context, a contained ECC error or a context switch timeout), so the pod is the one affected. Tell the owner; for XID 94 or 109 reset the GPU when convenient, and if a hardware XID follows, GpuXidHardware pages.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuxidapplication
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuxidapplication
 
       # Alert: a GPU reported a hardware or driver XID (every code except the application
       # set 13, 31, 43, 45, 94, 109, 137 and the ignored 108 and 147).
@@ -230,7 +230,7 @@ groups:
           summary: GPU {{ $labels.UUID }} reported XID error {{ $value }}
           description: GPU {{ $labels.UUID }} on {{ $labels.hostname }} reported hardware or driver XID {{ $value }}. Check the node kernel log and the NVIDIA XID catalogue; drain the node if the code needs a GPU reset.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuxidhardware
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuxidhardware
 
       # Alert: the NVLink fabric of a node's NVSwitch GPUs (HGX B300) is not up.
       # DCGM_FI_DEV_FABRIC_MANAGER_STATUS (dcgmFabricManagerStatus_t): 0 not
@@ -252,7 +252,7 @@ groups:
           summary: NVLink fabric is not ready on node {{ $labels.node }} (Fabric Manager status {{ $value }})
           description: 'GPUs on node {{ $labels.node }} report Fabric Manager status {{ $value }} (1 not started, 2 starting, 4 failed, 5 unrecognized, 6 NVML too old; 3 is healthy) for 15 minutes. Without the NVLink fabric the GPUs lose peer-to-peer and multi-GPU jobs fail or run slowly. Check the nvidia-fabricmanager and nvlsm logs in the GPU Operator driver pod of that node.'
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpufabricmanagerdown
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpufabricmanagerdown
 
       # Alert: a node lost a GPU: capacity above allocatable.
       # The NVIDIA device plugin keeps an unhealthy or vanished GPU in the
@@ -276,7 +276,7 @@ groups:
           layer: hardware
         annotations:
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumissingfromnode
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumissingfromnode
           summary: Node {{ $labels.node }} lost {{ $value }} GPU(s) from its allocatable
           description: Node {{ $labels.node }} has {{ $value }} more nvidia.com/gpu in its capacity than in its allocatable for 10 minutes, so the device plugin marked a GPU unhealthy or it fell off the bus. Pods cannot use it. Check the kernel log for XID 79 and the device plugin pod on that node.
 
@@ -307,7 +307,7 @@ groups:
           layer: hardware
         annotations:
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.node }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumissingfrommetrics
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpumissingfrommetrics
           summary: Node {{ $labels.node }} has {{ $value }} GPU(s) without DCGM metrics
           description: Node {{ $labels.node }} reports {{ $value }} fewer GPUs to DCGM than its nvidia.com/gpu capacity, for 15 minutes. A GPU that stops answering the driver disappears from the exporter first. Check nvidia-smi on the node and the DCGM exporter log.
 
@@ -327,7 +327,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} failed to remap a memory row
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has no spare memory rows left for a remap. Drain the node and open an RMA for the GPU.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpurowremapfailed
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpurowremapfailed
 
       # Alert: a GPU remapped a row because of an uncorrectable memory error in the last hour.
       # One remap is handled by the hardware but the GPU needs a reset to apply
@@ -344,7 +344,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} remapped a memory row after an uncorrectable error
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), remapped {{ $value | humanize }} memory row(s) in the last hour. Reset the GPU when convenient so the remap applies, and watch for more; a failed remap pages separately.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpurowremapuncorrectable
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpurowremapuncorrectable
 
       # Alert: a GPU has a steady rate of PCIe replays (link retries).
       # PLACEHOLDER, tunable: 0.05 replays per second (about 90 in 30 minutes)
@@ -363,7 +363,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} retries PCIe transfers ({{ $value | humanize }} per second)
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), had {{ $value | humanize }} PCIe replays per second for 30 minutes. Reseat the card or riser, check the slot and cable; a bad link also costs speed.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupciereplays
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupciereplays
 
       # Alert: a GPU saw a double-bit (uncorrectable) ECC error in the last hour.
       # Volatile counts since the driver loaded, aggregate lives across reboots.
@@ -382,7 +382,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} had a double-bit ECC error
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} counted {{ $value | humanize }} uncorrectable (double-bit) ECC error(s) in the last hour. The running job may have read bad data. Drain the node, reset the GPU, and open a hardware case if it repeats. Needs DCGM_FI_DEV_ECC_DBE_*_TOTAL from the dcgm-profiling overlay.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpueccdoublebit
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpueccdoublebit
 
       # Alert: a GPU's PCIe link is narrower than the same model's other GPUs.
       # Compares DCGM_FI_DEV_PCIE_LINK_WIDTH with the widest link seen for the
@@ -402,7 +402,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} runs a x{{ $value }} PCIe link
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} has a PCIe link of {{ $value }} lanes, fewer than other {{ $labels.modelName }} GPUs, for 30 minutes. It costs host-to-GPU bandwidth. Reseat the card or riser. Needs DCGM_FI_DEV_PCIE_LINK_WIDTH from the dcgm-profiling overlay.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupcielinkdegraded
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpupcielinkdegraded
 
       # Alert: a GPU has a steady rate of NVLink errors (NVLink GPUs such as B300).
       # PLACEHOLDER, tunable: 0.05 per second (about 90 in 30 minutes) for 30
@@ -430,7 +430,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} has NVLink errors ({{ $value | humanize }} per second)
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} counted {{ $value | humanize }} NVLink CRC errors, replays or link recoveries per second (one counter) for 30 minutes. Each recovery stalls peer-to-peer traffic, so multi-GPU jobs on this node slow down. Check `nvidia-smi nvlink -s` and `nvidia-smi nvlink -e` on the node and the kernel log for XID 144-150; drain the node and open a hardware case if it continues. Needs the NVLink fields of the dcgm-profiling overlay.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunvlinkerrors
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunvlinkerrors
 
       # Alert: an NVLink5 link of a GPU failed to recover in the last hour (the link is likely down).
       # DCGM_FI_DEV_NVLINK_RECOVERY_FAILED_TOTAL (NVLink5, Blackwell and newer)
@@ -448,7 +448,7 @@ groups:
           summary: GPU {{ $labels.UUID }} on {{ $labels.hostname }} failed to recover an NVLink link
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }} counted {{ $value | humanize }} failed NVLink recovery event(s) in the last hour, so at least one link is probably down and peer-to-peer traffic runs degraded or fails. Check `nvidia-smi nvlink -s` on the node (links not Active) and the kernel log for XID 144-150; drain the node, reset the GPU, and open a hardware case if the link stays down. Needs the NVLink fields of the dcgm-profiling overlay.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunvlinkrecoveryfailed
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunvlinkrecoveryfailed
 
       # Alert: the finalized number for the last hour was not written.
       # The hourly heartbeat is written every hour, so a gap means a lost
@@ -464,6 +464,6 @@ groups:
           layer: accounting
         annotations:
           dashboard: /d/gpu-clients/gpu-clients
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#finalizedhourmissing
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#finalizedhourmissing
           summary: The finalized hourly GPU usage sample was not written
           description: No client:gpu_hour_heartbeat_v1:1h sample in the last 65 minutes, so the last hour has no finalized numbers. Treat that hour as incomplete; check that Prometheus A evaluates the gpu-hourly-v1 group.

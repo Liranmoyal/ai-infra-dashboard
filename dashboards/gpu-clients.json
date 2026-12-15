@@ -1560,7 +1560,7 @@
         {
           "type": "table",
           "title": "GPUs held by these clients",
-          "description": "One row per GPU held by the selected clients, with live busy and memory. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
+          "description": "One row per GPU held by the selected clients, with live busy and memory. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"
@@ -2380,7 +2380,7 @@
         {
           "type": "table",
           "title": "Quota and use per client",
-          "description": "Per client: Kueue quota, reserved and admitted GPUs, then allocated and busy GPUs of all pods. Steps need not shrink: Kueue can borrow, and pods can run outside Kueue. Details: [PromQL guide](https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
+          "description": "Per client: Kueue quota, reserved and admitted GPUs, then allocated and busy GPUs of all pods. Steps need not shrink: Kueue can borrow, and pods can run outside Kueue. Details: [PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus-raw"

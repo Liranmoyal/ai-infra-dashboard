@@ -1063,7 +1063,7 @@
     {
       "type": "table",
       "title": "Who uses each GPU",
-      "description": "One row per GPU: user, pod, model and live busy; a free GPU shows '-'. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
+      "description": "One row per GPU: user, pod, model and live busy; a free GPU shows '-'. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"

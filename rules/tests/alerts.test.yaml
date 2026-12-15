@@ -42,7 +42,7 @@ tests:
               summary: Client team-x holds GPUs that are almost idle
               description: Client team-x (workbench) kept its allocated GPUs 1% busy, below the idle threshold, for the idle duration.
               dashboard: /d/gpu-clients/gpu-clients?var-client=team-x
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#clientgpuidle
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#clientgpuidle
 
   - name: test_busy_client_does_not_alert
     interval: 1m
@@ -119,7 +119,7 @@ tests:
               summary: More than one pod is reported on GPU GPU-1
               description: Pod ns-a/p1 shares GPU GPU-1 with other pods. The design assumes one GPU per pod; usage of this GPU is split evenly between the pods and its attribution is not valid.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpusharedbymultiplepods
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpusharedbymultiplepods
           - exp_labels:
               severity: warning
               layer: accounting
@@ -136,7 +136,7 @@ tests:
               summary: More than one pod is reported on GPU GPU-1
               description: Pod ns-a/p2 shares GPU GPU-1 with other pods. The design assumes one GPU per pod; usage of this GPU is split evenly between the pods and its attribution is not valid.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpusharedbymultiplepods
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpusharedbymultiplepods
 
   # The XID gauge appears at 5m with code 79 (hardware: fallen off the bus)
   # and changes to 13 (application: graphics engine exception) at 25m. Each
@@ -171,7 +171,7 @@ tests:
               summary: GPU GPU-1 reported XID error 79
               description: GPU GPU-1 on node-a reported hardware or driver XID 79. Check the node kernel log and the NVIDIA XID catalogue; drain the node if the code needs a GPU reset.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuxidhardware
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuxidhardware
       - eval_time: 8m
         alertname: GpuXidApplication
         exp_alerts: []
@@ -201,7 +201,7 @@ tests:
               summary: Pod ns-a/p1 caused XID 13 on GPU GPU-1
               description: GPU GPU-1 on node-a reported XID 13 while used by ns-a/p1 (client team-x). This XID is limited to the application (bad memory access, a killed CUDA context, a contained ECC error or a context switch timeout), so the pod is the one affected. Tell the owner; for XID 94 or 109 reset the GPU when convenient, and if a hardware XID follows, GpuXidHardware pages.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuxidapplication
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuxidapplication
       - eval_time: 40m
         alertname: GpuXidApplication
         exp_alerts: []
@@ -226,7 +226,7 @@ tests:
               summary: DCGM exporter target is down or no GPU metrics arrive
               description: GPU metrics are missing, so GPU usage is not being counted.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#dcgmexporterdown
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#dcgmexporterdown
 
   - name: test_no_gpu_metrics_at_all_alerts
     interval: 1m
@@ -244,7 +244,7 @@ tests:
               summary: DCGM exporter target is down or no GPU metrics arrive
               description: GPU metrics are missing, so GPU usage is not being counted.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#dcgmexporterdown
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#dcgmexporterdown
 
   # A running GPU pod on node-b with no DCGM series for it.
   - name: test_gpu_pod_without_metrics_alerts
@@ -272,7 +272,7 @@ tests:
               summary: GPU node node-b runs GPU pods without GPU metrics
               description: 1 GPU(s) requested by running pods on node node-b have no DCGM metrics, so their usage is not counted and the owners' hours are marked incomplete.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-b
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunodewithoutmetrics
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunodewithoutmetrics
 
   - name: test_unowned_gpu_namespace_alerts
     interval: 1m
@@ -299,7 +299,7 @@ tests:
               summary: Namespace ns-c uses GPUs but has no owner
               description: Namespace ns-c has neither a client label nor an openshift.io/requester annotation, so its GPU usage is reported as unattributed. Run the attribution helper or label the namespace.
               dashboard: /d/gpu-clients/gpu-clients?var-client=unattributed
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#namespacewithoutowner
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#namespacewithoutowner
 
   # The hourly rules are not loaded in this file, so the heartbeat is given as
   # input: written at 1h, then the 2h sample is missing.
@@ -326,7 +326,7 @@ tests:
               summary: The finalized hourly GPU usage sample was not written
               description: No client:gpu_hour_heartbeat_v1:1h sample in the last 65 minutes, so the last hour has no finalized numbers. Treat that hour as incomplete; check that Prometheus A evaluates the gpu-hourly-v1 group.
               dashboard: /d/gpu-clients/gpu-clients
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#finalizedhourmissing
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#finalizedhourmissing
 
   # A GPU Operator driver upgrade drains the node and restarts the exporter:
   # expected, so quiet. GpuDriverUpgradeStuck covers an upgrade that hangs.
@@ -371,7 +371,7 @@ tests:
               resource: nvidia_com_mig_1g_10gb
             exp_annotations:
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-mig
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuresourcenotcounted
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuresourcenotcounted
               summary: Node node-mig offers nvidia_com_mig_1g_10gb, which GPU accounting does not count
               description: Node node-mig advertises the resource nvidia_com_mig_1g_10gb (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_mig_1g_10gb are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
           - exp_labels:
@@ -381,7 +381,7 @@ tests:
               resource: nvidia_com_gpu_shared
             exp_annotations:
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-ts
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuresourcenotcounted
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuresourcenotcounted
               summary: Node node-ts offers nvidia_com_gpu_shared, which GPU accounting does not count
               description: Node node-ts advertises the resource nvidia_com_gpu_shared (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_gpu_shared are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
 

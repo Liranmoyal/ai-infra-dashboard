@@ -339,7 +339,7 @@ tests:
               summary: NVLink fabric is not ready on node gpu-b300-02 (Fabric Manager status 4)
               description: 'GPUs on node gpu-b300-02 report Fabric Manager status 4 (1 not started, 2 starting, 4 failed, 5 unrecognized, 6 NVML too old; 3 is healthy) for 15 minutes. Without the NVLink fabric the GPUs lose peer-to-peer and multi-GPU jobs fail or run slowly. Check the nvidia-fabricmanager and nvlsm logs in the GPU Operator driver pod of that node.'
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=gpu-b300-02
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpufabricmanagerdown
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpufabricmanagerdown
 
   # MIG with the single strategy (B300, RTX PRO 6000 Blackwell): the node still
   # offers nvidia.com/gpu, but DCGM series carry GPU_I_ID, so it is flagged.
@@ -365,7 +365,7 @@ tests:
               summary: Node gpu-b300-mig offers nvidia_com_gpu (MIG mode), which GPU accounting does not count
               description: Node gpu-b300-mig advertises the resource nvidia_com_gpu (MIG mode) (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_gpu (MIG mode) are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=gpu-b300-mig
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuresourcenotcounted
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpuresourcenotcounted
 
   # NVLink on B300: steady recoveries alert (the per-link copy, labels gpu_uuid
   # and nvlink, adds no second alert), a failed recovery pages, a one-off
@@ -411,4 +411,4 @@ tests:
               summary: GPU GPU-b3000000-0000-4000-8000-000000000000 on gpu-b300-01 has NVLink errors (100m per second)
               description: GPU 0 (GPU-b3000000-0000-4000-8000-000000000000) on gpu-b300-01 counted 100m NVLink CRC errors, replays or link recoveries per second (one counter) for 30 minutes. Each recovery stalls peer-to-peer traffic, so multi-GPU jobs on this node slow down. Check `nvidia-smi nvlink -s` and `nvidia-smi nvlink -e` on the node and the kernel log for XID 144-150; drain the node and open a hardware case if it continues. Needs the NVLink fields of the dcgm-profiling overlay.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=gpu-b300-01&var-gpu=GPU-b3000000-0000-4000-8000-000000000000
-              runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunvlinkerrors
+              runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#gpunvlinkerrors

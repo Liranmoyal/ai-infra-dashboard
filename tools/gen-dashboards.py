@@ -257,7 +257,7 @@ PANEL_HELP = {
     "Operator logs": "Operator and serving log lines with the selected severity words, both tenants, newest first.",
 }
 _HELP_USED = set()
-GUIDE = "[PromQL guide](https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)"
+GUIDE = "[PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)"
 
 
 def describe(title, desc=""):

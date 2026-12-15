@@ -13,7 +13,7 @@ import sys
 
 LAYERS = {"hardware", "platform", "scheduling", "workload", "serving", "accounting", "monitoring"}
 NEEDED = ("severity", "layer", "summary", "description", "dashboard")
-RUNBOOK = "https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#"
+RUNBOOK = "https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#"
 
 
 def alerts(path):

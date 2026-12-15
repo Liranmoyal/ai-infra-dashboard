@@ -9,7 +9,7 @@ rewrite the URL prefix in the rules, their tests and the linter (GNU sed; on mac
 manifests again ([install.md](install.md#upgrade-and-re-apply)):
 
 ```bash
-sed -i 's|https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md|https://git.example.internal/ai-infra-dashboard/docs/runbooks.md|' rules/*.rules.yaml rules/agg/*.rules.yaml rules/tests/*.test.yaml tools/check-alerts.py
+sed -i 's|https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md|https://git.example.internal/ai-infra-dashboard/docs/runbooks.md|' rules/*.rules.yaml rules/agg/*.rules.yaml rules/tests/*.test.yaml tools/check-alerts.py
 ```
 
 **Conventions.** Dashboard paths are relative to the Grafana route; the alert's own `dashboard` annotation has the

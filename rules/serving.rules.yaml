@@ -145,7 +145,7 @@ groups:
           summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} has a request queue
           description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) has had {{ $value }} requests waiting for capacity for 10 minutes. Users see slow answers. Add replicas, or raise max concurrency (max_num_seqs) if the GPU has room.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmsaturated
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmsaturated
 
       # Alert: vLLM keeps preempting requests (evicting them from the KV cache to recompute later).
       - alert: VllmPreempting
@@ -159,7 +159,7 @@ groups:
           summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} keeps preempting requests
           description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} has preempted requests ({{ $value | humanize }} per second) in every 5 minutes for 15 minutes. The KV cache is too small for the load, so work is recomputed and answers slow down. Add replicas, lower max_model_len or max_num_seqs, or give the pod more GPU memory.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmpreempting
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmpreempting
 
       # Alert: a model fails requests so fast that its 99% success target is gone within days (page), or within a week (ticket).
       - alert: ServingErrorBudgetBurn
@@ -173,7 +173,7 @@ groups:
           summary: Model {{ $labels.model_name }} in {{ $labels.namespace }} burns its error budget fast
           description: '{{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} end with an engine error (finished_reason="error"), at least 6 times the share the success target allows. Check the pod logs for CUDA or out-of-memory errors.'
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#servingerrorbudgetburn
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#servingerrorbudgetburn
       # Alert: a model fails requests slowly but steadily (3x the allowed error ratio over a day), not yet bad enough to page.
       - alert: ServingErrorBudgetBurn
         expr: |2
@@ -194,7 +194,7 @@ groups:
           summary: Model {{ $labels.model_name }} in {{ $labels.namespace }} slowly burns its error budget
           description: '{{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} ended with an engine error over the last day, at least 3 times the share the success target allows. Not yet a page, but the monthly budget will be gone within about 10 days. Check the pod logs.'
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#servingerrorbudgetburn
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#servingerrorbudgetburn
 
       # Alert: a model's first token is too slow for too many requests.
       - alert: VllmTtftSlo
@@ -208,7 +208,7 @@ groups:
           summary: Model {{ $labels.model_name }} in {{ $labels.namespace }} is slow to start answering
           description: Only {{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} got their first token within 2.5 seconds in the last 30 minutes (target 95%). Look for a queue (VllmSaturated), long prompts, or too few replicas.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmttftslo
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmttftslo
 
       # Alert: a model generates tokens too slowly for too many requests.
       - alert: VllmInterTokenLatencySlo
@@ -222,7 +222,7 @@ groups:
           summary: Model {{ $labels.model_name }} in {{ $labels.namespace }} streams answers slowly
           description: Only {{ $value | humanizePercentage }} of the tokens of model {{ $labels.model_name }} in {{ $labels.namespace }} came within 0.1 seconds of the previous token in the last 30 minutes (target 95%). The GPU is overloaded by too many parallel requests; add replicas or lower max concurrency.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmintertokenlatencyslo
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmintertokenlatencyslo
 
       # Alert: an llm-d router (endpoint picker) has no ready model server to send requests to.
       - alert: LlmdEppNoReadyEndpoints
@@ -236,7 +236,7 @@ groups:
           summary: llm-d pool {{ $labels.name }} in {{ $labels.namespace }} has no ready endpoints
           description: The router of InferencePool {{ $labels.name }} in {{ $labels.namespace }} sees no ready model server, so every request to it fails. Check that the engine pods are Ready and match the pool selector.
           dashboard: /d/serving-platform/serving-platform?var-llmd_ns={{ $labels.namespace }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llmdeppnoreadyendpoints
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llmdeppnoreadyendpoints
 
       # Alert: the llm-d router fails requests on the server side.
       - alert: LlmdEppErrors
@@ -252,4 +252,4 @@ groups:
           summary: llm-d router in {{ $labels.namespace }} fails {{ $value | humanizePercentage }} of its requests
           description: More than 5% of the requests to the llm-d router in {{ $labels.namespace }} failed with a server-side error code in the last 10 minutes (client errors such as BadRequest are not counted). See the error codes in the router panel of the serving dashboard, then the router and engine logs.
           dashboard: /d/serving-platform/serving-platform?var-llmd_ns={{ $labels.namespace }}
-          runbook_url: https://github.com/Liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llmdepperrors
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llmdepperrors
