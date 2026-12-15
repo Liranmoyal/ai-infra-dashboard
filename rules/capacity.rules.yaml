@@ -8,7 +8,6 @@
 #   DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS (dcgm-exporter 4.x defaults)
 #   DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS (only with the dcgm-profiling overlay)
 #   DCGM_FI_DEV_CLOCKS_EVENT_REASONS (only with the dcgm-profiling overlay)
-#   vllm:kv_cache_usage_perc, vllm:num_requests_waiting, vllm:num_preemptions_total,
 #   up{job=~"vllm|llm-d"} (model pod targets, for GpuMemoryUsage)
 #   kueue_cluster_queue_nominal_quota, kueue_cluster_queue_resource_reservation,
 #   kueue_pending_workloads
@@ -104,27 +103,6 @@ groups:
               gpu:fb_used:bytes
             / on (UUID) group_left ()
               max by (UUID) (DCGM_FI_DEV_FB_CAPACITY_BYTES{job="dcgm-exporter"} > 0)
-
-      # How full is each vLLM pod's KV cache (0 to 1), and whose pod is it?
-      - record: pod:vllm_kv_cache_usage:ratio
-        expr: |2
-              max by (namespace, pod, model_name) (vllm:kv_cache_usage_perc)
-            * on (namespace) group_left (client)
-              (
-                  topk by (namespace) (1, namespace:client:info)
-                or on (namespace)
-                  label_replace(group by (namespace) (vllm:kv_cache_usage_perc), "client", "unattributed", "", "")
-              )
-
-      # Is each vLLM pod really saturated: requests waiting, or preemptions in the last 5 minutes?
-      # A full KV cache alone is normal (vLLM fills it under concurrency).
-      - record: pod:vllm_saturated:info
-        expr: |
-          group by (namespace, pod, model_name) (
-              sum by (namespace, pod, model_name) (vllm:num_requests_waiting) > 0
-            or
-              sum by (namespace, pod, model_name) (increase(vllm:num_preemptions_total[5m])) > 0
-          )
 
       # How hot is each GPU, as a share of the temperature where it starts to slow down?
       # A GPU that leaves the slowdown field blank (no series; newer GPUs report the
@@ -317,21 +295,6 @@ groups:
           summary: GPU {{ $labels.UUID }} memory is {{ $value | humanizePercentage }} full
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), has {{ $value | humanizePercentage }} of its memory in use, at or above the warning level.{{ if eq $labels.workload_type "workbench" }} Workbench frameworks such as TensorFlow reserve most GPU memory at start, so this alone is not a problem.{{ end }}
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
-
-      # Alert: a vLLM pod is saturated: KV cache almost full and requests wait or get preempted.
-      - alert: VllmSaturated
-        expr: |2
-              pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:critical:ratio
-            and on (namespace, pod, model_name)
-              pod:vllm_saturated:info
-        for: 10m
-        labels:
-          severity: critical
-          layer: serving
-        annotations:
-          summary: vLLM pod {{ $labels.namespace }}/{{ $labels.pod }} is saturated
-          description: Model {{ $labels.model_name }} in {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}) has its KV cache {{ $value | humanizePercentage }} full and requests waiting or preempted. Users see slow answers. Add replicas or lower max concurrency.
-          dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}&var-vllm_pod={{ $labels.pod }}
 
       # Alert: a GPU slows its clocks because of a hardware fault or power brake.
       # Quiet unless the dcgm-profiling overlay exports DCGM_FI_DEV_CLOCKS_EVENT_REASONS.

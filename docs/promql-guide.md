@@ -1193,51 +1193,6 @@ Labels out: all DCGM labels.
 
 Pitfalls: vLLM fills most memory on purpose; GpuMemoryUsage leaves vLLM pods out.
 
-### `pod:vllm_kv_cache_usage:ratio`
-
-Recording rule. How full is each vLLM pod's KV cache (0 to 1), and whose pod is it?
-
-```promql
-  max by (namespace, pod, model_name) (vllm:kv_cache_usage_perc)
-* on (namespace) group_left (client)
-  (
-      topk by (namespace) (1, namespace:client:info)
-    or on (namespace)
-      label_replace(group by (namespace) (vllm:kv_cache_usage_perc), "client", "unattributed", "", "")
-  )
-```
-
-How it works:
-
-- `max by (namespace, pod, model_name) (vllm:kv_cache_usage_perc)`: 0 to 1 despite the name.
-- `* on (namespace) group_left (client) (namespace:client:info or ... "unattributed")`: owner.
-
-Labels out: namespace, pod, model_name, client.
-
-Pitfalls: Full under concurrency is normal; see pod:vllm_saturated:info.
-
-### `pod:vllm_saturated:info`
-
-Recording rule. Is each vLLM pod really saturated: requests waiting, or preemptions in the last 5 minutes?
-
-```promql
-group by (namespace, pod, model_name) (
-    sum by (namespace, pod, model_name) (vllm:num_requests_waiting) > 0
-  or
-    sum by (namespace, pod, model_name) (increase(vllm:num_preemptions_total[5m])) > 0
-)
-```
-
-How it works:
-
-- `sum by (...) (vllm:num_requests_waiting) > 0`: requests wait,
-- `or sum by (...) (increase(vllm:num_preemptions_total[5m])) > 0`: or requests were preempted.
-- `group by (...)`: value 1.
-
-Labels out: namespace, pod, model_name.
-
-Pitfalls: The real saturation signal; KV usage alone is not.
-
 ### `gpu:temperature_to_slowdown:ratio`
 
 Recording rule. How hot is each GPU, as a share of the temperature where it starts to slow down?
@@ -1495,26 +1450,6 @@ How it works:
 Labels out: DCGM labels plus namespace, pod, client, workload_type, model.
 
 Pitfalls: vLLM reserves memory by design. A non-vLLM runtime that carries prometheus.io annotations is a vllm-job target and is left out too.
-
-### `VllmSaturated`
-
-Alert (critical). Alert: a vLLM pod is saturated: KV cache almost full and requests wait or get preempted.
-
-```promql
-  pod:vllm_kv_cache_usage:ratio >= on () group_left () capacity:critical:ratio
-and on (namespace, pod, model_name)
-  pod:vllm_saturated:info
-```
-
-Fires after the condition holds for 10m.
-
-How it works:
-
-- `pod:vllm_kv_cache_usage:ratio >= critical` `and on (...) pod:vllm_saturated:info`. `for: 10m`.
-
-Labels out: namespace, pod, model_name, client.
-
-Pitfalls: KV high alone does not alert (normal under load); the serving dashboard shows KV cache usage per pod.
 
 ### `GpuClockThrottle`
 
@@ -1838,14 +1773,32 @@ Pitfalls: Fires for 10 minutes after a single failure. B's numbers come through 
 
 ### `VllmMetricsMissing`
 
-Alert (warning). Alert: a Ready model pod has had no successful metrics scrape for 10 minutes.
+Alert (warning). Alert: a Ready model pod has had no serving metrics for 10 minutes.
 
 ```promql
-    up{job=~"vllm|llm-d|llm-d-epp"} == 0
+    (
+        up{job=~"vllm|llm-d|llm-d-epp"} == 0
+      or
+          group by (namespace, pod, node) (
+                kube_pod_info{job="kube-state-metrics"}
+              and on (namespace, pod)
+                group by (namespace, pod) (
+                    kube_pod_labels{job="kube-state-metrics", label_serving_kserve_io_inferenceservice!=""}
+                  or
+                    kube_pod_labels{job="kube-state-metrics", label_app_kubernetes_io_part_of="llminferenceservice"}
+                )
+              and on (namespace, pod)
+                group by (namespace, pod) (kube_pod_container_info{job="kube-state-metrics", image=~"(?i).*(vllm|llm-d).*"})
+              and on (namespace, pod)
+                kube_pod_container_resource_requests{job="kube-state-metrics", resource="nvidia_com_gpu"} > 0
+          )
+        unless on (namespace, pod)
+          group by (namespace, pod) (up{job=~"vllm|llm-d"})
+    )
   and on (namespace, pod)
     kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 1
   and on (namespace, pod)
-    time() - kube_pod_start_time{job="kube-state-metrics"} > 900
+    time() - kube_pod_status_ready_time{job="kube-state-metrics"} > 300
 unless on (node)
   node:gpu_maintenance:info
 ```
@@ -1854,11 +1807,13 @@ Fires after the condition holds for 10m.
 
 How it works:
 
-- `up{job="vllm"} == 0` `and on (namespace, pod)` Ready `and` older than 15 minutes (`time() - kube_pod_start_time > 900`), `unless on (node) node:gpu_maintenance:info`. `for: 10m`.
+- `up{job=~"vllm|llm-d|llm-d-epp"} == 0`: the scrape fails,
+- `or` a vLLM or llm-d pod known from kube-state-metrics (KServe or llm-d label, a vllm or llm-d image, a GPU request) `unless on (namespace, pod)` it has an `up` series: service discovery never found it.
+- `and on (namespace, pod)` Ready for more than 5 minutes (`time() - kube_pod_status_ready_time > 300`; readiness gates on the model being loaded), `unless on (node) node:gpu_maintenance:info`. `for: 10m`.
 
-Labels out: job, instance, namespace, pod, node.
+Labels out: up case: job, instance, namespace, pod, node; no-up case: namespace, pod, node.
 
-Pitfalls: The vllm job scrapes every KServe runtime pod.
+Pitfalls: The image regex is a PARAM: a vLLM runtime image without vllm or llm-d in its name is only covered while it has an up series. Triton and other runtimes are left out of the no-up case.
 
 ### `KueueMetricsMissing`
 
@@ -1930,6 +1885,429 @@ How it works:
 Labels out: none.
 
 Pitfalls: Route to a dead man's switch; its silence means Prometheus A or the alert path is down.
+
+## serving.rules.yaml
+
+### `serving:slo:ratio`
+
+Recording rule. What share of finished requests must end without an engine error? 99%.
+
+```promql
+vector(0.99)
+```
+
+How it works:
+
+- `vector(0.99)`: the success target of served requests; the error budget is `1 - this`.
+
+Labels out: none.
+
+Pitfalls: One constant for every model. Change it here only.
+
+### `serving:latency_slo:ratio`
+
+Recording rule. What share of requests must meet a latency target (first token under 2.5 s, gap between tokens under 0.1 s)? 95%.
+
+```promql
+vector(0.95)
+```
+
+How it works:
+
+- `vector(0.95)`: the share of requests that must meet the first-token and inter-token targets.
+
+Labels out: none.
+
+Pitfalls: The time targets (2.5 s, 0.1 s) are the `le` literals in the two *_good records.
+
+### `pod:vllm_queued:count`
+
+Recording rule. How many requests wait for capacity in each vLLM pod, and whose pod is it?
+
+```promql
+  sum by (namespace, pod, model_name) (vllm:num_requests_waiting_by_reason{reason="capacity"})
+* on (namespace) group_left (client)
+  (
+      topk by (namespace) (1, namespace:client:info)
+    or on (namespace)
+      label_replace(group by (namespace) (vllm:num_requests_waiting_by_reason), "client", "unattributed", "", "")
+  )
+```
+
+How it works:
+
+- `sum by (...) (vllm:num_requests_waiting_by_reason{reason="capacity"})`: requests waiting for capacity.
+- `* on (namespace) group_left (client) (namespace:client:info or ... "unattributed")`: owner.
+
+Labels out: namespace, pod, model_name, client.
+
+Pitfalls: reason="deferred" (held back on purpose) is left out.
+
+### `serving:request_errors:ratio_rate5m`
+
+Recording rule. What share of finished requests of each model ended with an engine error in the last 5 minutes?
+
+```promql
+  sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[5m]))
+/
+  sum by (namespace, model_name) (rate(vllm:request_success_total[5m]))
+```
+
+How it works:
+
+- `sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[5m]))` over `sum by (namespace, model_name) (rate(vllm:request_success_total[5m]))`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Empty without traffic. Aborts (client left) count as finished, not as errors.
+
+### `serving:request_errors:ratio_rate30m`
+
+Recording rule. What share of finished requests of each model ended with an engine error in the last 30 minutes?
+
+```promql
+  sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[30m]))
+/
+  sum by (namespace, model_name) (rate(vllm:request_success_total[30m]))
+```
+
+How it works:
+
+- `sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[30m]))` over `sum by (namespace, model_name) (rate(vllm:request_success_total[30m]))`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Empty without traffic. Aborts (client left) count as finished, not as errors.
+
+### `serving:request_errors:ratio_rate1h`
+
+Recording rule. What share of finished requests of each model ended with an engine error in the last hour?
+
+```promql
+  sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[1h]))
+/
+  sum by (namespace, model_name) (rate(vllm:request_success_total[1h]))
+```
+
+How it works:
+
+- `sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[1h]))` over `sum by (namespace, model_name) (rate(vllm:request_success_total[1h]))`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Empty without traffic. Aborts (client left) count as finished, not as errors.
+
+### `serving:request_errors:ratio_rate2h`
+
+Recording rule. What share of finished requests of each model ended with an engine error in the last 2 hours?
+
+```promql
+  sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[2h]))
+/
+  sum by (namespace, model_name) (rate(vllm:request_success_total[2h]))
+```
+
+How it works:
+
+- `sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[2h]))` over `sum by (namespace, model_name) (rate(vllm:request_success_total[2h]))`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Empty without traffic. Aborts (client left) count as finished, not as errors.
+
+### `serving:request_errors:ratio_rate6h`
+
+Recording rule. What share of finished requests of each model ended with an engine error in the last 6 hours?
+
+```promql
+  sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[6h]))
+/
+  sum by (namespace, model_name) (rate(vllm:request_success_total[6h]))
+```
+
+How it works:
+
+- `sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[6h]))` over `sum by (namespace, model_name) (rate(vllm:request_success_total[6h]))`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Empty without traffic. Aborts (client left) count as finished, not as errors.
+
+### `serving:request_errors:ratio_rate1d`
+
+Recording rule. What share of finished requests of each model ended with an engine error in the last day?
+
+```promql
+  sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[1d]))
+/
+  sum by (namespace, model_name) (rate(vllm:request_success_total[1d]))
+```
+
+How it works:
+
+- `sum by (namespace, model_name) (rate(vllm:request_success_total{finished_reason="error"}[1d]))` over `sum by (namespace, model_name) (rate(vllm:request_success_total[1d]))`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Empty without traffic. Aborts (client left) count as finished, not as errors.
+
+### `serving:requests_finished:increase1h`
+
+Recording rule. How many requests did each model finish in the last hour? The burn alerts need 20, so a single error on a quiet model does not page.
+
+```promql
+sum by (namespace, model_name) (increase(vllm:request_success_total[1h]))
+```
+
+How it works:
+
+- `sum by (namespace, model_name) (increase(vllm:request_success_total[1h]))`: all finished reasons.
+
+Labels out: namespace, model_name.
+
+Pitfalls: The burn alerts need 20 requests, so a quiet model cannot page on one error.
+
+### `serving:error_burn_page:ratio`
+
+Recording rule. Which models burn the error budget fast enough to page, and at what error ratio?
+
+```promql
+    (
+      (
+          serving:request_errors:ratio_rate1h > on () group_left () (14.4 * (1 - serving:slo:ratio))
+        and
+          serving:request_errors:ratio_rate5m > on () group_left () (14.4 * (1 - serving:slo:ratio))
+      )
+    or
+      (
+          serving:request_errors:ratio_rate6h > on () group_left () (6 * (1 - serving:slo:ratio))
+        and
+          serving:request_errors:ratio_rate30m > on () group_left () (6 * (1 - serving:slo:ratio))
+      )
+    )
+and on (namespace, model_name)
+  serving:requests_finished:increase1h >= 20
+```
+
+How it works:
+
+- 1h and 5m error ratios both above 14.4 times the budget, `or` 6h and 30m both above 6 times (Google SRE workbook).
+- `and on (namespace, model_name) serving:requests_finished:increase1h >= 20`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: The value is the ratio of the first window pair that matched.
+
+### `serving:ttft_good:ratio_rate30m`
+
+Recording rule. What share of requests of each model got their first token within 2.5 seconds in the last 30 minutes?
+
+```promql
+  sum by (namespace, model_name) (rate(vllm:time_to_first_token_seconds_bucket{le="2.5"}[30m]))
+/
+  (sum by (namespace, model_name) (rate(vllm:time_to_first_token_seconds_bucket{le="+Inf"}[30m])) > 20 / 1800)
+```
+
+How it works:
+
+- `rate(..._bucket{le="2.5"}[30m])` over `rate(..._bucket{le="+Inf"}[30m])`, per model.
+- The denominator is kept only above 20 requests in 30 minutes, so an idle model has no value.
+
+Labels out: namespace, model_name.
+
+Pitfalls: The `le` literal must exist in the histogram; 2.5 does in vLLM 0.35.
+
+### `serving:itl_good:ratio_rate30m`
+
+Recording rule. What share of generated tokens of each model came within 0.1 seconds of the previous one in the last 30 minutes?
+
+```promql
+  sum by (namespace, model_name) (rate(vllm:inter_token_latency_seconds_bucket{le="0.1"}[30m]))
+/
+  (sum by (namespace, model_name) (rate(vllm:inter_token_latency_seconds_bucket{le="+Inf"}[30m])) > 20 / 1800)
+```
+
+How it works:
+
+- Same as the first-token record on `vllm:inter_token_latency_seconds_bucket` with `le="0.1"`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Counts tokens, not requests.
+
+### `llmd:epp_errors:ratio_rate10m`
+
+Recording rule. What share of the llm-d router's requests failed on the server side in the last 10 minutes?
+
+```promql
+  sum by (namespace) (rate(llm_d_epp_request_error_total{error_code!~"BadRequest|BadConfiguration"}[10m]))
+/
+  (sum by (namespace) (rate(llm_d_epp_request_total[10m])) > 0)
+```
+
+How it works:
+
+- `sum by (namespace) (rate(llm_d_epp_request_error_total{error_code!~"BadRequest|BadConfiguration"}[10m]))` over `sum by (namespace) (rate(llm_d_epp_request_total[10m]))`.
+
+Labels out: namespace.
+
+Pitfalls: Client errors are out of the numerator only; model_name labels are summed away.
+
+### `VllmSaturated`
+
+Alert (critical). Alert: requests wait for capacity in a vLLM pod, whatever the KV cache level.
+
+```promql
+pod:vllm_queued:count > 0
+```
+
+Fires after the condition holds for 10m.
+
+How it works:
+
+- `pod:vllm_queued:count > 0`. `for: 10m`.
+
+Labels out: namespace, pod, model_name, client.
+
+Pitfalls: Fires at any KV cache level (a queue at 60% KV is a queue). A full KV cache alone does not alert; the serving dashboard shows it.
+
+### `VllmPreempting`
+
+Alert (warning). Alert: vLLM keeps preempting requests (evicting them from the KV cache to recompute later).
+
+```promql
+sum by (namespace, pod, model_name) (rate(vllm:num_preemptions_total[5m])) > 0
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `sum by (...) (rate(vllm:num_preemptions_total[5m])) > 0`. `for: 15m`.
+
+Labels out: namespace, pod, model_name.
+
+Pitfalls: A single preemption burst is quiet; it must recur for 15 minutes.
+
+### `ServingErrorBudgetBurn`
+
+Alert (critical). Alert: a model fails requests so fast that its 99% success target is gone within days (page), or within a week (ticket).
+
+```promql
+serving:error_burn_page:ratio
+```
+
+Fires after the condition holds for 2m.
+
+How it works:
+
+- Critical: `serving:error_burn_page:ratio`. `for: 2m`.
+- Warning: 1d and 2h error ratios both above 3 times the budget, 20 requests in the last hour, `unless on (namespace, model_name)` the critical condition. `for: 15m`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: finished_reason="abort" (client left) is not an error.
+
+### `ServingErrorBudgetBurn`
+
+Alert (warning). Alert: a model fails requests slowly but steadily (3x the allowed error ratio over a day), not yet bad enough to page.
+
+```promql
+    (
+        serving:request_errors:ratio_rate1d > on () group_left () (3 * (1 - serving:slo:ratio))
+      and
+        serving:request_errors:ratio_rate2h > on () group_left () (3 * (1 - serving:slo:ratio))
+    )
+  and on (namespace, model_name)
+    serving:requests_finished:increase1h >= 20
+unless on (namespace, model_name)
+  serving:error_burn_page:ratio
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- Critical: `serving:error_burn_page:ratio`. `for: 2m`.
+- Warning: 1d and 2h error ratios both above 3 times the budget, 20 requests in the last hour, `unless on (namespace, model_name)` the critical condition. `for: 15m`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: finished_reason="abort" (client left) is not an error.
+
+### `VllmTtftSlo`
+
+Alert (warning). Alert: a model's first token is too slow for too many requests.
+
+```promql
+serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Quiet for a model with under 20 requests in 30 minutes.
+
+### `VllmInterTokenLatencySlo`
+
+Alert (warning). Alert: a model generates tokens too slowly for too many requests.
+
+```promql
+serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`.
+
+Labels out: namespace, model_name.
+
+Pitfalls: Quiet for a model that generates almost no tokens.
+
+### `LlmdEppNoReadyEndpoints`
+
+Alert (critical). Alert: an llm-d router (endpoint picker) has no ready model server to send requests to.
+
+```promql
+max by (namespace, name) (llm_d_epp_ready_endpoints) == 0
+```
+
+Fires after the condition holds for 2m.
+
+How it works:
+
+- `max by (namespace, name) (llm_d_epp_ready_endpoints) == 0`. `for: 2m`.
+
+Labels out: namespace, name.
+
+Pitfalls: A router that is down has no series; VllmMetricsMissing covers that.
+
+### `LlmdEppErrors`
+
+Alert (warning). Alert: the llm-d router fails requests on the server side.
+
+```promql
+  llmd:epp_errors:ratio_rate10m > 0.05
+and
+  sum by (namespace) (rate(llm_d_epp_request_total[10m])) > 0.1
+```
+
+Fires after the condition holds for 10m.
+
+How it works:
+
+- `llmd:epp_errors:ratio_rate10m > 0.05` `and` more than 0.1 requests per second. `for: 10m`.
+
+Labels out: namespace.
+
+Pitfalls: BadRequest and BadConfiguration are client errors and never count.
 
 ## alerts.rules.yaml
 
@@ -2223,7 +2601,8 @@ To change one: edit its `vector(...)`, run `make check` (the tests in `rules/tes
 | KueueClientBlocked | - | 30m | A team waiting half an hour is blocked. |
 | KueueQuotaIdle | 2h | - | As GpuFleetFullButIdle. |
 | GpuMemoryUsage | 15m | 15m | Memory peaks during a step are normal. |
-| VllmSaturated | - | 10m | Waiting or preempted requests for 10 minutes hurt users. |
+| VllmSaturated | - | 10m | Requests waiting for capacity for 10 minutes hurt users. |
+| VllmPreempting | 15m | - | One preemption burst is normal; preemption in every window is not. |
 | GpuTemperature | 10m | 5m | Close to slowdown needs action fast. |
 | GpuClockThrottle | 5m | 5m | A fault reason that stays is not a blip. |
 | PrometheusStorage | 30m | 15m | Disk fills slowly; near full, act fast. |
@@ -2302,7 +2681,7 @@ problem. Tests are in `rules/tests/`.
 | GPU at its power limit | SW power cap under load is normal | Clock event reasons HW slowdown, power brake, thermal | GpuClockThrottle; test `test_temperature_and_clock_throttle` (power cap stays quiet) |
 | GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature, quiet when GpuClockThrottle fires; test `test_temperature_and_clock_throttle` |
 | Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
-| KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated (KV high alone: dashboard only); test `test_vllm_kv_cache_needs_waiting_or_preemption` |
+| KV cache usage high | vLLM fills the cache under concurrency | Requests waiting for capacity, or preemptions | VllmSaturated (queue) and VllmPreempting, each on its own; KV high alone: dashboard only; test `test_vllm_queue_and_preemption_are_independent_signals` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
 | XID error | XIDs 13, 31, 43, 45, 137 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
 | Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod unschedulable 15m while pods outside Kueue hold GPUs (an image pull does not count) | KueueReservedNotAllocated; tests `test_kueue_reserved_not_allocated_only_unschedulable`, `test_kueue_reserved_not_allocated_needs_a_non_kueue_holder` (health) |

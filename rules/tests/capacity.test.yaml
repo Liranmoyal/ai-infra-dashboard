@@ -194,36 +194,6 @@ tests:
           - labels: '{severity="warning", UUID="fwb", pod="nb-0", client="c1"}'
             value: 1
 
-  - name: test_vllm_kv_cache_needs_waiting_or_preemption
-    interval: 1m
-    input_series:
-      - series: 'namespace:client:info{namespace="ns", client="team", attribution_source="label"}'
-        values: '1x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k75", model_name="m"}'
-        values: '0.75x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k85", model_name="m"}'
-        values: '0.85x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="k95", model_name="m"}'
-        values: '0.95x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="kwait", model_name="m"}'
-        values: '0.95x20'
-      - series: 'vllm:kv_cache_usage_perc{namespace="ns", pod="kpreempt", model_name="m"}'
-        values: '0.95x20'
-      - series: 'vllm:num_requests_waiting{namespace="ns", pod="k95", model_name="m"}'
-        values: '0x20'
-      - series: 'vllm:num_requests_waiting{namespace="ns", pod="kwait", model_name="m"}'
-        values: '2x20'
-      - series: 'vllm:num_preemptions_total{namespace="ns", pod="kpreempt", model_name="m"}'
-        values: '0+1x20'
-    promql_expr_test:
-      - expr: count by (alertname, severity, pod, client) (ALERTS{alertstate="firing", alertname=~"Vllm.*"})
-        eval_time: 11m
-        exp_samples:
-          - labels: '{alertname="VllmSaturated", severity="critical", pod="kwait", client="team"}'
-            value: 1
-          - labels: '{alertname="VllmSaturated", severity="critical", pod="kpreempt", client="team"}'
-            value: 1
-
   - name: test_temperature_and_clock_throttle
     interval: 1m
     input_series:

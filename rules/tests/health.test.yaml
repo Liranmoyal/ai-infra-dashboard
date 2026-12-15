@@ -93,8 +93,8 @@ tests:
   - name: test_vllm_metrics_missing_grace_and_maintenance
     interval: 1m
     input_series:
-      # p-old: Ready, 1 hour old, scrape failing: alerts. p-young: started 5
-      # minutes before the scrape failed (loading): quiet until 15 minutes old.
+      # p-old: Ready, 1 hour old, scrape failing: alerts. p-young: Ready 1
+      # minute before the scrape failed: quiet until Ready for 5 minutes, then the 10m for.
       # p-maint: on a node in maintenance: quiet. p-notready: quiet.
       - series: 'up{job="vllm", namespace="ns", pod="p-old", node="n1"}'
         values: '0x30'
@@ -112,13 +112,13 @@ tests:
         values: '1x30'
       - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-notready", condition="true"}'
         values: '0x30'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-old"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-old"}'
         values: '-3600x30'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-young"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-young"}'
         values: '60x30'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-maint"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-maint"}'
         values: '-3600x30'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p-notready"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-notready"}'
         values: '-3600x30'
       - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n2"}'
         values: '1x30'
@@ -153,11 +153,11 @@ tests:
         values: '1x20'
       - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ok", pod="qwen-llmd-kserve-1", condition="true"}'
         values: '1x20'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-795d6c89c5-fffrn"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-795d6c89c5-fffrn"}'
         values: '-3600x20'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="aid-llmd", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx"}'
         values: '-3600x20'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ok", pod="qwen-llmd-kserve-1"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ok", pod="qwen-llmd-kserve-1"}'
         values: '-3600x20'
     promql_expr_test:
       - expr: count by (job, pod) (ALERTS{alertstate="firing", alertname="VllmMetricsMissing"})
@@ -166,6 +166,93 @@ tests:
           - labels: '{job="llm-d", pod="qwen-llmd-kserve-795d6c89c5-fffrn"}'
             value: 1
           - labels: '{job="llm-d-epp", pod="qwen-llmd-kserve-router-scheduler-7ccb8f5df-nswbx"}'
+            value: 1
+
+  # A Ready model pod with no `up` series at all (service discovery never found it) alerts
+  # too, when it is a vLLM or llm-d pod with a GPU. p-scraped has a healthy target, p-triton is
+  # not a vLLM image, p-cpu holds no GPU, p-young was Ready for 4 minutes: all quiet.
+  - name: test_vllm_metrics_missing_pod_without_up_series
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-noup", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-noup", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-noup", container="main", image="quay.io/modh/vllm:rhoai-3.5"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-noup", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-noup", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-noup"}'
+        values: '-3600x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-llmd", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-llmd", label_app_kubernetes_io_part_of="llminferenceservice"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-llmd", container="main", image="registry.example/llm-d-cuda:1"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-llmd", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-llmd", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-llmd"}'
+        values: '-3600x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-scraped", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-scraped", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-scraped", container="main", image="quay.io/modh/vllm:rhoai-3.5"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-scraped", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-scraped", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-scraped"}'
+        values: '-3600x30'
+      - series: 'up{job="vllm", namespace="ns", pod="p-scraped", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-triton", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-triton", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-triton", container="main", image="nvcr.io/nvidia/tritonserver:25.01"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-triton", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-triton", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-triton"}'
+        values: '-3600x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-cpu", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-cpu", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-cpu", container="main", image="quay.io/modh/vllm:cpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-cpu", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-cpu"}'
+        values: '-3600x30'
+      - series: 'kube_pod_info{job="kube-state-metrics", namespace="ns", pod="p-young", node="n1"}'
+        values: '1x30'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns", pod="p-young", label_serving_kserve_io_inferenceservice="m"}'
+        values: '1x30'
+      - series: 'kube_pod_container_info{job="kube-state-metrics", namespace="ns", pod="p-young", container="main", image="quay.io/modh/vllm:rhoai-3.5"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns", pod="p-young", container="main", resource="nvidia_com_gpu"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p-young", condition="true"}'
+        values: '1x30'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p-young"}'
+        values: '1200x30'
+    promql_expr_test:
+      - expr: count by (pod) (ALERTS{alertstate="firing", alertname="VllmMetricsMissing"})
+        eval_time: 22m
+        exp_samples:
+          - labels: '{pod="p-noup"}'
+            value: 1
+          - labels: '{pod="p-llmd"}'
             value: 1
 
   - name: test_kueue_metrics_missing
@@ -310,7 +397,7 @@ tests:
         values: '0x800'
       - series: 'kube_pod_status_ready{job="kube-state-metrics", namespace="ns", pod="p1", condition="true"}'
         values: '1x800'
-      - series: 'kube_pod_start_time{job="kube-state-metrics", namespace="ns", pod="p1"}'
+      - series: 'kube_pod_status_ready_time{job="kube-state-metrics", namespace="ns", pod="p1"}'
         values: '-3600x800'
     promql_expr_test:
       - expr: node:gpu_maintenance:info
