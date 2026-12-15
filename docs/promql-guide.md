@@ -1577,7 +1577,7 @@ Fires after the condition holds for 5m.
 How it works:
 
 - `gpu:temperature_to_slowdown:ratio >=` the level (critical `for: 5m`; warning `unless` critical, `for: 10m`), joined to gpu:owner:info.
-- The warning also `unless on (UUID) ALERTS{alertname="GpuClockThrottle", alertstate="firing"}`: the throttle alert already explains it.
+- Nothing masks it in the rule; a critical GpuClockThrottle on the same UUID inhibits it in Alertmanager.
 
 Labels out: DCGM labels plus owner labels.
 
@@ -1585,18 +1585,16 @@ Pitfalls: Hot under load is normal; the slowdown margin is what counts.
 
 ### `GpuTemperature`
 
-Alert (warning). Alert: a GPU runs hot (quiet when the GPU already reports a throttle alert).
+Alert (warning). Alert: a GPU runs hot. Never masked by another alert; a critical throttle on the
 
 ```promql
-    (
-        gpu:temperature_to_slowdown:ratio >= on () group_left () capacity:warning:ratio
-      unless
-        gpu:temperature_to_slowdown:ratio >= on () group_left () capacity:critical:ratio
-    )
-  * on (UUID) group_left (namespace, pod, client, workload_type, model)
-    topk by (UUID) (1, gpu:owner:info)
-unless on (UUID)
-  ALERTS{alertname="GpuClockThrottle",alertstate="firing"}
+  (
+      gpu:temperature_to_slowdown:ratio >= on () group_left () capacity:warning:ratio
+    unless
+      gpu:temperature_to_slowdown:ratio >= on () group_left () capacity:critical:ratio
+  )
+* on (UUID) group_left (namespace, pod, client, workload_type, model)
+  topk by (UUID) (1, gpu:owner:info)
 ```
 
 Fires after the condition holds for 10m.
@@ -1604,7 +1602,7 @@ Fires after the condition holds for 10m.
 How it works:
 
 - `gpu:temperature_to_slowdown:ratio >=` the level (critical `for: 5m`; warning `unless` critical, `for: 10m`), joined to gpu:owner:info.
-- The warning also `unless on (UUID) ALERTS{alertname="GpuClockThrottle", alertstate="firing"}`: the throttle alert already explains it.
+- Nothing masks it in the rule; a critical GpuClockThrottle on the same UUID inhibits it in Alertmanager.
 
 Labels out: DCGM labels plus owner labels.
 
@@ -2086,7 +2084,7 @@ Pitfalls: The same code repeating is not seen again (no counter exists by defaul
 
 ### `GpuXidApplication`
 
-Alert (warning). Alert: a GPU reported an XID caused by the application (13, 31, 43, 45, 137).
+Alert (warning). Alert: a GPU reported an XID that hits one application (13, 31, 43, 45, 94, 109, 137).
 
 ```promql
   (
@@ -2098,6 +2096,10 @@ Alert (warning). Alert: a GPU reported an XID caused by the application (13, 31,
     or
       gpu:xid_new:code == 45
     or
+      gpu:xid_new:code == 94
+    or
+      gpu:xid_new:code == 109
+    or
       gpu:xid_new:code == 137
   )
 * on (UUID) group_left (client, workload_type, model)
@@ -2106,16 +2108,16 @@ Alert (warning). Alert: a GPU reported an XID caused by the application (13, 31,
 
 How it works:
 
-- `gpu:xid_new:code == 13 or ... == 137`: a new application XID (13, 31, 43, 45, 137).
+- `gpu:xid_new:code == 13 or ... == 137`: a new application XID (13, 31, 43, 45, 94, 109, 137).
 - `* on (UUID) group_left (client, workload_type, model) gpu:owner:info`: who uses the GPU.
 
 Labels out: DCGM labels plus client, workload_type, model.
 
-Pitfalls: Warning, not critical: the workload caused it and the GPU is fine.
+Pitfalls: Warning, not critical: one application is affected. 94 (contained ECC, NVIDIA action RESTART_APP) and 109 (evaluate with 154) want a GPU reset when convenient; a hardware XID on the same GPU inhibits this alert.
 
 ### `GpuXidHardware`
 
-Alert (critical). Alert: a GPU reported a hardware or driver XID (every code except 13, 31, 43, 45, 137).
+Alert (critical). Alert: a GPU reported a hardware or driver XID (every code except the application
 
 ```promql
   gpu:xid_new:code
@@ -2129,17 +2131,25 @@ unless
     or
       gpu:xid_new:code == 45
     or
+      gpu:xid_new:code == 94
+    or
+      gpu:xid_new:code == 109
+    or
       gpu:xid_new:code == 137
+    or
+      gpu:xid_new:code == 108
+    or
+      gpu:xid_new:code == 147
   )
 ```
 
 How it works:
 
-- `gpu:xid_new:code unless (... == 13 or ... == 137)`: every other new code, so an unknown code counts as hardware.
+- `gpu:xid_new:code unless (... == 13 or ... == 137 or ... == 108 or ... == 147)`: every other new code, so an unknown code counts as hardware. 108 and 147 are IGNORE in NVIDIA's catalog and never alert.
 
 Labels out: all DCGM labels.
 
-Pitfalls: Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 94, 95, 119, 120, and on Blackwell 144-150 (NVLink5, replacing 74), 154, 155.
+Pitfalls: Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 95, 119, 120, 140, and on Blackwell 144-150 except 147 (NVLink5, replacing 74), 154, 155.
 
 ### `GpuFabricManagerDown`
 
@@ -2161,6 +2171,162 @@ How it works:
 Labels out: node, hostname.
 
 Pitfalls: Needs DCGM_FI_DEV_FABRIC_MANAGER_STATUS from the dcgm-profiling overlay; without it, no series and no alert. Status 1 (not started) is expected for a few minutes after boot.
+
+### `GpuMissingFromNode`
+
+Alert (critical). Alert: a node lost a GPU: capacity above allocatable.
+
+```promql
+  (
+      kube_node_status_capacity{job="kube-state-metrics", resource="nvidia_com_gpu"}
+    - on (node)
+      kube_node_status_allocatable{job="kube-state-metrics", resource="nvidia_com_gpu"}
+  ) > 0
+unless on (node)
+  node:gpu_maintenance:info
+unless on (node)
+  (time() - kube_node_created{job="kube-state-metrics"} < 1800)
+```
+
+Fires after the condition holds for 10m.
+
+How it works:
+
+- `kube_node_status_capacity - on (node) kube_node_status_allocatable`, both `resource="nvidia_com_gpu"`, `> 0`: GPUs the device plugin keeps in the capacity but no longer offers.
+- `unless on (node) node:gpu_maintenance:info` and `unless` the node is younger than 30 minutes (`kube_node_created`). `for: 10m`.
+
+Labels out: node.
+
+Pitfalls: The value is the number of lost GPUs. Not for MIG or renamed shared GPUs (other resource names).
+
+### `GpuMissingFromMetrics`
+
+Alert (warning). Alert: fewer GPUs report DCGM metrics on a node than it has.
+
+```promql
+  (
+      kube_node_status_capacity{job="kube-state-metrics", resource="nvidia_com_gpu"}
+    - on (node)
+      (
+          count by (node) (gpu:busy:ratio)
+        or on (node)
+          (kube_node_status_capacity{job="kube-state-metrics", resource="nvidia_com_gpu"} * 0)
+      )
+  ) > 0
+unless on (node)
+  node:gpu_maintenance:info
+unless on (node)
+  (time() - kube_node_created{job="kube-state-metrics"} < 1800)
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- Capacity of `nvidia_com_gpu` minus `count by (node) (gpu:busy:ratio)`, `> 0`; a node with no GPU series counts its whole capacity (`or on (node)` the capacity times 0).
+- Same maintenance and new-node exclusions as GpuMissingFromNode. `for: 15m`.
+
+Labels out: node.
+
+Pitfalls: Wrong with MIG on (DCGM series per GPU instance). DcgmExporterDown inhibits it on the same node.
+
+### `GpuRowRemapFailed`
+
+Alert (critical). Alert: a GPU could not remap a faulty memory row.
+
+```promql
+  (DCGM_FI_DEV_ROW_REMAP_FAILED{job="dcgm-exporter"} == 1)
+* on (UUID) group_left (namespace, pod, client, workload_type, model)
+  topk by (UUID) (1, gpu:owner:info)
+```
+
+Fires after the condition holds for 5m.
+
+How it works:
+
+- `DCGM_FI_DEV_ROW_REMAP_FAILED == 1`, joined to gpu:owner:info. `for: 5m`.
+
+Labels out: DCGM labels plus owner labels.
+
+Pitfalls: 1 means no spare rows are left: replace the GPU.
+
+### `GpuRowRemapUncorrectable`
+
+Alert (warning). Alert: a GPU remapped a row because of an uncorrectable memory error in the last hour.
+
+```promql
+  (increase(DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL{job="dcgm-exporter"}[1h]) > 0)
+* on (UUID) group_left (namespace, pod, client, workload_type, model)
+  topk by (UUID) (1, gpu:owner:info)
+```
+
+How it works:
+
+- `increase(DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL[1h]) > 0`, joined to gpu:owner:info.
+
+Labels out: DCGM labels plus owner labels.
+
+Pitfalls: Resolves after an hour. The remap applies after a GPU reset.
+
+### `GpuPcieReplays`
+
+Alert (warning). Alert: a GPU has a steady rate of PCIe replays (link retries).
+
+```promql
+  (rate(DCGM_FI_DEV_PCIE_REPLAY_TOTAL{job="dcgm-exporter"}[15m]) > 0.05)
+* on (UUID) group_left (namespace, pod, client, workload_type, model)
+  topk by (UUID) (1, gpu:owner:info)
+```
+
+Fires after the condition holds for 30m.
+
+How it works:
+
+- `rate(DCGM_FI_DEV_PCIE_REPLAY_TOTAL[15m]) > 0.05`, joined to gpu:owner:info. `for: 30m`.
+
+Labels out: DCGM labels plus owner labels.
+
+Pitfalls: The 0.05 per second threshold is a tunable placeholder.
+
+### `GpuEccDoubleBit`
+
+Alert (critical). Alert: a GPU saw a double-bit (uncorrectable) ECC error in the last hour.
+
+```promql
+(
+    max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{job="dcgm-exporter"}[1h]))
+  or
+    max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_AGG_TOTAL{job="dcgm-exporter"}[1h]))
+) > 0
+```
+
+How it works:
+
+- `increase` over 1h of DCGM_FI_DEV_ECC_DBE_VOL_TOTAL or _AGG_TOTAL, `> 0`, one series per GPU.
+
+Labels out: UUID, gpu, hostname, modelName, node.
+
+Pitfalls: Quiet without the dcgm-profiling overlay (fields are off by default).
+
+### `GpuPcieLinkDegraded`
+
+Alert (warning). Alert: a GPU's PCIe link is narrower than the same model's other GPUs.
+
+```promql
+  DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter"}
+< on (modelName) group_left ()
+  max by (modelName) (DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter"})
+```
+
+Fires after the condition holds for 30m.
+
+How it works:
+
+- `DCGM_FI_DEV_PCIE_LINK_WIDTH <` the widest link of the same modelName. `for: 30m`.
+
+Labels out: DCGM labels.
+
+Pitfalls: Quiet without the overlay, and when every GPU of a model is degraded alike. Link generation is not alerted: it drops by design when a GPU idles.
 
 ### `FinalizedHourMissing`
 
@@ -2267,7 +2433,7 @@ inhibit_rules:
   - source_matchers: [alertname="KubeStateMetricsDown"]
     target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
   - source_matchers: [alertname="DcgmExporterDown"]
-    target_matchers: [alertname="GpuNodeWithoutMetrics"]
+    target_matchers: [alertname=~"GpuNodeWithoutMetrics|GpuMissingFromMetrics"]
     equal: [node]
   # A model pod without metrics: its GPU memory alert is the same incident. A guard only:
   # GpuMemoryUsage already skips vllm/llm-d scrape targets, also while their scrape fails.
@@ -2283,10 +2449,10 @@ inhibit_rules:
 
 | Layer | Capacity | Saturation | Errors / faults | Health / down | Waste / idle |
 |---|---|---|---|---|---|
-| Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle | DcgmExporterDown | GpuFleetFullButIdle |
+| Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle, GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuEccDoubleBit, GpuPcieReplays, GpuPcieLinkDegraded | DcgmExporterDown, GpuMissingFromNode, GpuMissingFromMetrics | GpuFleetFullButIdle |
 | Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked | KueueReservedNotAllocated | KueueMetricsMissing | KueueQuotaIdle |
-| Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
+| Workload / pod | GpuMemoryUsage | dashboard only: Busy per GPU, Efficiency per GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
 | Serving | dashboard only: KV cache usage per pod | VllmSaturated | dashboard only: Requests by finished reason | VllmMetricsMissing | ClientGpuIdle (workload_type inference) |
 | Client / budget | KueueQuotaUsage | KueueClientBlocked | NamespaceWithoutOwner, GpuSharedByMultiplePods, GpuResourceNotCounted | FinalizedHourMissing, FinalizedHourMissingInAgg | ClientGpuIdle, KueueQuotaIdle |
 | Monitoring | PrometheusStorage | RemoteWriteToAggFailing (pending samples) | RemoteWriteToAggFailing (failed samples), PrometheusRuleFailures | KubeStateMetricsDown, Watchdog | gap: nothing to waste |
@@ -2300,11 +2466,11 @@ problem. Tests are in `rules/tests/`.
 |---|---|---|---|
 | GPU memory ~90% full on a vLLM pod or a workbench | vLLM preallocates GPU memory for its KV cache; TensorFlow preallocates in workbenches | Requests waiting or preempted | GpuMemoryUsage skips vllm/llm-d scrape targets (also while the scrape fails) and only warns for workbenches; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (capacity) |
 | GPU at its power limit | SW power cap under load is normal | Clock event reasons HW slowdown, power brake, thermal | GpuClockThrottle; test `test_temperature_and_clock_throttle` (power cap stays quiet) |
-| GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature, quiet when GpuClockThrottle fires; test `test_temperature_and_clock_throttle` |
+| GPU hot under load | Normal while below the slowdown temperature | Share of slowdown temperature, thermal throttle | GpuTemperature (a critical throttle inhibits it in Alertmanager); test `test_temperature_and_clock_throttle` |
 | Busy from GPU_UTIL | Without profiling, busy falls back to GPU_UTIL, which overstates use | degraded="true", "approximate" in the description | ClientGpuIdle, GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle`; panel GPU models (Degraded GPUs) |
 | KV cache usage high | vLLM fills the cache under concurrency | Waiting > 0 or preemptions | VllmSaturated (KV high alone: dashboard only); test `test_vllm_kv_cache_needs_waiting_or_preemption` |
 | Exporter down, pods restarting on a node | GPU Operator driver upgrade drains the node, or it is cordoned | upgrade-failed, not done after 1h (queued upgrade-required nodes excluded), maintenance longer than 2h (silence ends) or 12h (alert) | node:gpu_maintenance:info, GpuDriverUpgradeStuck, GpuNodeMaintenanceLong; tests `test_dcgm_exporter_down_quiet_during_driver_upgrade` (alerts), `test_driver_upgrade_maintenance_and_stuck`, `test_long_cordon_silence_capped_and_alerted` (health) |
-| XID error | XIDs 13, 31, 43, 45, 137 come from the application | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); test `test_xid_alerts_by_cause` |
+| XID error | XIDs 13, 31, 43, 45, 94, 109, 137 hit one application; 108 and 147 are IGNORE in NVIDIA's catalog | Any other XID (hardware or driver) | GpuXidApplication (warning, pod), GpuXidHardware (critical, GPU); tests `test_xid_alerts_by_cause`, `test_xid_tiers_by_catalog` |
 | Kueue reserved a GPU | Kueue counts quota, not physical GPUs | Admitted pod unschedulable 15m while pods outside Kueue hold GPUs (an image pull does not count) | KueueReservedNotAllocated; tests `test_kueue_reserved_not_allocated_only_unschedulable`, `test_kueue_reserved_not_allocated_needs_a_non_kueue_holder` (health) |
 | Kueue quota full | A full quota is what a quota is for (KueueQuotaUsage only warns) | Full and reserved GPUs not busy (also with no pod running), or full with workloads waiting | KueueQuotaIdle, KueueClientBlocked; tests `test_kueue_quota_blocked_and_idle` (capacity), `test_kueue_quota_idle_with_no_running_pod` (kueue) |
 | Fleet fully allocated | Allocation is not use | Allocated at critical and busy below 30% | GpuFleetFullButIdle; test `test_fleet_capacity_and_full_but_idle` |

@@ -383,7 +383,8 @@ groups:
           description: GPU {{ $labels.gpu }} ({{ $labels.UUID }}) on {{ $labels.hostname }}, used by {{ $labels.namespace }}/{{ $labels.pod }} (client {{ $labels.client }}), is at {{ $value | humanizePercentage }} of the temperature where it slows down. Check cooling and airflow now.
           dashboard: /d/gpu-fleet/gpu-fleet?var-node={{ $labels.hostname }}&var-gpu={{ $labels.UUID }}
 
-      # Alert: a GPU runs hot (quiet when the GPU already reports a throttle alert).
+      # Alert: a GPU runs hot. Never masked by another alert; a critical throttle on the
+      # same GPU inhibits it in Alertmanager (README, inhibit rules).
       - alert: GpuTemperature
         expr: |2
               (
@@ -393,8 +394,6 @@ groups:
               )
             * on (UUID) group_left (namespace, pod, client, workload_type, model)
               topk by (UUID) (1, gpu:owner:info)
-          unless on (UUID)
-            ALERTS{alertname="GpuClockThrottle",alertstate="firing"}
         for: 10m
         labels:
           severity: warning

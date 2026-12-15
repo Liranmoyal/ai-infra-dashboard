@@ -174,7 +174,9 @@ What the rules do for these models:
 
 - Temperature: a GPU without `DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS` uses current + `DCGM_FI_DEV_GPU_TEMP_MARGIN_CELSIUS` (distance to the nearest slowdown threshold) as its slowdown temperature, so `GpuTemperature` and the panel keep their 80/90% levels.
 - `GpuFabricManagerDown`: a GPU whose Fabric Manager status is neither 0 (not supported, PCIe cards) nor 3 (success) for 15 minutes. Without the NVLink fabric, B300 GPUs lose peer-to-peer.
-- XIDs: 137 (NVLink privilege error, an illegal peer access) is the application's. 144-150 (NVLink5 errors, which replace 74 on Blackwell), 154 and 155 stay hardware or driver, like every other code.
+- XIDs follow NVIDIA's catalog: 13, 31, 43, 45, 137 (NVLink privilege error, an illegal peer access), 94 (contained ECC, restart the application) and 109 (context switch timeout, read with 154) hit one application and only warn (`GpuXidApplication`); 108 and 147 are IGNORE and never alert. 144-150 except 147 (NVLink5 errors, which replace 74 on Blackwell), 154 and 155 stay hardware or driver, like every other code, and an unknown code pages as hardware.
+- Alerts on the overlay's new fields: `GpuEccDoubleBit` (ECC DBE), `GpuPcieLinkDegraded` (PCIe link width against the widest GPU of the same model). `DCGM_FI_DEV_ROW_REMAP_PENDING` is not in the exporter's default counters and stays off. NVLink5 counters on B300 are not enabled: take their field names from `dcgmi dmon -l` on the node, then add them and an alert (day-one checklist).
+- `GpuMissingFromNode` (capacity above allocatable) and `GpuMissingFromMetrics` (fewer GPUs in DCGM than the capacity) catch a single lost GPU; both skip nodes in maintenance and younger than 30 minutes. `GpuPcieReplays` uses a tunable placeholder rate (0.05 per second).
 - MIG with the single strategy keeps the resource `nvidia.com/gpu`; `GpuResourceNotCounted` now also fires on DCGM series with a `GPU_I_ID` label.
 - 8 GPUs per node and multi-GPU pods: allocation joins on GPU UUID, one share per GPU, and a GPU missing from DCGM shows in `pod:gpu_uncounted:count` and `GpuNodeWithoutMetrics`.
 - Thresholds are shares of each GPU's own limits (memory, power, temperature), not L4 numbers. The "Idle allocated" stat on the GPU fleet dashboard turns orange at 0.5 GPUs for the whole fleet.
@@ -303,7 +305,7 @@ Not tried: step 1 changes `openshift-monitoring`. Our alerts would also share th
 
 Some alerts describe the same incident from two sides. Alertmanager is yours, so nothing is shipped, but add these inhibit rules to its configuration (the full list with the YAML is in [docs/promql-guide.md, "Alertmanager inhibit rules (recommended)"](docs/promql-guide.md#alertmanager-inhibit-rules-recommended)):
 
-- `DcgmExporterDown` inhibits `GpuNodeWithoutMetrics` on the same `node`.
+- `DcgmExporterDown` inhibits `GpuNodeWithoutMetrics` and `GpuMissingFromMetrics` on the same `node`.
 - `KueueQuotaIdle` inhibits `ClientGpuIdle` (and `KueueQuotaUsage`) for the same `client`. `GpuFleetFullButIdle` has no client label and inhibits only `GpuModelCapacity`; keep it next to `ClientGpuIdle`, which names whom to ask.
 - `VllmMetricsMissing` inhibits `GpuMemoryUsage` on the same `namespace` and `pod` (a guard: the memory alert already skips vLLM scrape targets).
 - `RemoteWriteToAggFailing` inhibits `FinalizedHourMissing` and `FinalizedHourMissingInAgg`.

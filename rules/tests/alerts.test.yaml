@@ -195,7 +195,7 @@ tests:
               model: "-"
             exp_annotations:
               summary: Pod ns-a/p1 caused XID 13 on GPU GPU-1
-              description: GPU GPU-1 on node-a reported XID 13 while used by ns-a/p1 (client team-x). This XID comes from the application (bad memory access or a killed CUDA context), not the hardware. Tell the owner; the GPU is fine.
+              description: GPU GPU-1 on node-a reported XID 13 while used by ns-a/p1 (client team-x). This XID is limited to the application (bad memory access, a killed CUDA context, a contained ECC error or a context switch timeout), so the pod is the one affected. Tell the owner; for XID 94 or 109 reset the GPU when convenient, and if a hardware XID follows, GpuXidHardware pages.
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-a&var-gpu=GPU-1
       - eval_time: 40m
         alertname: GpuXidApplication
@@ -372,3 +372,186 @@ tests:
               dashboard: /d/gpu-fleet/gpu-fleet?var-node=node-ts
               summary: Node node-ts offers nvidia_com_gpu_shared, which GPU accounting does not count
               description: Node node-ts advertises the resource nvidia_com_gpu_shared (MIG slices or renamed shared GPUs). The accounting assumes whole GPUs requested as nvidia.com/gpu, so pods using nvidia_com_gpu_shared are not counted and their GPU usage is not attributed to any client. Give this node whole GPUs, or extend the rules before trusting its numbers.
+
+  # NVIDIA XID catalog tiers: 94 and 109 hit one application (warning, workload),
+  # 108 and 147 are IGNORE (no alert), every other code, unknown 999 included, is hardware (critical).
+  - name: test_xid_tiers_by_catalog
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", UUID="G48", gpu="0", modelName="NVIDIA L40S", hostname="node-x", node="node-x"}'
+        values: '_x5 48x20'
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", UUID="G94", gpu="0", modelName="NVIDIA L40S", hostname="node-x", node="node-x"}'
+        values: '_x5 94x20'
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", UUID="G108", gpu="0", modelName="NVIDIA L40S", hostname="node-x", node="node-x"}'
+        values: '_x5 108x20'
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", UUID="G109", gpu="0", modelName="NVIDIA L40S", hostname="node-x", node="node-x"}'
+        values: '_x5 109x20'
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", UUID="G147", gpu="0", modelName="NVIDIA L40S", hostname="node-x", node="node-x"}'
+        values: '_x5 147x20'
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", UUID="G154", gpu="0", modelName="NVIDIA L40S", hostname="node-x", node="node-x"}'
+        values: '_x5 154x20'
+      - series: 'DCGM_FI_DEV_XID_ERROR{job="dcgm-exporter", UUID="G999", gpu="0", modelName="NVIDIA L40S", hostname="node-x", node="node-x"}'
+        values: '_x5 999x20'
+      - series: 'gpu:owner:info{UUID="G94", namespace="ns-a", pod="p94", client="team-x", workload_type="training", model="-"}'
+        values: '1x25'
+      - series: 'gpu:owner:info{UUID="G109", namespace="ns-a", pod="p109", client="team-x", workload_type="training", model="-"}'
+        values: '1x25'
+    promql_expr_test:
+      - expr: sort(count by (alertname, severity, layer, UUID) (ALERTS{alertstate="firing", alertname=~"GpuXid.*"}))
+        eval_time: 8m
+        exp_samples:
+          - labels: '{alertname="GpuXidApplication", severity="warning", layer="workload", UUID="G109"}'
+            value: 1
+          - labels: '{alertname="GpuXidApplication", severity="warning", layer="workload", UUID="G94"}'
+            value: 1
+          - labels: '{alertname="GpuXidHardware", severity="critical", layer="hardware", UUID="G154"}'
+            value: 1
+          - labels: '{alertname="GpuXidHardware", severity="critical", layer="hardware", UUID="G48"}'
+            value: 1
+          - labels: '{alertname="GpuXidHardware", severity="critical", layer="hardware", UUID="G999"}'
+            value: 1
+
+  # Capacity above allocatable pages; maintenance, a new node and a healthy node stay quiet.
+  - name: test_gpu_missing_from_node
+    interval: 1m
+    input_series:
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-lost", resource="nvidia_com_gpu", unit="integer"}'
+        values: '8x40'
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics", node="n-lost", resource="nvidia_com_gpu", unit="integer"}'
+        values: '7x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-lost"}'
+        values: '-86400x40'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-ok", resource="nvidia_com_gpu", unit="integer"}'
+        values: '8x40'
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics", node="n-ok", resource="nvidia_com_gpu", unit="integer"}'
+        values: '8x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-ok"}'
+        values: '-86400x40'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-maint", resource="nvidia_com_gpu", unit="integer"}'
+        values: '8x40'
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics", node="n-maint", resource="nvidia_com_gpu", unit="integer"}'
+        values: '0x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-maint"}'
+        values: '-86400x40'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-maint"}'
+        values: '1x40'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-new", resource="nvidia_com_gpu", unit="integer"}'
+        values: '8x40'
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics", node="n-new", resource="nvidia_com_gpu", unit="integer"}'
+        values: '0x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-new"}'
+        values: '0x40'
+    promql_expr_test:
+      - expr: count by (alertname, severity, layer, node) (ALERTS{alertstate="firing", alertname="GpuMissingFromNode"})
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="GpuMissingFromNode", severity="critical", layer="hardware", node="n-lost"}'
+            value: 1
+
+  # Fewer DCGM GPUs than capacity: one lost GPU and a whole node without series alert; a full node, maintenance and a new node do not.
+  - name: test_gpu_missing_from_metrics
+    interval: 1m
+    input_series:
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-lost", resource="nvidia_com_gpu", unit="integer"}'
+        values: '2x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-lost"}'
+        values: '-86400x40'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", UUID="L0", gpu="0", node="n-lost", hostname="n-lost", modelName="NVIDIA L40S"}'
+        values: '0.5x40'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-none", resource="nvidia_com_gpu", unit="integer"}'
+        values: '2x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-none"}'
+        values: '-86400x40'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-ok", resource="nvidia_com_gpu", unit="integer"}'
+        values: '2x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-ok"}'
+        values: '-86400x40'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", UUID="O0", gpu="0", node="n-ok", hostname="n-ok", modelName="NVIDIA L40S"}'
+        values: '0.5x40'
+      - series: 'DCGM_FI_DEV_GPU_UTIL_RATIO{job="dcgm-exporter", UUID="O1", gpu="1", node="n-ok", hostname="n-ok", modelName="NVIDIA L40S"}'
+        values: '0.5x40'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-maint", resource="nvidia_com_gpu", unit="integer"}'
+        values: '2x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-maint"}'
+        values: '-86400x40'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics", node="n-maint"}'
+        values: '1x40'
+      - series: 'kube_node_status_capacity{job="kube-state-metrics", node="n-new", resource="nvidia_com_gpu", unit="integer"}'
+        values: '2x40'
+      - series: 'kube_node_created{job="kube-state-metrics", node="n-new"}'
+        values: '0x40'
+    promql_expr_test:
+      - expr: count by (node) (ALERTS{alertstate="firing", alertname="GpuMissingFromMetrics"})
+        eval_time: 10m
+        exp_samples: []
+      - expr: sort(max by (alertname, severity, layer, node) (ALERTS{alertstate="firing", alertname="GpuMissingFromMetrics"}))
+        eval_time: 20m
+        exp_samples:
+          - labels: '{alertname="GpuMissingFromMetrics", severity="warning", layer="hardware", node="n-lost"}'
+            value: 1
+          - labels: '{alertname="GpuMissingFromMetrics", severity="warning", layer="hardware", node="n-none"}'
+            value: 1
+
+  # Row remap failed, an uncorrectable remap in the last hour, a steady PCIe replay rate;
+  # a clean GPU, a slow trickle of replays (below the tunable rate) and an old remap stay quiet.
+  - name: test_row_remap_and_pcie_replays
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_ROW_REMAP_FAILED{job="dcgm-exporter", UUID="BAD", gpu="0", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '0x10 1x70'
+      - series: 'DCGM_FI_DEV_ROW_REMAP_FAILED{job="dcgm-exporter", UUID="OK", gpu="1", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '0x80'
+      - series: 'DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL{job="dcgm-exporter", UUID="BAD", gpu="0", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '0x10 1x70'
+      - series: 'DCGM_FI_DEV_ROW_REMAP_UNCORRECTABLE_TOTAL{job="dcgm-exporter", UUID="OLD", gpu="2", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '3x80'
+      - series: 'DCGM_FI_DEV_PCIE_REPLAY_TOTAL{job="dcgm-exporter", UUID="BAD", gpu="0", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '0+6x80'
+      - series: 'DCGM_FI_DEV_PCIE_REPLAY_TOTAL{job="dcgm-exporter", UUID="OK", gpu="1", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '0+0.5x80'
+      - series: 'gpu:owner:info{UUID="BAD", namespace="ns-a", pod="p1", client="team-x", workload_type="training", model="-"}'
+        values: '1x80'
+      - series: 'gpu:owner:info{UUID="OK", namespace="ns-a", pod="p2", client="team-x", workload_type="training", model="-"}'
+        values: '1x80'
+      - series: 'gpu:owner:info{UUID="OLD", namespace="ns-a", pod="p3", client="team-x", workload_type="training", model="-"}'
+        values: '1x80'
+    promql_expr_test:
+      - expr: sort(count by (alertname, severity, layer, UUID) (ALERTS{alertstate="firing", alertname=~"GpuRowRemap.*|GpuPcieReplays"}))
+        eval_time: 5m
+        exp_samples: []
+      - expr: sort(count by (alertname, severity, layer, UUID) (ALERTS{alertstate="firing", alertname=~"GpuRowRemap.*|GpuPcieReplays"}))
+        eval_time: 60m
+        exp_samples:
+          - labels: '{alertname="GpuPcieReplays", severity="warning", layer="hardware", UUID="BAD"}'
+            value: 1
+          - labels: '{alertname="GpuRowRemapFailed", severity="critical", layer="hardware", UUID="BAD"}'
+            value: 1
+          - labels: '{alertname="GpuRowRemapUncorrectable", severity="warning", layer="hardware", UUID="BAD"}'
+            value: 1
+
+  # Overlay fields: a double-bit ECC error and a narrow PCIe link alert; a GPU whose link is as wide as its peers does not.
+  - name: test_ecc_double_bit_and_pcie_link
+    interval: 1m
+    input_series:
+      - series: 'DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{job="dcgm-exporter", UUID="BAD", gpu="0", hostname="n1", node="n1", modelName="NVIDIA L40S"}'
+        values: '0x10 1x70'
+      - series: 'DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{job="dcgm-exporter", UUID="OK", gpu="1", hostname="n1", node="n1", modelName="NVIDIA L40S"}'
+        values: '0x80'
+      - series: 'DCGM_FI_DEV_ECC_DBE_AGG_TOTAL{job="dcgm-exporter", UUID="AGG", gpu="2", hostname="n1", node="n1", modelName="NVIDIA L40S"}'
+        values: '4x10 5x70'
+      - series: 'DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter", UUID="BAD", gpu="0", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '4x80'
+      - series: 'DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter", UUID="OK", gpu="1", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '16x80'
+      - series: 'DCGM_FI_DEV_PCIE_LINK_WIDTH{job="dcgm-exporter", UUID="AGG", gpu="2", hostname="n1", modelName="NVIDIA L40S"}'
+        values: '16x80'
+    promql_expr_test:
+      - expr: sort(count by (alertname, severity, layer, UUID) (ALERTS{alertstate="firing", alertname=~"GpuEccDoubleBit|GpuPcieLinkDegraded"}))
+        eval_time: 40m
+        exp_samples:
+          - labels: '{alertname="GpuEccDoubleBit", severity="critical", layer="hardware", UUID="AGG"}'
+            value: 1
+          - labels: '{alertname="GpuEccDoubleBit", severity="critical", layer="hardware", UUID="BAD"}'
+            value: 1
+          - labels: '{alertname="GpuPcieLinkDegraded", severity="warning", layer="hardware", UUID="BAD"}'
+            value: 1
