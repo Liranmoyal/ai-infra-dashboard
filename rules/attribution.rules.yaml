@@ -13,8 +13,9 @@
 #   kube_namespace_labels{label_client},
 #   kube_namespace_annotations{annotation_openshift_io_requester}
 #                                                        -> namespace:client:info
-#   kube_pod_labels{label_serving_kserve_io_inferenceservice,
-#                   label_app_kubernetes_io_part_of, label_notebook_name}
+#   kube_pod_labels{label_serving_kserve_io_inferenceservice, label_ray_io_cluster,
+#                   label_app_kubernetes_io_part_of, label_notebook_name, label_training_kubeflow_org_job_name,
+#                   label_jobset_sigs_k8s_io_jobset_name}
 #                                                        -> pod:workload_type:info
 #   kube_pod_container_resource_requests{resource="nvidia_com_gpu"},
 #   kube_pod_status_phase                                -> pod:gpu_requested:count
@@ -58,12 +59,14 @@ groups:
               )
           )
 
-      # Is each GPU pod an inference server, a workbench (notebook) or something else?
+      # Is each GPU pod an inference server, a workbench (notebook), a Ray node, a training job or something else?
       # Only pods that request a GPU: gpu:allocated:share is its only reader.
       # Inference = KServe InferenceService pod, or llm-d pod (LLMInferenceService, label
       # app.kubernetes.io/part-of=llminferenceservice, checked on OpenShift AI 3.5.6).
+      # Ray = KubeRay pod (label ray.io/cluster). Training = Training Operator v1 pod (label
+      # training.kubeflow.org/job-name) or Kubeflow Trainer v2 / JobSet pod (label jobset.sigs.k8s.io/jobset-name).
       # One series per pod: each class is grouped by (namespace, pod) and "or on"
-      # adds a lower class only for pods no higher class has (inference > workbench > other).
+      # adds a lower class only for pods no higher class has (inference > workbench > ray > training > other).
       - record: pod:workload_type:info
         expr: |
           (
@@ -79,6 +82,20 @@ groups:
                 label_replace(
                   group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_notebook_name!=""}),
                   "workload_type", "workbench", "", ""
+                )
+              or on (namespace, pod)
+                label_replace(
+                  group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_ray_io_cluster!=""}),
+                  "workload_type", "ray", "", ""
+                )
+              or on (namespace, pod)
+                label_replace(
+                  group by (namespace, pod) (
+                      kube_pod_labels{job="kube-state-metrics", label_training_kubeflow_org_job_name!=""}
+                    or
+                      kube_pod_labels{job="kube-state-metrics", label_jobset_sigs_k8s_io_jobset_name!=""}
+                  ),
+                  "workload_type", "training", "", ""
                 )
             or on (namespace, pod)
               label_replace(group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics"}), "workload_type", "other", "", "")

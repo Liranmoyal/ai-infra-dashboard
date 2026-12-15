@@ -350,3 +350,37 @@ tests:
             value: 0.4
           - labels: '{client="team-y"}'
             value: 0.6
+
+  # Ray and training pods get their own workload type, so the Workload column shows what holds an idle GPU.
+  # A Ray pod that also carries a JobSet label stays ray (ray > training); a pod with no class label is other.
+  - name: test_ray_and_training_workload_types
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="ray-head", node="n", resource="nvidia_com_gpu"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="ptj-worker-0", node="n", resource="nvidia_com_gpu"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="tj-node-0-0", node="n", resource="nvidia_com_gpu"}'
+        values: '1x10'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics", namespace="ns-a", pod="plain", node="n", resource="nvidia_com_gpu"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="ray-head", label_ray_io_cluster="rc", label_jobset_sigs_k8s_io_jobset_name="js"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="ptj-worker-0", label_training_kubeflow_org_job_name="ptj"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="tj-node-0-0", label_jobset_sigs_k8s_io_jobset_name="tj"}'
+        values: '1x10'
+      - series: 'kube_pod_labels{job="kube-state-metrics", namespace="ns-a", pod="plain"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: pod:workload_type:info
+        eval_time: 5m
+        exp_samples:
+          - labels: 'pod:workload_type:info{namespace="ns-a", pod="ray-head", workload_type="ray"}'
+            value: 1
+          - labels: 'pod:workload_type:info{namespace="ns-a", pod="ptj-worker-0", workload_type="training"}'
+            value: 1
+          - labels: 'pod:workload_type:info{namespace="ns-a", pod="tj-node-0-0", workload_type="training"}'
+            value: 1
+          - labels: 'pod:workload_type:info{namespace="ns-a", pod="plain", workload_type="other"}'
+            value: 1

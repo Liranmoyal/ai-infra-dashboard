@@ -81,7 +81,7 @@ Pitfalls: A label wins over the annotation. The requester is often an admin or a
 
 ### `pod:workload_type:info`
 
-Recording rule. Is each GPU pod an inference server, a workbench (notebook) or something else?
+Recording rule. Is each GPU pod an inference server, a workbench (notebook), a Ray node, a training job or something else?
 
 ```promql
 (
@@ -98,6 +98,20 @@ Recording rule. Is each GPU pod an inference server, a workbench (notebook) or s
         group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_notebook_name!=""}),
         "workload_type", "workbench", "", ""
       )
+    or on (namespace, pod)
+      label_replace(
+        group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_ray_io_cluster!=""}),
+        "workload_type", "ray", "", ""
+      )
+    or on (namespace, pod)
+      label_replace(
+        group by (namespace, pod) (
+            kube_pod_labels{job="kube-state-metrics", label_training_kubeflow_org_job_name!=""}
+          or
+            kube_pod_labels{job="kube-state-metrics", label_jobset_sigs_k8s_io_jobset_name!=""}
+        ),
+        "workload_type", "training", "", ""
+      )
   or on (namespace, pod)
     label_replace(group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics"}), "workload_type", "other", "", "")
 )
@@ -109,12 +123,13 @@ How it works:
 
 - Pods with the KServe label `serving.kserve.io/inferenceservice` are `inference`.
 - `or on (namespace, pod)`: else pods with the `notebook-name` label are `workbench`.
+- `or on (namespace, pod)`: else KubeRay pods (`ray.io/cluster`) are `ray`, then Training Operator (`training.kubeflow.org/job-name`) and Trainer v2 / JobSet (`jobset.sigs.k8s.io/jobset-name`) pods are `training`.
 - `or on (namespace, pod)`: every other pod is `other`.
 - `and on (namespace, pod) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)`: only pods that request a GPU, to keep the series small.
 
 Labels out: namespace, pod, workload_type.
 
-Pitfalls: Needs both pod labels in the kube-state-metrics allowlist, or everything is `other`.
+Pitfalls: Needs these pod labels in the kube-state-metrics allowlist, or everything is `other`.
 
 ### `pod:gpu_requested:count`
 
@@ -2941,6 +2956,304 @@ Labels out: namespace.
 
 Pitfalls: BadRequest and BadConfiguration are client errors and never count.
 
+## rhoai.rules.yaml
+
+### `rhoai_object:ready:bool`
+
+Recording rule. Which OpenShift AI components, model servers and Ray clusters are ready (1) or not (0)?
+
+```promql
+  max by (kind, name, reason) (
+    label_replace(
+      label_replace(
+        ocpai_dsc_condition{job="kube-state-metrics", condition=~".+Ready", condition!~"ComponentsReady|ModulesReady", reason!~"Removed|Unmanaged"},
+        "name", "$1", "condition", "(.+)Ready"
+      ),
+      "kind", "component", "", ""
+    )
+  )
+or
+  max by (kind, namespace, name, client) (
+      (
+          label_replace(
+            label_replace(
+                max by (namespace, isvc) (ocpai_isvc_condition{job="kube-state-metrics", condition="Ready"})
+              unless on (namespace, isvc)
+                (ocpai_isvc_condition{job="kube-state-metrics", condition="Stopped"} == 1),
+              "name", "$1", "isvc", "(.+)"
+            ),
+            "kind", "InferenceService", "", ""
+          )
+        or
+          label_replace(
+            label_replace(
+              max by (namespace, llmisvc) (ocpai_llmisvc_condition{job="kube-state-metrics", condition="Ready"}),
+              "name", "$1", "llmisvc", "(.+)"
+            ),
+            "kind", "LLMInferenceService", "", ""
+          )
+        or
+          label_replace(
+            label_replace(
+              max by (namespace, raycluster) (ocpai_raycluster_state{job="kube-state-metrics", state=~"ready|suspended"}),
+              "name", "$1", "raycluster", "(.+)"
+            ),
+            "kind", "RayCluster", "", ""
+          )
+      )
+    * on (namespace) group_left (client)
+      topk by (namespace) (1, namespace:client:info)
+  )
+```
+
+How it works:
+
+- Components: `ocpai_dsc_condition` (kube-state-metrics CustomResourceState on the DataScienceCluster), only `<Component>Ready` conditions, without `ComponentsReady`/`ModulesReady` and without reason `Removed`/`Unmanaged`; `label_replace` turns `KserveReady` into `name="Kserve"`, `kind="component"`.
+- Model servers: the `Ready` condition of each InferenceService `unless` it has `Stopped` = 1, and of each LLMInferenceService; `name` from the object name, `kind` from its type.
+- Ray: `ocpai_raycluster_state` is 1 for state `ready` or `suspended`, else 0.
+- `* on (namespace) group_left (client)` with `topk by (namespace) (1, namespace:client:info)` adds the client to the namespaced objects; `max by` drops the customresource_* labels.
+
+Labels out: kind, name, reason (components), namespace and client (model servers, Ray clusters).
+
+Pitfalls: Empty when the CRD is not installed. kube-state-metrics turns status Unknown into 0 (not ready).
+
+### `maas_subscription:tokens:rate5m`
+
+Recording rule. How many tokens per second does each MaaS subscription (and user, when captureUser is on) use, per model?
+
+```promql
+sum by (subscription, user, model) (rate(authorized_hits_total{job="maas-limitador"}[5m]))
+```
+
+How it works:
+
+- `rate(authorized_hits_total{job="maas-limitador"}[5m])`: tokens counted by Limitador (TokenRateLimitPolicy), per second.
+- `sum by (subscription, user, model)`.
+
+Labels out: subscription, user (only with MaaS captureUser), model.
+
+Pitfalls: Total tokens only (no prompt/completion split). Streaming requests without usage reporting are not counted.
+
+### `maas_subscription:requests:rate5m`
+
+Recording rule. How many requests per second does each MaaS subscription (and user) get through the rate limiter?
+
+```promql
+sum by (subscription, user) (rate(authorized_calls_total{job="maas-limitador"}[5m]))
+```
+
+How it works:
+
+- `sum by (subscription, user) (rate(authorized_calls_total{job="maas-limitador"}[5m]))`.
+
+Labels out: subscription, user.
+
+Pitfalls: Counts requests Limitador let through, not requests refused by Authorino.
+
+### `maas_limit:limited:rate5m`
+
+Recording rule. How many MaaS requests per second are refused by a rate limit (HTTP 429), per Limitador namespace?
+
+```promql
+sum by (limitador_namespace) (rate(limited_calls_total{job="maas-limitador"}[5m]))
+```
+
+How it works:
+
+- `sum by (limitador_namespace) (rate(limited_calls_total{job="maas-limitador"}[5m]))`.
+
+Labels out: limitador_namespace.
+
+Pitfalls: limited_calls has no subscription or user label, so refusals cannot be split per user.
+
+### `maas_limit:limited:ratio_rate5m`
+
+Recording rule. What share of the MaaS requests checked by each Limitador namespace is refused by a rate limit?
+
+```promql
+  maas_limit:limited:rate5m
+/
+  sum by (limitador_namespace) (rate({__name__=~"limited_calls_total|authorized_calls_total", job="maas-limitador"}[5m]))
+```
+
+How it works:
+
+- Refused per second over refused plus authorized per second, per Limitador namespace.
+
+Labels out: limitador_namespace.
+
+Pitfalls: Empty without traffic.
+
+### `maas_gateway:requests:rate5m`
+
+Recording rule. How many requests per second reach the MaaS gateway, per backend service and status class (2xx, 4xx, 5xx)?
+
+```promql
+sum by (destination_service_namespace, destination_service_name, code_class) (
+  label_replace(rate(istio_requests_total{job="maas-gateway"}[5m]), "code_class", "${1}xx", "response_code", "([0-9]).*")
+)
+```
+
+How it works:
+
+- `rate(istio_requests_total{job="maas-gateway"}[5m])` of the MaaS gateway Envoy.
+- `label_replace` maps `response_code` 503 to `code_class="5xx"`.
+- `sum by (destination_service_namespace, destination_service_name, code_class)`.
+
+Labels out: destination_service_namespace, destination_service_name, code_class.
+
+Pitfalls: Includes 401/403 refusals (4xx) and 429 rate limits (4xx). code_class 0xx = no status sent.
+
+### `maas_gateway:errors:ratio_rate5m`
+
+Recording rule. What share of the MaaS gateway's answers for each backend service are server errors (5xx)?
+
+```promql
+  sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m{code_class="5xx"})
+/
+  sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m)
+```
+
+How it works:
+
+- 5xx requests per second over all requests per second, per backend service.
+
+Labels out: destination_service_namespace, destination_service_name.
+
+Pitfalls: Empty without traffic; absent (not 0) when there is no 5xx.
+
+### `RhoaiComponentNotReady`
+
+Alert (warning). Alert: an OpenShift AI component the DataScienceCluster manages is not ready.
+
+```promql
+rhoai_object:ready:bool{kind="component"} == 0
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `rhoai_object:ready:bool{kind="component"} == 0`: a managed component whose Ready condition is False.
+
+Labels out: kind, name, reason.
+
+Pitfalls: Removed and Unmanaged components never fire. The operator pod itself is in the Platform health row.
+
+### `InferenceServiceNotReady`
+
+Alert (warning). Alert: a model server (InferenceService or LLMInferenceService) that is not stopped is not ready.
+
+```promql
+rhoai_object:ready:bool{kind=~"InferenceService|LLMInferenceService"} == 0
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `rhoai_object:ready:bool{kind=~"InferenceService|LLMInferenceService"} == 0`; stopped ones are not in the series.
+
+Labels out: kind, namespace, name, client.
+
+Pitfalls: A model that takes over 15 minutes to load fires once.
+
+### `WorkbenchGpuIdle`
+
+Alert (warning). Alert: a workbench holds GPUs that stay almost idle.
+
+```promql
+label_replace(
+    sum by (client, namespace, pod) (
+        gpu:busy:ratio
+      * ignoring (degraded, client, workload_type) group_left (client)
+        topk by (UUID, namespace, pod) (1, gpu:allocated:share{workload_type="workbench"})
+    )
+  /
+    sum by (client, namespace, pod) (topk by (UUID, namespace, pod) (1, gpu:allocated:share{workload_type="workbench"}))
+  < 0.05,
+  "workbench", "$1", "pod", "(.+)-[0-9]+"
+)
+```
+
+Fires after the condition holds for 2h.
+
+How it works:
+
+- Busy ratio of each GPU times its `gpu:allocated:share{workload_type="workbench"}`, summed per pod, over the pod's allocated GPUs.
+- `< 0.05`, then `label_replace` derives `workbench` from the pod name (`<name>-0`).
+
+Labels out: client, namespace, pod, workbench.
+
+Pitfalls: Inhibits ClientGpuIdle{workload_type="workbench"} of the same client in Alertmanager.
+
+### `MaasRateLimited`
+
+Alert (warning). Alert: MaaS refuses a large share of requests with a rate limit.
+
+```promql
+maas_limit:limited:ratio_rate5m > 0.2
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `maas_limit:limited:ratio_rate5m > 0.2` for 15 minutes.
+
+Labels out: limitador_namespace.
+
+Pitfalls: Rate limiting is the policy working; the alert says a subscription is too small or a client loops.
+
+### `MaasGatewayErrors`
+
+Alert (warning). Alert: the MaaS gateway answers a backend's requests with server errors.
+
+```promql
+  maas_gateway:errors:ratio_rate5m > 0.05
+and on (destination_service_namespace, destination_service_name)
+  sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m) > 0.1
+```
+
+Fires after the condition holds for 10m.
+
+How it works:
+
+- `maas_gateway:errors:ratio_rate5m > 0.05`, `and on` the backend's traffic above 0.1 requests per second.
+
+Labels out: destination_service_namespace, destination_service_name.
+
+Pitfalls: A 5xx can come from the model server or the gateway (503 no upstream); the vLLM panels tell which.
+
+### `MaasPolicyEnforcerDown`
+
+Alert (critical). Alert: Limitador or Authorino, which enforce the MaaS policies, are down.
+
+```promql
+  max by (job) (up{job=~"maas-limitador|maas-authorino"}) == 0
+or
+  (
+      (
+          label_replace(group(ocpai_dsc_condition{job="kube-state-metrics", condition="ModelsAsAServiceReady", reason!~"Removed|Unmanaged"}), "job", "maas-limitador", "", "")
+        or
+          label_replace(group(ocpai_dsc_condition{job="kube-state-metrics", condition="ModelsAsAServiceReady", reason!~"Removed|Unmanaged"}), "job", "maas-authorino", "", "")
+      )
+    unless on (job)
+      (max by (job) (up{job=~"maas-limitador|maas-authorino"}) == 1)
+  )
+```
+
+Fires after the condition holds for 5m.
+
+How it works:
+
+- `max by (job) (up{job=~"maas-limitador|maas-authorino"}) == 0`: every target of the job down.
+- `or`: the DataScienceCluster manages MaaS (`ModelsAsAServiceReady` not Removed) `unless` the job has a target up.
+
+Labels out: job.
+
+Pitfalls: Wrong Kuadrant namespace PARAM (prometheus-raw.yml) or a NetworkPolicy in that namespace also fires it.
+
 ## alerts.rules.yaml
 
 ### `ClientGpuIdle`
@@ -3500,6 +3813,10 @@ inhibit_rules:
   - source_matchers: [alertname="KueueQuotaIdle"]
     target_matchers: [alertname="ClientGpuIdle"]
     equal: [client]
+  # A named idle workbench is the same incident as its client's idle workbench GPUs: keep the one that names it.
+  - source_matchers: [alertname="WorkbenchGpuIdle"]
+    target_matchers: [alertname="ClientGpuIdle", workload_type="workbench"]
+    equal: [client]
   # GpuFleetFullButIdle is not used to inhibit ClientGpuIdle: it has no client label, and
   # ClientGpuIdle names whom to ask. Both stay; the fleet alert only inhibits GpuModelCapacity.
   # A hardware XID explains the other symptoms of the same GPU.
@@ -3516,7 +3833,7 @@ inhibit_rules:
     equal: [UUID]
   # A broken collector makes the alerts that depend on it noise.
   - source_matchers: [alertname="KubeStateMetricsDown"]
-    target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
+    target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|WorkbenchGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
   - source_matchers: [alertname="DcgmExporterDown"]
     target_matchers: [alertname=~"GpuNodeWithoutMetrics|GpuMissingFromMetrics"]
     equal: [node]

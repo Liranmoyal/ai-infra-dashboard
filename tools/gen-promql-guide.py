@@ -10,7 +10,7 @@ import os
 import re
 import sys
 
-RULE_FILES = ["attribution", "hourly", "dashboard", "capacity", "health", "serving", "alerts", "agg/finalized"]  # order of the guide
+RULE_FILES = ["attribution", "hourly", "dashboard", "capacity", "health", "serving", "rhoai", "alerts", "agg/finalized"]  # order of the guide
 
 INTRO = """# PromQL guide: GPU usage accounting
 
@@ -109,6 +109,10 @@ inhibit_rules:
   - source_matchers: [alertname="KueueQuotaIdle"]
     target_matchers: [alertname="ClientGpuIdle"]
     equal: [client]
+  # A named idle workbench is the same incident as its client's idle workbench GPUs: keep the one that names it.
+  - source_matchers: [alertname="WorkbenchGpuIdle"]
+    target_matchers: [alertname="ClientGpuIdle", workload_type="workbench"]
+    equal: [client]
   # GpuFleetFullButIdle is not used to inhibit ClientGpuIdle: it has no client label, and
   # ClientGpuIdle names whom to ask. Both stay; the fleet alert only inhibits GpuModelCapacity.
   # A hardware XID explains the other symptoms of the same GPU.
@@ -125,7 +129,7 @@ inhibit_rules:
     equal: [UUID]
   # A broken collector makes the alerts that depend on it noise.
   - source_matchers: [alertname="KubeStateMetricsDown"]
-    target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
+    target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|WorkbenchGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
   - source_matchers: [alertname="DcgmExporterDown"]
     target_matchers: [alertname=~"GpuNodeWithoutMetrics|GpuMissingFromMetrics"]
     equal: [node]
@@ -197,11 +201,13 @@ EXPLAIN = {
     "pod:workload_type:info": dict(
         steps=["Pods with the KServe label `serving.kserve.io/inferenceservice` are `inference`.",
                "`or on (namespace, pod)`: else pods with the `notebook-name` label are `workbench`.",
+               "`or on (namespace, pod)`: else KubeRay pods (`ray.io/cluster`) are `ray`, then Training Operator "
+               "(`training.kubeflow.org/job-name`) and Trainer v2 / JobSet (`jobset.sigs.k8s.io/jobset-name`) pods are `training`.",
                "`or on (namespace, pod)`: every other pod is `other`.",
                "`and on (namespace, pod) (kube_pod_container_resource_requests{resource=\"nvidia_com_gpu\"} > 0)`: "
                "only pods that request a GPU, to keep the series small."],
         labels="namespace, pod, workload_type",
-        pitfalls="Needs both pod labels in the kube-state-metrics allowlist, or everything is `other`."),
+        pitfalls="Needs these pod labels in the kube-state-metrics allowlist, or everything is `other`."),
     "pod:gpu_requested:count": dict(
         steps=["`kube_pod_container_resource_requests{resource=\"nvidia_com_gpu\"} > 0`: containers that request GPUs.",
                "`sum by (namespace, pod, node)`: GPUs per pod.",
@@ -981,6 +987,73 @@ for _w in ("5m", "30m", "1h", "2h", "6h", "1d"):
         steps=[f"`sum by (namespace, model_name) (rate(vllm:request_success_total{{finished_reason=\"error\"}}[{_w}]))` "
                f"over `sum by (namespace, model_name) (rate(vllm:request_success_total[{_w}]))`."],
         labels="namespace, model_name", pitfalls="Empty without traffic. Aborts (client left) count as finished, not as errors.")
+
+EXPLAIN.update({
+    "rhoai_object:ready:bool": dict(
+        steps=["Components: `ocpai_dsc_condition` (kube-state-metrics CustomResourceState on the DataScienceCluster), "
+               "only `<Component>Ready` conditions, without `ComponentsReady`/`ModulesReady` and without reason "
+               "`Removed`/`Unmanaged`; `label_replace` turns `KserveReady` into `name=\"Kserve\"`, `kind=\"component\"`.",
+               "Model servers: the `Ready` condition of each InferenceService `unless` it has `Stopped` = 1, and of each "
+               "LLMInferenceService; `name` from the object name, `kind` from its type.",
+               "Ray: `ocpai_raycluster_state` is 1 for state `ready` or `suspended`, else 0.",
+               "`* on (namespace) group_left (client)` with `topk by (namespace) (1, namespace:client:info)` adds the client "
+               "to the namespaced objects; `max by` drops the customresource_* labels."],
+        labels="kind, name, reason (components), namespace and client (model servers, Ray clusters)",
+        pitfalls="Empty when the CRD is not installed. kube-state-metrics turns status Unknown into 0 (not ready)."),
+    "maas_subscription:tokens:rate5m": dict(
+        steps=["`rate(authorized_hits_total{job=\"maas-limitador\"}[5m])`: tokens counted by Limitador "
+               "(TokenRateLimitPolicy), per second.", "`sum by (subscription, user, model)`."],
+        labels="subscription, user (only with MaaS captureUser), model",
+        pitfalls="Total tokens only (no prompt/completion split). Streaming requests without usage reporting are not counted."),
+    "maas_subscription:requests:rate5m": dict(
+        steps=["`sum by (subscription, user) (rate(authorized_calls_total{job=\"maas-limitador\"}[5m]))`."],
+        labels="subscription, user",
+        pitfalls="Counts requests Limitador let through, not requests refused by Authorino."),
+    "maas_limit:limited:rate5m": dict(
+        steps=["`sum by (limitador_namespace) (rate(limited_calls_total{job=\"maas-limitador\"}[5m]))`."],
+        labels="limitador_namespace",
+        pitfalls="limited_calls has no subscription or user label, so refusals cannot be split per user."),
+    "maas_limit:limited:ratio_rate5m": dict(
+        steps=["Refused per second over refused plus authorized per second, per Limitador namespace."],
+        labels="limitador_namespace",
+        pitfalls="Empty without traffic."),
+    "maas_gateway:requests:rate5m": dict(
+        steps=["`rate(istio_requests_total{job=\"maas-gateway\"}[5m])` of the MaaS gateway Envoy.",
+               "`label_replace` maps `response_code` 503 to `code_class=\"5xx\"`.",
+               "`sum by (destination_service_namespace, destination_service_name, code_class)`."],
+        labels="destination_service_namespace, destination_service_name, code_class",
+        pitfalls="Includes 401/403 refusals (4xx) and 429 rate limits (4xx). code_class 0xx = no status sent."),
+    "maas_gateway:errors:ratio_rate5m": dict(
+        steps=["5xx requests per second over all requests per second, per backend service."],
+        labels="destination_service_namespace, destination_service_name",
+        pitfalls="Empty without traffic; absent (not 0) when there is no 5xx."),
+    "RhoaiComponentNotReady": dict(
+        steps=["`rhoai_object:ready:bool{kind=\"component\"} == 0`: a managed component whose Ready condition is False."],
+        labels="kind, name, reason",
+        pitfalls="Removed and Unmanaged components never fire. The operator pod itself is in the Platform health row."),
+    "InferenceServiceNotReady": dict(
+        steps=["`rhoai_object:ready:bool{kind=~\"InferenceService|LLMInferenceService\"} == 0`; stopped ones are not in the series."],
+        labels="kind, namespace, name, client",
+        pitfalls="A model that takes over 15 minutes to load fires once."),
+    "WorkbenchGpuIdle": dict(
+        steps=["Busy ratio of each GPU times its `gpu:allocated:share{workload_type=\"workbench\"}`, summed per pod, "
+               "over the pod's allocated GPUs.", "`< 0.05`, then `label_replace` derives `workbench` from the pod name (`<name>-0`)."],
+        labels="client, namespace, pod, workbench",
+        pitfalls="Inhibits ClientGpuIdle{workload_type=\"workbench\"} of the same client in Alertmanager."),
+    "MaasRateLimited": dict(
+        steps=["`maas_limit:limited:ratio_rate5m > 0.2` for 15 minutes."],
+        labels="limitador_namespace",
+        pitfalls="Rate limiting is the policy working; the alert says a subscription is too small or a client loops."),
+    "MaasGatewayErrors": dict(
+        steps=["`maas_gateway:errors:ratio_rate5m > 0.05`, `and on` the backend's traffic above 0.1 requests per second."],
+        labels="destination_service_namespace, destination_service_name",
+        pitfalls="A 5xx can come from the model server or the gateway (503 no upstream); the vLLM panels tell which."),
+    "MaasPolicyEnforcerDown": dict(
+        steps=["`max by (job) (up{job=~\"maas-limitador|maas-authorino\"}) == 0`: every target of the job down.",
+               "`or`: the DataScienceCluster manages MaaS (`ModelsAsAServiceReady` not Removed) `unless` the job has a target up."],
+        labels="job",
+        pitfalls="Wrong Kuadrant namespace PARAM (prometheus-raw.yml) or a NetworkPolicy in that namespace also fires it."),
+})
 
 
 def parse(path):

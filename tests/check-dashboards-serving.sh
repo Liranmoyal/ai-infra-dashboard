@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Every serving metric name used in the vLLM and llm-d dashboards must appear in a serving fixture.
+# Every serving metric name used in the vLLM, llm-d and MaaS dashboards, and every raw OpenShift AI / MaaS name read by
+# rules/rhoai.rules.yaml, must appear in a fixture.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Both captured live on the sandbox: vllm.prom (KServe vLLM), llm-d.prom (llm-d scheduler and vLLM engine).
-fixtures=(fixtures/vllm.prom fixtures/llm-d.prom)
+# Captured live on the sandbox: vllm.prom (KServe vLLM), llm-d.prom (llm-d scheduler and vLLM engine);
+# maas.prom and rhoai-ksm.prom (MaaS counters, ksm CustomResourceState) are described in their headers.
+fixtures=(fixtures/vllm.prom fixtures/llm-d.prom fixtures/maas.prom fixtures/rhoai-ksm.prom)
 fixture="${fixtures[*]}"
 
 # A ${var:regex} value escapes '.' as '\.', which LogQL rejects inside a double-quoted string; use backticks.
@@ -22,7 +24,7 @@ for f in "${fixtures[@]}"; do [ -f "$f" ] || { echo "missing $f" >&2; exit 1; };
 # Names the fixtures know: sample names and the names in HELP/TYPE lines.
 known=$(cat "${fixtures[@]}" | { grep -v '^#' | sed -E 's/[{ ].*//' | grep . ; } ; grep -hE '^# (HELP|TYPE) ' "${fixtures[@]}" | awk '{print $3}')
 # shortcut: only names with the vllm: or llm_d_ prefix are checked; extend the pattern if another serving prefix is used.
-pattern='(vllm:[A-Za-z0-9_:]+|llm_d_[A-Za-z0-9_]+)'
+pattern='(vllm:[A-Za-z0-9_:]+|llm_d_[A-Za-z0-9_]+|authorized_(hits|calls)_total|limited_calls_total|istio_requests_total|ocpai_(dsc|isvc|llmisvc|raycluster)_[a-z_]+)'
 
 fail=0
 for f in "${dashboards[@]}"; do
@@ -32,5 +34,9 @@ for f in "${dashboards[@]}"; do
     if ! grep -qxF "$name" <<<"$known"; then echo "FAIL $f: $name not in $fixture" >&2; fail=1; fi
   done <<<"$used"
 done
+used=$(grep -v '^ *#' rules/rhoai.rules.yaml | grep -oE "$pattern" | sort -u)
+while read -r name; do
+  if ! grep -qxF "$name" <<<"$known"; then echo "FAIL rules/rhoai.rules.yaml: $name not in $fixture" >&2; fail=1; fi
+done <<<"$used"
 [ "$fail" -eq 0 ] && echo "serving dashboard metric names found in $fixture"
 exit "$fail"

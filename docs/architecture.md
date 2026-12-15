@@ -118,17 +118,17 @@ requester (dry run by default).
 
 ## 3. Alerts: layers and correlation
 
-61 alerts in 7 layers (59 on Prometheus A, 2 on B). Each alert carries `layer`, `severity`, a `dashboard` link to the panel that explains it, and a `runbook_url` to
+67 alerts in 7 layers (65 on Prometheus A, 2 on B). Each alert carries `layer`, `severity`, a `dashboard` link to the panel that explains it, and a `runbook_url` to
 its section in [runbooks.md](runbooks.md) (`tools/check-alerts.py` fails if the section is missing).
 
 ```mermaid
 flowchart TB
   hw["hardware (15)<br/>Xid, ECC, row remap, PCIe, NVLink,<br/>temperature, clock throttle,<br/>GPU missing, Fabric Manager"]
   wl["workload (4)<br/>application Xid, GPU memory,<br/>pod restarts"]
-  sv["serving (9)<br/>queue, preemption, error budget burn,<br/>TTFT / inter-token SLO, llm-d router"]
+  sv["serving (13)<br/>queue, preemption, error budget burn,<br/>TTFT / inter-token SLO, llm-d router,<br/>model server not ready, MaaS limits, errors, enforcers"]
   sc["scheduling (6)<br/>Kueue quota, admission wait,<br/>evictions, reserved not allocated,<br/>GPU pod unschedulable"]
-  ac["accounting (8)<br/>client idle, unattributed, shared GPU,<br/>finalized hour missing"]
-  pl["platform (5)<br/>capacity 80/90%, driver upgrade,<br/>maintenance too long"]
+  ac["accounting (9)<br/>client idle, workbench idle, unattributed,<br/>shared GPU, finalized hour missing"]
+  pl["platform (6)<br/>capacity 80/90%, driver upgrade,<br/>maintenance too long, OpenShift AI component"]
   mo["monitoring (14)<br/>exporters down, rule failures,<br/>remote write, watchdogs A and B,<br/>backup age"]
 
   mo -.->|"collector down: inhibits alerts<br/>that need its data (same node/target)"| hw

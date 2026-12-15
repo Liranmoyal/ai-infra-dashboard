@@ -155,6 +155,10 @@ Placeholders for the team to decide. After a rule change, run `make check` and a
 | What | Where | Default |
 | --- | --- | --- |
 | `ClientGpuIdle` | `rules/alerts.rules.yaml` (and `rules/tests/alerts.test.yaml`) | `idle_threshold` 0.05, `idle_for` 2h |
+| `WorkbenchGpuIdle` | `rules/rhoai.rules.yaml` (and `rules/tests/rhoai.test.yaml`) | busy below 0.05 for 2h, same as `ClientGpuIdle`; keep it at or below your workbench idle-culling timeout |
+| `MaasRateLimited` | `rules/rhoai.rules.yaml` | more than 0.2 of the checked requests refused for 15m |
+| `MaasGatewayErrors` | `rules/rhoai.rules.yaml` | more than 5% 5xx with more than 0.1 requests per second, for 10m |
+| `RhoaiComponentNotReady`, `InferenceServiceNotReady` | `rules/rhoai.rules.yaml` | 15m; raise it if large models take longer to load |
 | Serving success SLO | `serving:slo:ratio`, top of `rules/serving.rules.yaml` | 99% |
 | Serving latency SLO | `serving:latency_slo:ratio`; the 2.5 s and 0.1 s limits are `le` literals in the two `*_good` records | 95%. The limits (2.5 s time to first token, 0.1 s inter-token) and the 95% target are starting defaults: set them per workload |
 | `GpuNvlinkErrors` | `rules/alerts.rules.yaml` | 0.05 errors per second on one counter for 30 minutes |
@@ -165,6 +169,32 @@ Placeholders for the team to decide. After a rule change, run `make check` and a
 | Price per GPU-hour (Cost row) | `gpu_hour_price` variable at the top of the GPU clients dashboard; to keep it, change its default in `tools/gen-dashboards.py` or save a copy of the dashboard | 0 (costs hidden) |
 
 The `llm-d-epp` scrape job drops the request-body label `model_name` and fails the scrape above 5000 series.
+
+## OpenShift AI and Models-as-a-Service
+
+What this stack adds, and what it leaves to OpenShift AI's own monitoring (the DSCInitialization `monitoring` stack:
+Cluster Observability Operator, Tempo, OpenTelemetry; the MaaS usage dashboard in the OpenShift AI dashboard, which
+reads Limitador through User Workload Monitoring). Neither is needed nor duplicated here: per-user usage history and
+chargeback CSV stay in the MaaS usage dashboard; this stack correlates the same counters with GPUs and clients.
+
+- **Suite state** (kube-state-metrics CustomResourceState, `manifests/base/config/ksm-crs.yaml`): the `<Component>Ready`
+  conditions of the DataScienceCluster, InferenceService and LLMInferenceService `Ready`, RayCluster state.
+  `rhoai_object:ready:bool` joins them with the client; the Serving dashboard row "OpenShift AI and MaaS" lists what
+  is not ready. A CRD that is not installed is skipped by kube-state-metrics (it starts watching once the CRD
+  appears), so the same config works with any subset of components.
+- **What holds a GPU**: the Workload column of "Which GPUs each team holds" (GPU clients) now tells `workbench`,
+  `inference`, `ray`, `training` and `other` apart, from pod labels (`notebook-name`, `ray.io/cluster`,
+  `training.kubeflow.org/job-name`, `jobset.sigs.k8s.io/jobset-name`). `WorkbenchGpuIdle` names the idle workbench.
+- **MaaS** (optional scrape jobs `maas-limitador`, `maas-authorino`, `maas-gateway`): tokens and requests per
+  subscription from Limitador (`authorized_hits`, `authorized_calls`), refusals (`limited_calls`, per Limitador
+  namespace only), and requests and 5xx at the `maas-default-gateway` Envoy. A user label appears only with the MaaS
+  `captureUser` setting (off by default, GDPR); subscriptions are not mapped to clients (no clean join).
+- Not covered: Data Science Pipelines, Model Registry, TrustyAI/Guardrails and Llama Stack (OGX) objects beyond their
+  DataScienceCluster component condition; Training jobs and RayJobs beyond the GPUs their pods hold; Authorino's own
+  latency metrics (scraped for `up` only).
+
+If Limitador and Authorino run in a namespace with NetworkPolicies, allow ingress from `ai-infra-monitoring` to port
+8080; the gateway pods need port 15090.
 
 ## Alert routing
 

@@ -11,7 +11,7 @@
 - A storage class that makes `ReadWriteOnce` volumes (50 Gi for Prometheus A, 10 Gi for B by default).
 - An internal registry holding the images in `images.txt` ([Mirror](#mirror)).
 - Optional: Loki (log panels), an Alertmanager (alert delivery), Red Hat build of Kueue (quota panels), a CSI
-  snapshot driver (backup).
+  snapshot driver (backup), OpenShift AI Models-as-a-Service (MaaS panels and alerts).
 - Workstation: `oc` (OpenShift), `kubectl` (for `kubectl kustomize`, and the cluster CLI on Kubernetes), `jq`.
 
 The tarball `ai-infra-dashboard-<version>.tar.gz` (`<version>` is the commit, for example `f7f620c`) holds
@@ -87,8 +87,8 @@ If the registry needs a pull secret, link it to the service accounts in `ai-infr
 | `--with-backup` | Installs the [backup overlay](#back-up-prometheus-b) with the detected VolumeSnapshotClass. | No snapshots of Prometheus B. |
 | `--dry-run` | Renders everything, applies nothing. | |
 
-It checks the prerequisites and detects the platform, the GPU Operator namespace, the Kueue namespace and API version
-and the LokiStack gateway (and creates the `loki-token` Secret, and `grafana-admin` on Kubernetes). It writes the result to `manifests/overlays/site/`, applies it, waits for the pods, runs a
+It checks the prerequisites and detects the platform, the GPU Operator namespace, the Kueue namespace and API version,
+the Kuadrant (Limitador) namespace of MaaS and the LokiStack gateway (and creates the `loki-token` Secret, and `grafana-admin` on Kubernetes). It writes the result to `manifests/overlays/site/`, applies it, waits for the pods, runs a
 health check and prints the Grafana URL. Re-running it is safe; re-run with the same flags, or the overlays you left
 out are not updated.
 
@@ -145,8 +145,10 @@ Volume claims cannot change after the first install: to grow a volume, edit the 
 Lines marked `PARAM` in `manifests/base/config/`:
 
 - `prometheus-raw.yml`: Alertmanager address (`targets: []` by default); the model-pod label selectors of the
-  `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`); also the namespace of the
-  `dcgm-exporter` job (`nvidia-gpu-operator`), which `install.sh` sets to the detected one.
+  `vllm`, `llm-d` and `llm-d-epp` jobs; the Kueue namespace (`openshift-kueue-operator`); the Kuadrant namespace of the `maas-limitador` and
+  `maas-authorino` jobs (`kuadrant-system, rh-connectivity-link`) and the MaaS gateway name of the `maas-gateway` job
+  (`maas-default-gateway`); also the namespace of the `dcgm-exporter` job (`nvidia-gpu-operator`). `install.sh` sets
+  the dcgm-exporter and Kuadrant namespaces to the detected ones.
 - `prometheus-agg.yml`: the same Alertmanager block. `make check` fails if the two differ.
 - `ksm-crs.yaml`: the Kueue API version (`kueue.x-k8s.io/v1beta2` on the sandbox).
 

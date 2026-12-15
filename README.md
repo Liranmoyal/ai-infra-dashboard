@@ -30,7 +30,8 @@ Two Prometheus instances (A: raw, 30 days; B: finalized hourly GPU-hours per cli
 |----------|-------|
 | Which user, namespace and model is on each GPU right now, and is it busy? | **GPU fleet** dashboard |
 | How many GPU-hours did each client hold, use and waste this month? | **GPU clients** dashboard (finalized hours, 180 days) |
-| Who holds GPUs without using them? | `ClientGpuIdle` alert and the "Teams wasting the most GPU time" ranking |
+| Who holds GPUs without using them? | `ClientGpuIdle` and `WorkbenchGpuIdle` alerts and the "Teams wasting the most GPU time" ranking |
+| Is an OpenShift AI component or model server not ready? Who uses MaaS tokens, and is MaaS refusing or failing requests? | **Serving and platform** dashboard, row "OpenShift AI and MaaS"; `RhoaiComponentNotReady`, `InferenceServiceNotReady`, `Maas*` alerts |
 | Is the fleet, a GPU model or a Kueue quota at 80% / 90%? | `GpuModelCapacity`, `KueueQuotaUsage` alerts |
 | When will a GPU model reach 80% / 90%? | **GPU fleet** dashboard, Capacity forecast row (30-day linear projection) |
 | Are models answering in time (TTFT, inter-token latency, errors)? | **Serving and platform** dashboard, SLO burn-rate alerts |

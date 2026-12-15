@@ -1,10 +1,14 @@
-# kube-state-metrics CustomResourceState: which ClusterQueue each Kueue LocalQueue feeds.
-# Kueue's own metrics have the quota per ClusterQueue but no namespace; this series adds the link
-# LocalQueue namespace -> ClusterQueue, so rules can map a ClusterQueue to a client.
-# PARAM API version: kueue.x-k8s.io/v1beta2 on the sandbox (Red Hat build of Kueue 1.5.1).
+# kube-state-metrics CustomResourceState: state of custom resources that no exporter publishes.
+# A configured CRD that is not installed is skipped: ksm v2.21.0 discovers CRDs every few seconds, logs
+# "Configured custom resource was not found in the cluster" and starts the watch once the CRD appears
+# (internal/discovery/discovery.go). Pinning a version the CRD does not serve also yields no metrics.
+# Every series also carries customresource_group/_kind/_version; the rules aggregate them away.
 kind: CustomResourceStateMetrics
 spec:
   resources:
+    # Which ClusterQueue each Kueue LocalQueue feeds. Kueue's own metrics have the quota per ClusterQueue but no
+    # namespace; this series adds the link LocalQueue namespace -> ClusterQueue, so rules can map a ClusterQueue to a client.
+    # PARAM API version: kueue.x-k8s.io/v1beta2 on the sandbox (Red Hat build of Kueue 1.5.1).
     - groupVersionKind: {group: kueue.x-k8s.io, version: v1beta2, kind: LocalQueue}
       metricNamePrefix: ocpai_localqueue
       labelsFromPath:
@@ -18,3 +22,71 @@ spec:
             info:
               labelsFromPath:
                 cluster_queue: [spec, clusterQueue]
+
+    # OpenShift AI components: one <Component>Ready condition each in the DataScienceCluster (v2 since OpenShift AI 3.0,
+    # checked on 3.5.6). A Removed component reports status False with reason Removed; the rules skip those.
+    - groupVersionKind: {group: datasciencecluster.opendatahub.io, version: v2, kind: DataScienceCluster}
+      metricNamePrefix: ocpai_dsc
+      labelsFromPath:
+        dsc: [metadata, name]
+      metrics:
+        - name: condition
+          help: DataScienceCluster status conditions, 1 = True.
+          each:
+            type: Gauge
+            gauge:
+              path: [status, conditions]
+              labelsFromPath:
+                condition: [type]
+                reason: [reason]
+              valueFrom: [status]
+
+    # KServe model servers. A stopped InferenceService (annotation serving.kserve.io/stop) has Stopped=True, Ready=False.
+    - groupVersionKind: {group: serving.kserve.io, version: v1beta1, kind: InferenceService}
+      metricNamePrefix: ocpai_isvc
+      labelsFromPath:
+        namespace: [metadata, namespace]
+        isvc: [metadata, name]
+      metrics:
+        - name: condition
+          help: InferenceService status conditions (Ready, Stopped, PredictorReady, ...), 1 = True.
+          each:
+            type: Gauge
+            gauge:
+              path: [status, conditions]
+              labelsFromPath:
+                condition: [type]
+              valueFrom: [status]
+
+    # llm-d model servers. v1alpha1 is served by OpenShift AI 3.4 and 3.5 (3.5.6 also serves v1alpha2, the storage version).
+    - groupVersionKind: {group: serving.kserve.io, version: v1alpha1, kind: LLMInferenceService}
+      metricNamePrefix: ocpai_llmisvc
+      labelsFromPath:
+        namespace: [metadata, namespace]
+        llmisvc: [metadata, name]
+      metrics:
+        - name: condition
+          help: LLMInferenceService status conditions, 1 = True.
+          each:
+            type: Gauge
+            gauge:
+              path: [status, conditions]
+              labelsFromPath:
+                condition: [type]
+              valueFrom: [status]
+
+    # Ray clusters (KubeRay). status.state is ready or suspended (failed and unhealthy are deprecated values).
+    - groupVersionKind: {group: ray.io, version: v1, kind: RayCluster}
+      metricNamePrefix: ocpai_raycluster
+      labelsFromPath:
+        namespace: [metadata, namespace]
+        raycluster: [metadata, name]
+      metrics:
+        - name: state
+          help: RayCluster status.state, 1 for the current state.
+          each:
+            type: StateSet
+            stateSet:
+              labelName: state
+              path: [status, state]
+              list: [ready, suspended]
