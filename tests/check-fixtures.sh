@@ -16,7 +16,7 @@ for l in UUID modelName pci_bus_id hostname; do
   check grep -q "^DCGM_FI_DEV_GPU_UTIL_RATIO{.*[{,]$l=\"" "$f"
 done
 # a series attributed to a running GPU pod carries non-empty namespace and pod labels
-# shellcheck disable=SC2329 # invoked through check
+# shellcheck disable=SC2329,SC2317 # invoked through check (SC2317 is the name in shellcheck < 0.10)
 pod_series() { grep '^DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO{' "$f" | grep '[{,]namespace="[^"]' | grep -q '[{,]pod="[^"]'; }
 check pod_series
 

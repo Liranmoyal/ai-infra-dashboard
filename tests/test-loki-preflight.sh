@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # bash -c scripts use their own positional $1 on purpose
 # Offline test for tools/loki-preflight.sh against a stub Loki (tiny python handler).
 set -u
 cd "$(dirname "$0")/.." || exit 1
