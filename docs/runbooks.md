@@ -27,7 +27,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 
 - [Hardware](#hardware): [GpuXidHardware](#gpuxidhardware), [GpuFabricManagerDown](#gpufabricmanagerdown), [GpuMissingFromNode](#gpumissingfromnode), [GpuMissingFromMetrics](#gpumissingfrommetrics), [GpuRowRemapFailed](#gpurowremapfailed), [GpuRowRemapUncorrectable](#gpurowremapuncorrectable), [GpuPcieReplays](#gpupciereplays), [GpuEccDoubleBit](#gpueccdoublebit), [GpuPcieLinkDegraded](#gpupcielinkdegraded), [GpuNvlinkErrors](#gpunvlinkerrors), [GpuNvlinkRecoveryFailed](#gpunvlinkrecoveryfailed), [GpuClockThrottle](#gpuclockthrottle), [GpuTemperature](#gputemperature)
 - [Workload](#workload): [GpuXidApplication](#gpuxidapplication), [GpuMemoryUsage](#gpumemoryusage), [GpuPodRestarting](#gpupodrestarting)
-- [Serving](#serving): [VllmMetricsMissing](#vllmmetricsmissing), [VllmSaturated](#vllmsaturated), [VllmPreempting](#vllmpreempting), [ServingErrorBudgetBurn](#servingerrorbudgetburn), [VllmTtftSlo](#vllmttftslo), [VllmInterTokenLatencySlo](#vllmintertokenlatencyslo), [LlmdEppNoReadyEndpoints](#llmdeppnoreadyendpoints), [LlmdEppErrors](#llmdepperrors)
+- [Serving](#serving): [VllmMetricsMissing](#vllmmetricsmissing), [VllmSaturated](#vllmsaturated), [VllmPreempting](#vllmpreempting), [ServingErrorBudgetBurn](#servingerrorbudgetburn), [VllmTtftSlo](#vllmttftslo), [VllmInterTokenLatencySlo](#vllmintertokenlatencyslo), [LlmdEppNoReadyEndpoints](#llmdeppnoreadyendpoints), [LlmdEppErrors](#llmdepperrors), [LlamaStackNotReady](#llamastacknotready), [GuardrailsOrchestratorNotReady](#guardrailsorchestratornotready)
 - [Scheduling](#scheduling): [KueueClientBlocked](#kueueclientblocked), [KueueAdmissionWaitHigh](#kueueadmissionwaithigh), [KueueWorkloadsEvicted](#kueueworkloadsevicted), [KueueQuotaUsage](#kueuequotausage), [KueueReservedNotAllocated](#kueuereservednotallocated), [GpuPodUnschedulable](#gpupodunschedulable)
 - [Accounting](#accounting): [ClientGpuIdle](#clientgpuidle), [GpuSharedByMultiplePods](#gpusharedbymultiplepods), [GpuResourceNotCounted](#gpuresourcenotcounted), [NamespaceWithoutOwner](#namespacewithoutowner), [FinalizedHourMissing](#finalizedhourmissing), [GpuFleetFullButIdle](#gpufleetfullbutidle), [KueueQuotaIdle](#kueuequotaidle), [FinalizedHourMissingInAgg](#finalizedhourmissinginagg)
 - [Platform](#platform): [GpuModelCapacity](#gpumodelcapacity), [GpuDriverUpgradeStuck](#gpudriverupgradestuck), [GpuNodeMaintenanceLong](#gpunodemaintenancelong)
@@ -277,6 +277,24 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Likely causes:** engine pods failing or overloaded, too few ready endpoints.
 - **What to do:** fix the failing engine pods, add replicas if they are overloaded.
 - **Related:** none in the inhibit list; LlmdEppNoReadyEndpoints when every request fails.
+
+### LlamaStackNotReady
+
+- **Means:** a LlamaStackDistribution has had a phase other than Ready (Pending, Initializing, Failed, Terminating, or no status) for 15 minutes.
+- **Severity:** warning, for 15m.
+- **First checks:** `oc -n <namespace> get llamastackdistribution <name> -o yaml` (status.conditions and provider health in status.distributionConfig); `oc -n <namespace> get pods` and the server pod logs. Serving dashboard row "Llama Stack and Guardrails".
+- **Likely causes:** the model endpoint the distribution points at is down (see the vLLM alerts), a missing secret or ConfigMap, image pull failure, a distribution config error.
+- **What to do:** fix what the condition message names; if the backing model is down, fix that first.
+- **Related:** none in the inhibit list. Llama Stack exports no Prometheus metrics, so only the phase is watched.
+
+### GuardrailsOrchestratorNotReady
+
+- **Means:** a GuardrailsOrchestrator has had a phase other than Ready (or no status) for 15 minutes.
+- **Severity:** warning, for 15m.
+- **First checks:** `oc -n <namespace> get guardrailsorchestrator <name> -o yaml` (status.conditions); the orchestrator and detector pods and logs. Serving dashboard row "Llama Stack and Guardrails".
+- **Likely causes:** the orchestrator ConfigMap names a generator or detector service that is not running (detectors are models: check their InferenceService or vLLM pods), TLS secret missing, image pull failure.
+- **What to do:** fix the condition message's cause; bring the detector or generator model back.
+- **Related:** none in the inhibit list. The orchestrator exports no Prometheus metrics, so detector errors and blocked requests are not watched.
 
 ## Scheduling
 

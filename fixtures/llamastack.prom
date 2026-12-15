@@ -1,0 +1,9 @@
+# Shape of the kube-state-metrics custom resource state series for Llama Stack and Guardrails
+# (manifests/base/config/ksm-crs.yaml). NOT captured live: neither CRD has a CR on the sandbox and
+# LlamaStackDistribution is not installed there. Built from the CRD schemas (phase enums) and the KSM Info format.
+# HELP ocpai_llamastackdistribution_info LlamaStackDistribution phase (Pending, Initializing, Ready, Failed, Terminating).
+# TYPE ocpai_llamastackdistribution_info gauge
+ocpai_llamastackdistribution_info{customresource_group="llamastack.io",customresource_kind="LlamaStackDistribution",customresource_version="v1alpha1",namespace="team-a",name="llama-stack",phase="Ready"} 1
+# HELP ocpai_guardrailsorchestrator_info GuardrailsOrchestrator phase (status.phase).
+# TYPE ocpai_guardrailsorchestrator_info gauge
+ocpai_guardrailsorchestrator_info{customresource_group="trustyai.opendatahub.io",customresource_kind="GuardrailsOrchestrator",customresource_version="v1alpha1",namespace="team-a",name="gorch",phase="Ready"} 1

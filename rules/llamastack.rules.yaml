@@ -1,0 +1,63 @@
+# Llama Stack and Guardrails Orchestrator (evaluated on Prometheus A). Raw inputs, from kube-state-metrics
+# custom resource state (manifests/base/config/ksm-crs.yaml):
+#   ocpai_llamastackdistribution_info{namespace,name,phase}   (LlamaStackDistribution status.phase)
+#   ocpai_guardrailsorchestrator_info{namespace,name,phase}   (GuardrailsOrchestrator status.phase)
+# Neither product serves Prometheus metrics (OpenTelemetry push only), so there are no request or detector rules.
+# namespace:client:info (dashboard.rules.yaml) gives the client. Without the CRDs the inputs are empty and nothing fires.
+groups:
+  - name: llamastack
+    interval: 1m
+    rules:
+      # Which Llama Stack distributions exist, in which phase, and whose are they?
+      - record: llamastack:distribution_phase:info
+        expr: |2
+              group by (namespace, name, phase, client) (
+                  ocpai_llamastackdistribution_info{job="kube-state-metrics"}
+                * on (namespace) group_left (client)
+                  (
+                      topk by (namespace) (1, namespace:client:info)
+                    or on (namespace)
+                      label_replace(group by (namespace) (ocpai_llamastackdistribution_info{job="kube-state-metrics"}), "client", "unattributed", "", "")
+                  )
+              )
+
+      # Which Guardrails Orchestrators exist, in which phase, and whose are they?
+      - record: guardrails:orchestrator_phase:info
+        expr: |2
+              group by (namespace, name, phase, client) (
+                  ocpai_guardrailsorchestrator_info{job="kube-state-metrics"}
+                * on (namespace) group_left (client)
+                  (
+                      topk by (namespace) (1, namespace:client:info)
+                    or on (namespace)
+                      label_replace(group by (namespace) (ocpai_guardrailsorchestrator_info{job="kube-state-metrics"}), "client", "unattributed", "", "")
+                  )
+              )
+
+      # Alert: a Llama Stack distribution has not been Ready for 15 minutes.
+      - alert: LlamaStackNotReady
+        expr: |
+          llamastack:distribution_phase:info{phase!="Ready"}
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: Llama Stack distribution {{ $labels.namespace }}/{{ $labels.name }} is not Ready
+          description: Llama Stack distribution {{ $labels.namespace }}/{{ $labels.name }} (client {{ $labels.client }}) has had phase "{{ $labels.phase }}" for 15 minutes.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llamastacknotready
+
+      # Alert: a Guardrails Orchestrator has not been Ready for 15 minutes.
+      - alert: GuardrailsOrchestratorNotReady
+        expr: |
+          guardrails:orchestrator_phase:info{phase!="Ready"}
+        for: 15m
+        labels:
+          severity: warning
+          layer: serving
+        annotations:
+          summary: Guardrails Orchestrator {{ $labels.namespace }}/{{ $labels.name }} is not Ready
+          description: Guardrails Orchestrator {{ $labels.namespace }}/{{ $labels.name }} (client {{ $labels.client }}) has had phase "{{ $labels.phase }}" for 15 minutes.
+          dashboard: /d/serving-platform/serving-platform
+          runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#guardrailsorchestratornotready

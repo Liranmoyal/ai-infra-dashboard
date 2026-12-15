@@ -163,6 +163,11 @@ Placeholders for the team to decide. After a rule change, run `make check` and a
 | `VllmMetricsMissing` image match | `vllm\|llm-d` regex in `rules/health.rules.yaml` | change if your runtime image has another name |
 | "Reserved but doing nothing" stat colour | GPU fleet dashboard (`tools/gen-dashboards.py`) | orange at 0.5 GPUs fleet-wide |
 | Price per GPU-hour (Cost row) | `gpu_hour_price` variable at the top of the GPU clients dashboard; to keep it, change its default in `tools/gen-dashboards.py` or save a copy of the dashboard | 0 (costs hidden) |
+| `LlamaStackNotReady`, `GuardrailsOrchestratorNotReady` | `rules/llamastack.rules.yaml` | 15 minutes not Ready |
+
+Llama Stack and the Guardrails Orchestrator publish no Prometheus metrics in 3.4 (Llama Stack: OpenTelemetry (OTLP) push; orchestrator: `OTLP_EXPORT` push), so only the custom resource phase is watched (kube-state-metrics,
+`config/ksm-crs.yaml`; table in the Serving dashboard row "Llama Stack and Guardrails"). To see request and detector metrics, push OTLP
+to a collector and add a scrape job. Detector models run as ordinary pods and are attributed by namespace like any other.
 
 The `llm-d-epp` scrape job drops the request-body label `model_name` and fails the scrape above 5000 series.
 
