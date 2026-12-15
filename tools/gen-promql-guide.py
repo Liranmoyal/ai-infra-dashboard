@@ -92,63 +92,20 @@ clock event reasons (GpuClockThrottle).
 
 ## Alertmanager inhibit rules (recommended)
 
-Alertmanager is external (a PARAM), so this is not shipped. What PromQL already does (warning `unless` critical,
+Alertmanager is external (a PARAM), so this is not shipped. Copied from `examples/alertmanager/alertmanager.yaml`
+when this guide is generated, so the two never differ. What PromQL already does (warning `unless` critical,
 quota warning `unless` blocked, temperature warning `unless` throttling, maintenance `unless on (node)`)
 is not repeated here.
 
 ```yaml
-inhibit_rules:
-  # Full but idle explains the capacity alert: reclaim before buying.
-  - source_matchers: [alertname="GpuFleetFullButIdle"]
-    target_matchers: [alertname="GpuModelCapacity"]
-    equal: [modelName]
-  - source_matchers: [alertname="KueueQuotaIdle"]
-    target_matchers: [alertname="KueueQuotaUsage"]
-    equal: [client]
-  # Idle reserved quota explains the same client's idle GPUs: one alert to act on.
-  - source_matchers: [alertname="KueueQuotaIdle"]
-    target_matchers: [alertname="ClientGpuIdle"]
-    equal: [client]
-  # A named idle workbench is the same incident as its client's idle workbench GPUs: keep the one that names it.
-  - source_matchers: [alertname="WorkbenchGpuIdle"]
-    target_matchers: [alertname="ClientGpuIdle", workload_type="workbench"]
-    equal: [client]
-  # GpuFleetFullButIdle is not used to inhibit ClientGpuIdle: it has no client label, and
-  # ClientGpuIdle names whom to ask. Both stay; the fleet alert only inhibits GpuModelCapacity.
-  # A hardware XID explains the other symptoms of the same GPU.
-  - source_matchers: [alertname="GpuXidHardware"]
-    target_matchers: [alertname=~"GpuClockThrottle|GpuTemperature|GpuMemoryUsage|GpuXidApplication"]
-    equal: [UUID]
-  # A failed NVLink recovery or a hardware XID (144-150 are NVLink5) explains NVLink errors on the same GPU.
-  - source_matchers: [alertname=~"GpuNvlinkRecoveryFailed|GpuXidHardware"]
-    target_matchers: [alertname="GpuNvlinkErrors"]
-    equal: [UUID]
-  # A critical throttle explains a critical temperature on the same GPU.
-  - source_matchers: [alertname="GpuClockThrottle", severity="critical"]
-    target_matchers: [alertname="GpuTemperature"]
-    equal: [UUID]
-  # A broken collector makes the alerts that depend on it noise.
-  - source_matchers: [alertname="KubeStateMetricsDown"]
-    target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|WorkbenchGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
-  - source_matchers: [alertname="DcgmExporterDown"]
-    target_matchers: [alertname=~"GpuNodeWithoutMetrics|GpuMissingFromMetrics"]
-    equal: [node]
-  # A model pod without metrics: its GPU memory alert is the same incident. A guard only:
-  # GpuMemoryUsage already skips vllm/llm-d scrape targets, also while their scrape fails.
-  - source_matchers: [alertname="VllmMetricsMissing"]
-    target_matchers: [alertname="GpuMemoryUsage"]
-    equal: [namespace, pod]
-  - source_matchers: [alertname="RemoteWriteToAggFailing"]
-    target_matchers: [alertname=~"FinalizedHourMissing|FinalizedHourMissingInAgg"]
-# Route AiInfraWatchdog and AiInfraWatchdogAgg (severity none) to a dead man's switch receiver; never inhibit them.
-```
+{inhibit}```
 
 ## Coverage matrix
 
 | Layer | Capacity | Saturation | Errors / faults | Health / down | Waste / idle |
 |---|---|---|---|---|---|
 | Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle, GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuEccDoubleBit, GpuPcieReplays, GpuPcieLinkDegraded, GpuNvlinkErrors, GpuNvlinkRecoveryFailed | DcgmExporterDown, GpuMissingFromNode, GpuMissingFromMetrics | GpuFleetFullButIdle |
-| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
+| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Serving and platform, Platform health row (What exactly is down) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked, KueueAdmissionWaitHigh | KueueReservedNotAllocated, KueueWorkloadsEvicted | KueueMetricsMissing | KueueQuotaIdle |
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy, each GPU; Real work done, each GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
 | Serving | dashboard only: Model memory use per pod (KV cache) | VllmSaturated | dashboard only: Answers: finished, cut short, failed | VllmMetricsMissing, LlamaStackNotReady, GuardrailsOrchestratorNotReady | ClientGpuIdle (workload_type inference) |
@@ -176,7 +133,7 @@ problem. Tests are in `rules/tests/`.
 | GPU briefly unattributed | GPU Operator validator pods run a few minutes in operator namespaces | A namespace without owner holding GPUs for 30m | NamespaceWithoutOwner; test `test_unowned_gpu_namespace_alerts` (alerts) |
 | Kueue team borrows from its cohort | Reserved above nominal quota is borrowing within the limit | Reserved at quota plus borrowing limit with workloads waiting, or a long admission wait | KueueClientBlocked, KueueAdmissionWaitHigh; test `test_kueue_quota_blocked_and_idle` (capacity), queue ccoh (limit +Inf) never alerts |
 | Suspended Kueue job at 0 GPUs | A suspended workload reserves nothing | Workloads pending with a full quota | KueueClientBlocked; panel Jobs waiting for a GPU |
-| Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours with gaps in billing data (24h) |
+| Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours with gaps (GPU clients, Data quality row) |
 | Uneven KV cache across llm-d pods | Prefix-aware routing sends similar prompts to the same pod on purpose | Saturation on one pod | VllmSaturated is per pod; panel Model memory use per pod (KV cache) |
 | Remote write sent timestamp lags | Only the hourly _v1 series are sent | Failed or pending samples, prometheus-agg down | RemoteWriteToAggFailing; test `test_remote_write_to_agg_failing` (health) |
 | Inference GPU memory full, no vLLM | Triton, TGI or a custom runtime does not preallocate like vLLM | The same memory alert as any pod | GpuMemoryUsage; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (ftriton) |
@@ -477,6 +434,12 @@ EXPLAIN = {
                "served_model, model_source",
         pitfalls="A shared GPU gives one row per pod. served_model is often just the InferenceService name, "
                  "because OpenShift AI runtimes pass it as --served-model-name."),
+    "layer:rank:info": dict(
+        steps=["One `label_replace(vector(rank), \"layer\", \"<layer>\", \"\", \"\")` per alert layer, joined with `or`: "
+               "monitoring 0, hardware 1, platform 2, workload 3, scheduling 4, serving 5, accounting 6.",
+               "The Start here alert table sorts firing alerts by `10 * rank + severity` (critical first), so a "
+               "root cause lower in the stack is listed above the symptoms it explains."],
+        labels="layer", pitfalls="tools/check-alerts.py fails when a layer is missing here. A sort order only: it hides nothing."),
     "pod:status_ready:bool": dict(
         steps=["`kube_pod_status_ready{condition=\"true\"}`: 1 when the pod is ready, 0 when not.",
                "`unless on (namespace, pod) (phase Succeeded == 1)`: drop completed pods, which are never ready."],
@@ -812,14 +775,17 @@ EXPLAIN = {
     "ServingErrorBudgetBurn": dict(
         steps=["Critical: `serving:error_burn_page:ratio`. `for: 2m`.",
                "Warning: 1d and 2h error ratios both above 3 times the budget, 20 requests in the last hour, "
-               "`unless on (namespace, model_name)` the critical condition. `for: 15m`."],
-        labels="namespace, model_name", pitfalls="finished_reason=\"abort\" (client left) is not an error."),
+               "`unless on (namespace, model_name)` the critical condition. `for: 15m`.",
+               "`* on (namespace) group_left (client) (namespace:client:info or ... \"unattributed\")`: owner, for routing; not inhibited by GPU alerts (client impact, other owner)."],
+        labels="namespace, model_name, client", pitfalls="finished_reason=\"abort\" (client left) is not an error."),
     "VllmTtftSlo": dict(
-        steps=["`serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`."],
-        labels="namespace, model_name", pitfalls="Quiet for a model with under 20 requests in 30 minutes."),
+        steps=["`serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`.",
+               "`* on (namespace) group_left (client) (namespace:client:info or ... \"unattributed\")`: owner, for routing; not inhibited by GPU alerts (client impact, other owner)."],
+        labels="namespace, model_name, client", pitfalls="Quiet for a model with under 20 requests in 30 minutes."),
     "VllmInterTokenLatencySlo": dict(
-        steps=["`serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`."],
-        labels="namespace, model_name", pitfalls="Quiet for a model that generates almost no tokens."),
+        steps=["`serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`.",
+               "`* on (namespace) group_left (client) (namespace:client:info or ... \"unattributed\")`: owner, for routing; not inhibited by GPU alerts (client impact, other owner)."],
+        labels="namespace, model_name, client", pitfalls="Quiet for a model that generates almost no tokens."),
     "LlmdEppNoReadyEndpoints": dict(
         steps=["`max by (namespace, name) (llm_d_epp_ready_endpoints) == 0`. `for: 2m`."],
         labels="namespace, name", pitfalls="A router that is down has no series; VllmMetricsMissing covers that."),
@@ -929,8 +895,10 @@ EXPLAIN = {
                  "(evaluate with 154) want a GPU reset when convenient; a hardware XID on the same GPU inhibits this alert."),
     "GpuXidHardware": dict(
         steps=["`gpu:xid_new:code unless (... == 13 or ... == 137 or ... == 108 or ... == 147)`: every other new code, "
-               "so an unknown code counts as hardware. 108 and 147 are IGNORE in NVIDIA's catalog and never alert."],
-        labels="all DCGM labels",
+               "so an unknown code counts as hardware. 108 and 147 are IGNORE in NVIDIA's catalog and never alert.",
+               "`* on (UUID) group_left (client) gpu:owner:info`, `or on (UUID)` the plain code: the owner when known, "
+               "and the alert still fires for a GPU with no owner series."],
+        labels="all DCGM labels (namespace and pod while a pod holds the GPU) plus client",
         pitfalls="Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 95, 119, 120, 140, and on "
                  "Blackwell 144-150 except 147 (NVLink5, replacing 74), 154, 155."),
     "GpuMissingFromNode": dict(
@@ -954,8 +922,9 @@ EXPLAIN = {
         steps=["`rate(DCGM_FI_DEV_PCIE_REPLAY_TOTAL[15m]) > 0.05`, joined to gpu:owner:info. `for: 30m`."],
         labels="DCGM labels plus owner labels", pitfalls="The 0.05 per second threshold is a tunable placeholder."),
     "GpuEccDoubleBit": dict(
-        steps=["`increase` over 1h of DCGM_FI_DEV_ECC_DBE_VOL_TOTAL or _AGG_TOTAL, `> 0`, one series per GPU."],
-        labels="UUID, gpu, hostname, modelName, node", pitfalls="Quiet without the dcgm-profiling overlay (fields are off by default)."),
+        steps=["`increase` over 1h of DCGM_FI_DEV_ECC_DBE_VOL_TOTAL or _AGG_TOTAL, `> 0`, one series per GPU.",
+               "`* on (UUID) group_left (namespace, pod, client) gpu:owner:info`: who uses the GPU."],
+        labels="UUID, gpu, hostname, modelName, node, namespace, pod, client", pitfalls="Quiet without the dcgm-profiling overlay (fields are off by default)."),
     "GpuPcieLinkDegraded": dict(
         steps=["`DCGM_FI_DEV_PCIE_LINK_WIDTH <` the widest link of the same modelName. `for: 30m`."],
         labels="DCGM labels", pitfalls="Quiet without the overlay, and when every GPU of a model is degraded alike. "
@@ -964,8 +933,9 @@ EXPLAIN = {
         steps=["One branch per counter, each `max by (UUID, gpu, hostname, modelName, node) (rate(...[15m])) > 0.05`: "
                "DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL, _REPLAY_TOTAL, _RECOVERY_TOTAL (Hopper fields) and "
                "_RECOVERY_SUCCESSFUL_TOTAL (NVLink5), joined with `or`. `for: 30m`.",
-               "`UUID!=\"\"` keeps the per-GPU series; the per-link copies carry `gpu_uuid` and `nvlink` instead."],
-        labels="UUID, gpu, hostname, modelName, node",
+               "`UUID!=\"\"` keeps the per-GPU series; the per-link copies carry `gpu_uuid` and `nvlink` instead.",
+               "`* on (UUID) group_left (namespace, pod, client) gpu:owner:info`: who uses the GPU."],
+        labels="UUID, gpu, hostname, modelName, node, namespace, pod, client",
         pitfalls="The 0.05 per second threshold is a tunable placeholder, per counter. GPUs without NVLink have no "
                  "series. A counter reset (driver reload) is not counted. Names not checked on a B300."),
     "GpuNvlinkRecoveryFailed": dict(
@@ -1116,6 +1086,14 @@ def parse(path):
     return out
 
 
+def inhibit_rules(root):
+    """The inhibit_rules block of the example Alertmanager config, dedented: one copy for the guide and the example."""
+    text = open(os.path.join(root, "examples", "alertmanager", "alertmanager.yaml")).read()
+    m = re.search(r"^( +)inhibit_rules:\n.*?(?=^---)", text, re.M | re.S)
+    assert m, "no inhibit_rules block in examples/alertmanager/alertmanager.yaml"
+    return "".join(line[len(m.group(1)):] + "\n" for line in m.group(0).rstrip("\n").split("\n"))
+
+
 def main():
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     seen, parts = set(), [INTRO]
@@ -1138,7 +1116,7 @@ def main():
     const = {n: re.search(r"vector\((.*)\)", e).group(1)
              for _, n, _, e, _, _ in parse(os.path.join(root, "rules", "capacity.rules.yaml")) if n.startswith("capacity:")}
     parts.append(TABLES.format(warning=const["capacity:warning:ratio"], critical=const["capacity:critical:ratio"],
-                               busy_low=const["capacity:busy_low:ratio"]))
+                               busy_low=const["capacity:busy_low:ratio"], inhibit=inhibit_rules(root)))
     parts.append(OUTRO)
     sys.stdout.write("".join(parts))
 

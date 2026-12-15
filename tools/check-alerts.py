@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail when an alert in rules/*.rules.yaml lacks severity, layer, summary, description or dashboard, when its
 runbook_url is missing, has another prefix than RUNBOOK, or names an anchor with no heading in docs/runbooks.md,
+when layer:rank:info (rules/dashboard.rules.yaml) does not rank exactly these layers,
 or when a finalized `_v1`/`_v2` recording rule lacks the `minute() == 0` gate or would not pass Prometheus B's
 remote-write keep regex (prometheus-raw.yml), so it would be written every minute or never reach B.
 
@@ -94,6 +95,9 @@ def main():
             if problem:
                 bad.append(f"{os.path.basename(path)}: {problem}")
     assert count, "no alerts found"
+    ranked = re.findall(r'"layer", "(\w+)"', open(os.path.join(root, "rules", "dashboard.rules.yaml")).read())
+    if sorted(ranked) != sorted(LAYERS):
+        bad.append(f"layer:rank:info ranks {sorted(ranked)}, the alert layers are {sorted(LAYERS)}")
     keep = keep_regex(root)
     v1 = 0
     for path in sorted(glob.glob(os.path.join(root, "rules", "*.rules.yaml"))):

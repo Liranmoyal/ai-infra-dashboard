@@ -22,7 +22,7 @@ and whether the hardware, the serving stack and the scheduler are healthy.
 
 </div>
 
-Two Prometheus instances (A: raw, 30 days; B: finalized hourly GPU-hours per client, 180 days), kube-state-metrics, Grafana with three dashboards, recording and alert rules, all in namespace `ai-infra-monitoring`. Cluster-wide monitoring is left alone. Built for L40, RTX 6000 and B300 with the NVIDIA GPU Operator, vLLM (KServe), llm-d, Kueue and Loki.
+Two Prometheus instances (A: raw, 30 days; B: finalized hourly GPU-hours per client, 180 days), kube-state-metrics, Grafana with four dashboards (Start here is the home page), recording and alert rules, all in namespace `ai-infra-monitoring`. Cluster-wide monitoring is left alone. Built for L40, RTX 6000 and B300 with the NVIDIA GPU Operator, vLLM (KServe), llm-d, Kueue and Loki.
 
 ## What it answers
 
@@ -67,7 +67,7 @@ flowchart LR
   ksm["kube-state-metrics<br/>pod → namespace → client"]:::src
   promA[("Prometheus A<br/>raw · 30 days<br/>all rules")]:::prom
   promB[("Prometheus B<br/>finalized hourly · 180 days")]:::prom
-  graf["Grafana<br/>3 dashboards<br/>OpenShift sign-in"]:::graf
+  graf["Grafana<br/>4 dashboards<br/>OpenShift sign-in"]:::graf
   loki[("Loki<br/>kernel, Xid, operator logs")]:::out
   am["Alertmanager"]:::out
 

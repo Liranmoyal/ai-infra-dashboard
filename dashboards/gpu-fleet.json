@@ -11,27 +11,85 @@
   "graphTooltip": 1,
   "timezone": "browser",
   "time": {
-    "from": "now-24h",
+    "from": "now-6h",
     "to": "now"
   },
   "refresh": "1m",
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "New GPU Xid",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "enable": true,
+        "iconColor": "red",
+        "expr": "gpu:xid_new:code * on (UUID) group_left (client) gpu:owner:info or on (UUID) gpu:xid_new:code",
+        "step": "1m",
+        "titleFormat": "Xid {{hostname}} GPU {{gpu}}",
+        "textFormat": "{{namespace}}/{{pod}} client {{client}}",
+        "tagKeys": "hostname,client,pod",
+        "useValueForTime": false
+      },
+      {
+        "name": "GPU node maintenance",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "enable": true,
+        "iconColor": "blue",
+        "expr": "node:gpu_maintenance_active:info",
+        "step": "1m",
+        "titleFormat": "GPU maintenance {{node}}",
+        "textFormat": "Driver upgrade or cordon: alerts of this node are expected",
+        "tagKeys": "node",
+        "useValueForTime": false
+      },
+      {
+        "name": "Critical alerts",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "expr": "ALERTS{alertstate=\"firing\",severity=\"critical\"}",
+        "step": "1m",
+        "titleFormat": "{{alertname}}",
+        "textFormat": "{{namespace}} {{pod}} {{node}} {{UUID}}",
+        "tagKeys": "layer",
+        "useValueForTime": false
+      }
+    ]
   },
   "links": [
+    {
+      "type": "link",
+      "title": "Start here",
+      "url": "/d/start-here/start-here",
+      "icon": "dashboard",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
     {
       "type": "dashboards",
       "tags": [
         "gpu-usage"
       ],
-      "asDropdown": false,
+      "asDropdown": true,
       "title": "GPU dashboards",
-      "includeVars": false,
+      "includeVars": true,
       "keepTime": true
     }
   ],
   "timepicker": {
     "refresh_intervals": [
+      "30s",
       "1m",
       "5m",
       "15m",
@@ -54,7 +112,7 @@
           "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO, modelName)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
-        "refresh": 2,
+        "refresh": 1,
         "sort": 1,
         "multi": true,
         "includeAll": true,
@@ -69,7 +127,8 @@
         },
         "options": [],
         "regex": "",
-        "hide": 0
+        "hide": 0,
+        "allValue": ".+"
       },
       {
         "type": "query",
@@ -85,7 +144,7 @@
           "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\"}, hostname)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
-        "refresh": 2,
+        "refresh": 1,
         "sort": 1,
         "multi": true,
         "includeAll": true,
@@ -100,7 +159,8 @@
         },
         "options": [],
         "regex": "",
-        "hide": 0
+        "hide": 0,
+        "allValue": ".+"
       },
       {
         "type": "query",
@@ -116,7 +176,7 @@
           "query": "label_values(DCGM_FI_DEV_GPU_UTIL_RATIO{modelName=~\"$model\", hostname=~\"$node\"}, UUID)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
-        "refresh": 2,
+        "refresh": 1,
         "sort": 1,
         "multi": true,
         "includeAll": true,
@@ -131,7 +191,8 @@
         },
         "options": [],
         "regex": "",
-        "hide": 2
+        "hide": 2,
+        "allValue": ".+"
       }
     ]
   },
@@ -208,7 +269,7 @@
       "id": 2,
       "gridPos": {
         "h": 4,
-        "w": 4,
+        "w": 6,
         "x": 0,
         "y": 1
       }
@@ -272,8 +333,8 @@
       "id": 3,
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 4,
+        "w": 6,
+        "x": 6,
         "y": 1
       }
     },
@@ -307,14 +368,20 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "text",
+                "color": "orange",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.3
               }
             ]
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "min": 0,
+          "max": 1
         },
         "overrides": []
       },
@@ -336,8 +403,8 @@
       "id": 4,
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 8,
+        "w": 6,
+        "x": 12,
         "y": 1
       }
     },
@@ -404,83 +471,15 @@
       "id": 5,
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 12,
-        "y": 1
-      }
-    },
-    {
-      "type": "stat",
-      "title": "GPUs reporting hardware errors (XID)",
-      "description": "GPUs whose last DCGM XID code is non-zero. 'none reported' is normal: the series appears only after a first XID.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus-raw"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus-raw"
-          },
-          "expr": "count(DCGM_FI_DEV_XID_ERROR{UUID=~\"$gpu\",hostname=~\"$node\",modelName=~\"$model\"} > 0)",
-          "legendFormat": "__auto",
-          "range": false,
-          "instant": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "noValue": "none reported",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 1
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "justifyMode": "center",
-        "wideLayout": true,
-        "showPercentChange": false
-      },
-      "id": 6,
-      "gridPos": {
-        "h": 4,
-        "w": 8,
-        "x": 16,
+        "w": 6,
+        "x": 18,
         "y": 1
       }
     },
     {
       "type": "table",
       "title": "Who is using which GPU",
-      "description": "One row per GPU: user, pod, model and live busy; a free GPU shows '-'. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
+      "description": "One row per GPU: user, pod, model and live busy; a free GPU shows '-'. Click a user, pod or UUID to open it on the matching dashboard. User = namespace label 'client', else the project requester. Details: [PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus-raw"
@@ -573,6 +572,57 @@
               {
                 "id": "decimals",
                 "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "User"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open User ${__value.raw}",
+                    "url": "/d/gpu-clients/gpu-clients?${__url_time_range}&var-client=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pod"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open Pod ${__value.raw}",
+                    "url": "/d/serving-platform/serving-platform?${__url_time_range}&var-serving_ns=${__data.fields.namespace}&var-vllm_pod=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "UUID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open UUID ${__value.raw}",
+                    "url": "/d/gpu-fleet/gpu-fleet?${__url_time_range}&var-node=${__data.fields.hostname}&var-gpu=${__value.raw}"
+                  }
+                ]
               }
             ]
           },
@@ -685,7 +735,7 @@
           }
         }
       ],
-      "id": 7,
+      "id": 6,
       "gridPos": {
         "h": 8,
         "w": 24,
@@ -1112,7 +1162,7 @@
           }
         }
       ],
-      "id": 8,
+      "id": 7,
       "gridPos": {
         "h": 6,
         "w": 24,
@@ -1125,7 +1175,7 @@
       "title": "Busy over time",
       "collapsed": false,
       "panels": [],
-      "id": 9,
+      "id": 8,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -1164,10 +1214,26 @@
             "showPoints": "never",
             "lineWidth": 1,
             "fillOpacity": 10,
-            "gradientMode": "opacity"
+            "gradientMode": "opacity",
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
           },
           "color": {
             "mode": "palette-classic-by-name"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.3
+              }
+            ]
           },
           "min": 0,
           "max": 1
@@ -1192,7 +1258,7 @@
           "sort": "desc"
         }
       },
-      "id": 10,
+      "id": 9,
       "gridPos": {
         "h": 8,
         "w": 24,
@@ -1205,7 +1271,7 @@
       "title": "Capacity forecast",
       "collapsed": false,
       "panels": [],
-      "id": 11,
+      "id": 10,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -1258,7 +1324,8 @@
             "gradientMode": "opacity",
             "thresholdsStyle": {
               "mode": "line+area"
-            }
+            },
+            "axisSoftMax": 1
           },
           "color": {
             "mode": "palette-classic-by-name"
@@ -1280,8 +1347,7 @@
               }
             ]
           },
-          "min": 0,
-          "max": null
+          "min": 0
         },
         "overrides": [
           {
@@ -1322,7 +1388,7 @@
           "sort": "desc"
         }
       },
-      "id": 12,
+      "id": 11,
       "gridPos": {
         "h": 8,
         "w": 24,
@@ -1366,10 +1432,26 @@
                 "showPoints": "never",
                 "lineWidth": 1,
                 "fillOpacity": 10,
-                "gradientMode": "opacity"
+                "gradientMode": "opacity",
+                "thresholdsStyle": {
+                  "mode": "line+area"
+                }
               },
               "color": {
                 "mode": "palette-classic-by-name"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "orange",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 0.3
+                  }
+                ]
               },
               "min": 0,
               "max": 1
@@ -1420,7 +1502,7 @@
               "sort": "desc"
             }
           },
-          "id": 14,
+          "id": 13,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -1487,7 +1569,7 @@
               "sort": "desc"
             }
           },
-          "id": 15,
+          "id": 14,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -1574,7 +1656,7 @@
               "sort": "desc"
             }
           },
-          "id": 16,
+          "id": 15,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -1613,13 +1695,13 @@
                 "showPoints": "never",
                 "lineWidth": 1,
                 "fillOpacity": 10,
-                "gradientMode": "opacity"
+                "gradientMode": "opacity",
+                "axisSoftMax": 1
               },
               "color": {
                 "mode": "palette-classic-by-name"
               },
-              "min": 0,
-              "max": null
+              "min": 0
             },
             "overrides": []
           },
@@ -1641,7 +1723,7 @@
               "sort": "desc"
             }
           },
-          "id": 17,
+          "id": 16,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -1706,7 +1788,7 @@
               "sort": "desc"
             }
           },
-          "id": 18,
+          "id": 17,
           "gridPos": {
             "h": 8,
             "w": 24,
@@ -1715,7 +1797,7 @@
           }
         }
       ],
-      "id": 13,
+      "id": 12,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -1798,7 +1880,7 @@
               "sort": "desc"
             }
           },
-          "id": 20,
+          "id": 19,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -1909,7 +1991,7 @@
               "sort": "desc"
             }
           },
-          "id": 21,
+          "id": 20,
           "gridPos": {
             "h": 8,
             "w": 12,
@@ -1918,7 +2000,7 @@
           }
         }
       ],
-      "id": 19,
+      "id": 18,
       "gridPos": {
         "h": 1,
         "w": 24,
@@ -1991,7 +2073,7 @@
             "wideLayout": true,
             "showPercentChange": false
           },
-          "id": 23,
+          "id": 22,
           "gridPos": {
             "h": 8,
             "w": 6,
@@ -2229,7 +2311,7 @@
               }
             }
           ],
-          "id": 24,
+          "id": 23,
           "gridPos": {
             "h": 8,
             "w": 18,
@@ -2238,7 +2320,7 @@
           }
         }
       ],
-      "id": 22,
+      "id": 21,
       "gridPos": {
         "h": 1,
         "w": 24,

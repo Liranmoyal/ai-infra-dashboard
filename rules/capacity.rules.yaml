@@ -472,7 +472,7 @@ groups:
         annotations:
           summary: '{{ $labels.job }} has used {{ $value | humanizePercentage }} of its disk'
           description: '{{ $labels.job }} has used {{ $value | humanizePercentage }} of its PVC. When it is full, Prometheus stops writing. Losing prometheus-agg means losing the finalized billing data (6 months). Grow the PVC (STORAGE_RAW / STORAGE_AGG in params.env) or shorten retention now.'
-          dashboard: /d/serving-platform/serving-platform
+          dashboard: /d/start-here/start-here
           runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusstorage
 
       # Alert: a Prometheus disk is mostly full.
@@ -488,5 +488,5 @@ groups:
         annotations:
           summary: '{{ $labels.job }} has used {{ $value | humanizePercentage }} of its disk'
           description: '{{ $labels.job }} has used {{ $value | humanizePercentage }} of its PVC. prometheus-agg holds the finalized billing data (6 months): losing it means losing billing history. Plan to grow the PVC (STORAGE_RAW / STORAGE_AGG in params.env).'
-          dashboard: /d/serving-platform/serving-platform
+          dashboard: /d/start-here/start-here
           runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#prometheusstorage

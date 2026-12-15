@@ -65,7 +65,7 @@ data:
       - source_matchers: [alertname="KubeStateMetricsDown"]
         target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|WorkbenchGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
       - source_matchers: [alertname="DcgmExporterDown"]
-        target_matchers: [alertname="GpuNodeWithoutMetrics"]
+        target_matchers: [alertname=~"GpuNodeWithoutMetrics|GpuMissingFromMetrics"]
         equal: [node]
       # A model pod without metrics: its GPU memory alert is the same incident. A guard only:
       # GpuMemoryUsage already skips vllm/llm-d scrape targets, also while their scrape fails.
@@ -74,7 +74,18 @@ data:
         equal: [namespace, pod]
       - source_matchers: [alertname="RemoteWriteToAggFailing"]
         target_matchers: [alertname=~"FinalizedHourMissing|FinalizedHourMissingInAgg"]
-    # Route AiInfraWatchdog and AiInfraWatchdogAgg (severity none) to a dead man's switch receiver; never inhibit it.
+      # Cross-layer: a broken GPU explains its pod's restarts, missing metrics and queue. A GPU nobody holds has no
+      # namespace or pod; the targets always have both, so it never matches (Alertmanager equals two missing labels).
+      - source_matchers: [alertname=~"GpuXidHardware|GpuRowRemapFailed|GpuEccDoubleBit"]
+        target_matchers: [alertname=~"GpuPodRestarting|VllmMetricsMissing|VllmSaturated"]
+        equal: [namespace, pod]
+      # Cross-layer: a node that lost a GPU or its NVLink fabric explains NVLink errors and missing GPU metrics there.
+      - source_matchers: [alertname=~"GpuMissingFromNode|GpuFabricManagerDown"]
+        target_matchers: [alertname=~"GpuNvlinkErrors|GpuMissingFromMetrics"]
+        equal: [node]
+      # Serving SLO alerts (ServingErrorBudgetBurn, VllmTtftSlo, VllmInterTokenLatencySlo) are never inhibited: they
+      # measure client impact and go to another owner; their `related` annotation names the upstream alerts.
+    # Route AiInfraWatchdog and AiInfraWatchdogAgg (severity none) to a dead man's switch receiver; never inhibit them.
 ---
 apiVersion: apps/v1
 kind: Deployment

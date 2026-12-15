@@ -164,3 +164,18 @@ tests:
             value: 1
           - labels: 'client:vllm_tokens:rate5m{client="unattributed", namespace="ns-x", model_name="q", type="prompt"}'
             value: 1
+
+  # The Start here sort order: one rank per alert layer, monitoring first, accounting last.
+  - name: test_layer_rank
+    interval: 1m
+    promql_expr_test:
+      - expr: layer:rank:info
+        eval_time: 1m
+        exp_samples:
+          - {labels: 'layer:rank:info{layer="monitoring"}', value: 0}
+          - {labels: 'layer:rank:info{layer="hardware"}', value: 1}
+          - {labels: 'layer:rank:info{layer="platform"}', value: 2}
+          - {labels: 'layer:rank:info{layer="workload"}', value: 3}
+          - {labels: 'layer:rank:info{layer="scheduling"}', value: 4}
+          - {labels: 'layer:rank:info{layer="serving"}', value: 5}
+          - {labels: 'layer:rank:info{layer="accounting"}', value: 6}

@@ -47,6 +47,16 @@ otherwise.
 - An alert from Prometheus B reaching Alertmanager: `FinalizedHourMissingInAgg` never fired; only B's target status
   was seen.
 
+## Not covered by design
+
+- **No owner label**: alerts and panels name the client (namespace owner), not a person or team on call; route by
+  `client` in Alertmanager.
+- **No host CPU, memory or disk I/O panels**: node-exporter belongs to the platform's own monitoring; these
+  dashboards cover GPUs, serving and accounting only.
+- **Node name = DCGM hostname**: Serving's per-pod panels get the node from `kube_pod_info` and link to GPU fleet
+  `var-node`, which is filled from DCGM's `hostname`. Both are the Kubernetes node name on OpenShift and the sandbox;
+  where DCGM reports another host name, the link opens GPU fleet with no matching node.
+
 ## Integrations and procedures
 
 - **Production LokiStack**: verified on a sandbox LokiStack only (Logging and Loki Operator 6.6.3, `1x.demo`, ViaQ,
