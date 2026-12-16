@@ -37,7 +37,7 @@ done <"$tmp/used"
 
 # The chart: checksum, and it renders offline with the images of images.txt.
 chart=$(find . -maxdepth 1 -name "ai-infra-dashboard-*.tgz" -print -quit)
-[ -n "$chart" ] && [ -f "$chart.sha256" ] || { echo "FAIL: chart ai-infra-dashboard-*.tgz or its .sha256 missing" >&2; exit 1; }
+if [ -z "$chart" ] || [ ! -f "$chart.sha256" ]; then echo "FAIL: chart ai-infra-dashboard-*.tgz or its .sha256 missing" >&2; exit 1; fi
 $sum -c "$chart.sha256" >/dev/null || { echo "FAIL: checksum of $chart does not match" >&2; exit 1; }
 helm template aid "$chart" --set backup.enabled=true --set backup.snapshotClass=x >"$tmp/chart.yaml"
 sed -nE 's/^[[:space:]]*(-[[:space:]]+)?image:[[:space:]]*"?([^"[:space:]]+)"?.*/\2/p' "$tmp/chart.yaml" | sort -u | while read -r img; do
