@@ -1257,7 +1257,8 @@ def start_here():
                             t(query, key, "B", instant=True)],
             unit=unit, noValue=empty, links=[{"title": f"Open {built_dashboard(uid)['title']}", "url": layer_link(uid, target)}],
             defaults={"thresholds": {"mode": "absolute", "steps": TXT}, "color": {"mode": "thresholds"}},
-            overrides=[status_ovr], options=stat_options("value_and_name")),
+            # fixed sizes: auto-size shrinks the status text in tiles whose key-number name is long
+            overrides=[status_ovr], options={**stat_options("value_and_name"), "text": {"titleSize": 14, "valueSize": 28}}),
             id=L.id, gridPos={"h": tile_h, "w": 8, "x": 0, "y": tile_h * (L.id - 1)}))
     order = f"({ALERT_SEV}) + on (layer) group_left () (10 * layer:rank:info) or ({ALERT_SEV}) + 90"
     # model: vLLM alerts say model_name, GPU owner alerts say model; one column

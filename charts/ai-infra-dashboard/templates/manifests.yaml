@@ -9874,7 +9874,11 @@ data:
             "textMode": "value_and_name",
             "justifyMode": "center",
             "wideLayout": true,
-            "showPercentChange": false
+            "showPercentChange": false,
+            "text": {
+              "titleSize": 14,
+              "valueSize": 28
+            }
           },
           "id": 1,
           "gridPos": {
@@ -10010,7 +10014,11 @@ data:
             "textMode": "value_and_name",
             "justifyMode": "center",
             "wideLayout": true,
-            "showPercentChange": false
+            "showPercentChange": false,
+            "text": {
+              "titleSize": 14,
+              "valueSize": 28
+            }
           },
           "id": 2,
           "gridPos": {
@@ -10146,7 +10154,11 @@ data:
             "textMode": "value_and_name",
             "justifyMode": "center",
             "wideLayout": true,
-            "showPercentChange": false
+            "showPercentChange": false,
+            "text": {
+              "titleSize": 14,
+              "valueSize": 28
+            }
           },
           "id": 3,
           "gridPos": {
@@ -10282,7 +10294,11 @@ data:
             "textMode": "value_and_name",
             "justifyMode": "center",
             "wideLayout": true,
-            "showPercentChange": false
+            "showPercentChange": false,
+            "text": {
+              "titleSize": 14,
+              "valueSize": 28
+            }
           },
           "id": 4,
           "gridPos": {
@@ -10418,7 +10434,11 @@ data:
             "textMode": "value_and_name",
             "justifyMode": "center",
             "wideLayout": true,
-            "showPercentChange": false
+            "showPercentChange": false,
+            "text": {
+              "titleSize": 14,
+              "valueSize": 28
+            }
           },
           "id": 5,
           "gridPos": {
@@ -10554,7 +10574,11 @@ data:
             "textMode": "value_and_name",
             "justifyMode": "center",
             "wideLayout": true,
-            "showPercentChange": false
+            "showPercentChange": false,
+            "text": {
+              "titleSize": 14,
+              "valueSize": 28
+            }
           },
           "id": 6,
           "gridPos": {
@@ -10690,7 +10714,11 @@ data:
             "textMode": "value_and_name",
             "justifyMode": "center",
             "wideLayout": true,
-            "showPercentChange": false
+            "showPercentChange": false,
+            "text": {
+              "titleSize": 14,
+              "valueSize": 28
+            }
           },
           "id": 7,
           "gridPos": {
@@ -10905,7 +10933,7 @@ kind: ConfigMap
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-  name: grafana-dashboards-bb829dgtg7
+  name: grafana-dashboards-248f57kdmc
   namespace: {{ $.Release.Namespace }}
 {{- if (eq $.Values.platform "openshift") }}
 ---
@@ -14456,7 +14484,7 @@ spec:
           name: grafana-provisioning-8hdkchh7m4
         name: provisioning
       - configMap:
-          name: grafana-dashboards-bb829dgtg7
+          name: grafana-dashboards-248f57kdmc
           optional: true
         name: dashboards
 {{- end }}
@@ -14588,7 +14616,7 @@ spec:
           name: grafana-provisioning-5d4k8668hm
         name: provisioning
       - configMap:
-          name: grafana-dashboards-bb829dgtg7
+          name: grafana-dashboards-248f57kdmc
           optional: true
         name: dashboards
 {{- end }}

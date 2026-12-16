@@ -226,7 +226,11 @@
         "textMode": "value_and_name",
         "justifyMode": "center",
         "wideLayout": true,
-        "showPercentChange": false
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
       },
       "id": 1,
       "gridPos": {
@@ -362,7 +366,11 @@
         "textMode": "value_and_name",
         "justifyMode": "center",
         "wideLayout": true,
-        "showPercentChange": false
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
       },
       "id": 2,
       "gridPos": {
@@ -498,7 +506,11 @@
         "textMode": "value_and_name",
         "justifyMode": "center",
         "wideLayout": true,
-        "showPercentChange": false
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
       },
       "id": 3,
       "gridPos": {
@@ -634,7 +646,11 @@
         "textMode": "value_and_name",
         "justifyMode": "center",
         "wideLayout": true,
-        "showPercentChange": false
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
       },
       "id": 4,
       "gridPos": {
@@ -770,7 +786,11 @@
         "textMode": "value_and_name",
         "justifyMode": "center",
         "wideLayout": true,
-        "showPercentChange": false
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
       },
       "id": 5,
       "gridPos": {
@@ -906,7 +926,11 @@
         "textMode": "value_and_name",
         "justifyMode": "center",
         "wideLayout": true,
-        "showPercentChange": false
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
       },
       "id": 6,
       "gridPos": {
@@ -1042,7 +1066,11 @@
         "textMode": "value_and_name",
         "justifyMode": "center",
         "wideLayout": true,
-        "showPercentChange": false
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
       },
       "id": 7,
       "gridPos": {
