@@ -32,6 +32,8 @@ spec:
             - {name: GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED, value: "true"}  # built-in plugin signing key
             - {name: GF_SNAPSHOTS_EXTERNAL_ENABLED, value: "false"}  # no publishing to snapshots.raintank.io
             - {name: GF_SECURITY_DISABLE_GRAVATAR, value: "true"}
+            # Log panels over the application tenant can take >30s (the default) on LokiStack; the route timeout matches.
+            - {name: GF_DATAPROXY_TIMEOUT, value: "120"}
             - name: LOKI_URL
               valueFrom: {configMapKeyRef: {name: params, key: LOKI_URL}}
             - name: LOKI_TENANT

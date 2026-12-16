@@ -14378,6 +14378,8 @@ spec:
           value: "false"
         - name: GF_SECURITY_DISABLE_GRAVATAR
           value: "true"
+        - name: GF_DATAPROXY_TIMEOUT
+          value: "120"
         - name: LOKI_URL
           valueFrom:
             configMapKeyRef:
@@ -14429,8 +14431,8 @@ spec:
           name: dashboards
       - args:
         - exec /usr/bin/oauth-proxy --https-address=:8443 --provider=openshift --openshift-service-account=grafana
-          --upstream=http://127.0.0.1:3000 --tls-cert=/etc/tls/private/tls.crt --tls-key=/etc/tls/private/tls.key
-          --pass-user-headers=true --openshift-sar='{"namespace":"{{ $.Release.Namespace }}","resource":"services","name":"grafana","verb":"get"}'
+          --upstream=http://127.0.0.1:3000 --upstream-timeout=120s --tls-cert=/etc/tls/private/tls.crt
+          --tls-key=/etc/tls/private/tls.key --pass-user-headers=true --openshift-sar='{"namespace":"{{ $.Release.Namespace }}","resource":"services","name":"grafana","verb":"get"}'
           --openshift-delegate-urls='{"/":{"namespace":"{{ $.Release.Namespace }}","resource":"services","name":"grafana","verb":"get"}}'
           --cookie-secret="$$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
         command:
@@ -14540,6 +14542,8 @@ spec:
           value: "false"
         - name: GF_SECURITY_DISABLE_GRAVATAR
           value: "true"
+        - name: GF_DATAPROXY_TIMEOUT
+          value: "120"
         - name: LOKI_URL
           valueFrom:
             configMapKeyRef:
@@ -14823,6 +14827,8 @@ subjects:
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
+  annotations:
+    haproxy.router.openshift.io/timeout: 120s
   labels:
     app: grafana
   name: grafana

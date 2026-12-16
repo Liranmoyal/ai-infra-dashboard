@@ -3,6 +3,8 @@ kind: Route
 metadata:
   name: grafana
   labels: {app: grafana}
+  annotations:
+    haproxy.router.openshift.io/timeout: 120s  # matches GF_DATAPROXY_TIMEOUT; slow log queries otherwise get 504
 spec:
   to: {kind: Service, name: grafana}
   port: {targetPort: https}

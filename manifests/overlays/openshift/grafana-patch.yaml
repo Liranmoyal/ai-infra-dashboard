@@ -35,6 +35,7 @@ spec:
               --provider=openshift
               --openshift-service-account=grafana
               --upstream=http://127.0.0.1:3000
+              --upstream-timeout=120s
               --tls-cert=/etc/tls/private/tls.crt
               --tls-key=/etc/tls/private/tls.key
               --pass-user-headers=true
