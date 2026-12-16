@@ -215,7 +215,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-serving_ns=<namespace>&var-vllm_pod=<pod>`.
   `q 'pod:vllm_queued:count > 0'`; `oc -n <namespace> get inferenceservice`.
 - **Likely causes:** more traffic than the replicas can serve; `max_num_seqs` set lower than the GPU allows.
-- **What to do:** add replicas. Raise `max_num_seqs` only when KV cache usage is low and preemptions are 0 ("Model memory use per pod (KV cache)" panel, VllmPreempting); otherwise it makes preemption worse.
+- **What to do:** add replicas. Raise `max_num_seqs` only when KV cache usage is low and preemptions are 0 ("Model memory per pod" panel, VllmPreempting); otherwise it makes preemption worse.
 - **Related:** none in the inhibit list; VllmTtftSlo usually follows.
 
 ### VllmPreempting
@@ -223,7 +223,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
 - **Means:** a vLLM pod preempted requests in every 5 minutes for 15 minutes. The KV cache is too small for the load, so work is recomputed and answers slow down.
 - **Severity:** warning, for 15m.
 - **First checks:** serving dashboard, `/d/serving-platform/serving-platform?var-serving_ns=<namespace>&var-vllm_pod=<pod>`.
-  `q 'sum by (namespace, pod, model_name) (rate(vllm:num_preemptions_total[5m]))'`; the "Model memory use per pod (KV cache)" panel.
+  `q 'sum by (namespace, pod, model_name) (rate(vllm:num_preemptions_total[5m]))'`; the "Model memory per pod" panel.
 - **Likely causes:** too many parallel sequences or too long a context for the GPU memory.
 - **What to do:** add replicas, lower `max_model_len` or `max_num_seqs`, or give the pod more GPU memory.
 - **Related:** none in the inhibit list.

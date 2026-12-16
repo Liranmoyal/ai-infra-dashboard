@@ -107,8 +107,8 @@ is not repeated here.
 | Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle, GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuEccDoubleBit, GpuPcieReplays, GpuPcieLinkDegraded, GpuNvlinkErrors, GpuNvlinkRecoveryFailed | DcgmExporterDown, GpuMissingFromNode, GpuMissingFromMetrics | GpuFleetFullButIdle |
 | Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Serving and platform, Platform health row (What exactly is down) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked, KueueAdmissionWaitHigh | KueueReservedNotAllocated, KueueWorkloadsEvicted | KueueMetricsMissing | KueueQuotaIdle |
-| Workload / pod | GpuMemoryUsage | dashboard only: Busy, each GPU; Real work done, each GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
-| Serving | dashboard only: Model memory use per pod (KV cache) | VllmSaturated | dashboard only: Answers: finished, cut short, failed | VllmMetricsMissing, LlamaStackNotReady, GuardrailsOrchestratorNotReady | ClientGpuIdle (workload_type inference) |
+| Workload / pod | GpuMemoryUsage | dashboard only: Busy, each GPU; Real work, each GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
+| Serving | dashboard only: Model memory per pod | VllmSaturated | dashboard only: Answers by outcome | VllmMetricsMissing, LlamaStackNotReady, GuardrailsOrchestratorNotReady | ClientGpuIdle (workload_type inference) |
 | Client / budget | KueueQuotaUsage | KueueClientBlocked | NamespaceWithoutOwner, GpuSharedByMultiplePods, GpuResourceNotCounted | FinalizedHourMissing, FinalizedHourMissingInAgg | ClientGpuIdle, KueueQuotaIdle |
 | Monitoring | PrometheusStorage | RemoteWriteToAggFailing (pending samples) | RemoteWriteToAggFailing (failed, retried, dropped samples), PrometheusRuleFailures, PrometheusNotificationsFailing | KubeStateMetricsDown, PrometheusBadConfig, PrometheusNotIngesting, PrometheusAggBackupStale, AiInfraWatchdog, AiInfraWatchdogAgg | gap: nothing to waste |
 
@@ -134,7 +134,7 @@ problem. Tests are in `rules/tests/`.
 | Kueue team borrows from its cohort | Reserved above nominal quota is borrowing within the limit | Reserved at quota plus borrowing limit with workloads waiting, or a long admission wait | KueueClientBlocked, KueueAdmissionWaitHigh; test `test_kueue_quota_blocked_and_idle` (capacity), queue ccoh (limit +Inf) never alerts |
 | Suspended Kueue job at 0 GPUs | A suspended workload reserves nothing | Workloads pending with a full quota | KueueClientBlocked; panel Jobs waiting for a GPU |
 | Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours with gaps (GPU clients, Data quality row) |
-| Uneven KV cache across llm-d pods | Prefix-aware routing sends similar prompts to the same pod on purpose | Saturation on one pod | VllmSaturated is per pod; panel Model memory use per pod (KV cache) |
+| Uneven KV cache across llm-d pods | Prefix-aware routing sends similar prompts to the same pod on purpose | Saturation on one pod | VllmSaturated is per pod; panel Model memory per pod |
 | Remote write sent timestamp lags | Only the hourly _v1 series are sent | Failed or pending samples, prometheus-agg down | RemoteWriteToAggFailing; test `test_remote_write_to_agg_failing` (health) |
 | Inference GPU memory full, no vLLM | Triton, TGI or a custom runtime does not preallocate like vLLM | The same memory alert as any pod | GpuMemoryUsage; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (ftriton) |
 """
