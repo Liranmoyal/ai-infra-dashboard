@@ -15,7 +15,7 @@ qb() { oc -n ai-infra-monitoring exec prometheus-agg-0 -- promtool query instant
   `oc -n nvidia-gpu-operator get pods -o wide --field-selector spec.nodeName=<node>`.
 - `q` is the [day-one](operations.md#day-one-checklist) helper.
 
-**Air-gapped.** To point the links at an internal mirror, rewrite the URL prefix in the rules, their tests and the
+**Air-gapped (install.sh path; the Helm chart keeps the GitHub links).** To point the links at an internal mirror, rewrite the URL prefix in the rules, their tests and the
 linter (GNU sed; on macOS `sed -i ''`), then [apply again](install.md#upgrade-and-re-apply):
 
 ```bash

@@ -171,7 +171,7 @@ loki=https://$loki_svc.openshift-logging.svc:8080/api/logs/v1
     echo "    patch: '[{\"op\": \"add\", \"path\": \"/spec/jobTemplate/spec/template/spec/securityContext\", \"value\": {\"runAsUser\": 65534, \"runAsGroup\": 65534}}]'"
   fi
 } >"$SITE/kustomization.yaml"
-if [ -n "$REG" ]; then  # same mapping as README "Mirror the images": REG/<path without the source registry>
+if [ -n "$REG" ]; then  # same mapping as docs/install.md "Mirror the images": REG/<path without the source registry>
   imgs=$(render "$SITE" | sed -nE 's/^[[:space:]]*(-[[:space:]]+)?image:[[:space:]]*"?([^"[:space:]]+)"?.*/\2/p' | sort -u)
   echo "images:" >>"$SITE/kustomization.yaml"
   while read -r img; do

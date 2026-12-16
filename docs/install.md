@@ -61,8 +61,17 @@ helm install aid ai-infra-dashboard-<chart-version>.tgz -n ai-infra-monitoring -
   --set alertmanager=<host:port>          # optional: --set backup.enabled=true --set backup.snapshotClass=<class>
 ```
 
-The output lists post-install checks to paste. DCGM profiling is not in the chart: apply its
-[overlay](#dcgm-profiling-recommended) separately.
+The output lists post-install checks to paste. Helm detects nothing, so check these values first (`install.sh`
+finds them itself, which is why it is the easier path on OpenShift):
+
+| Value | Find it with |
+| --- | --- |
+| `gpuOperatorNamespace` | `oc get pods -A -l app=nvidia-dcgm-exporter` |
+| `kueue.namespace`, `kueue.apiVersion` | `oc get deploy -A --field-selector metadata.name=kueue-controller-manager`; `oc api-versions \| grep kueue` |
+| `loki.url`, `loki.appUrl` | `oc get lokistack -A` (default: `logging-loki` in `openshift-logging`) |
+| `storageClass` | `oc get sc` (empty = the default class) |
+
+DCGM profiling is not in the chart: apply its [overlay](#dcgm-profiling-recommended) from the tarball.
 
 ## Kubernetes
 
@@ -90,7 +99,8 @@ Mirror the images, carry the package in, install from your registry.
 ### Mirror the images
 
 `images.txt` lists every image, pinned by digest. The packages do not contain the images. `ose-oauth-proxy` and
-`ose-cli` (backup only) need a Red Hat pull secret on the connected side. Neither option below has been run.
+`ose-cli` (backup only) need a Red Hat pull secret on the connected side. `tests/test-airgap.sh` rehearses the copy with skopeo; `oc-mirror`
+itself was not run.
 
 Option 1, `oc-mirror` v2:
 
@@ -101,19 +111,20 @@ oc-mirror -c imageset-config.yaml file://./mirror-out --v2                      
 oc-mirror -c imageset-config.yaml --from file://./mirror-out docker://REGISTRY --v2   # closed side
 ```
 
-If you apply the ImageDigestMirrorSet it writes, `--registry` is not needed.
-A ready file: [examples/airgap/imageset-config.yaml](../examples/airgap/imageset-config.yaml).
+If you apply the ImageDigestMirrorSet it writes, `--registry` is not needed (all images are pinned by digest).
 
 Option 2, `oc image mirror` (REGISTRY for example `registry.internal.example:5000`):
 
 ```bash
 while read -r img; do
-  repo=${img%@*}; repo=${repo%:*}      # drop digest and tag
-  oc image mirror --keep-manifest-list=true "${repo}@${img#*@}=REGISTRY/${repo#*/}"
+  ref=${img%@*}; repo=${ref%:*}; tag=${ref##*:}
+  oc image mirror --keep-manifest-list=true "${repo}@${img#*@}=REGISTRY/${repo#*/}:${tag}"
 done < images.txt
 ```
 
-If the registry needs a pull secret, link it to the service accounts in `ai-infra-monitoring`.
+Pull access on OpenShift: the mirror's credentials go in the cluster pull secret (a disconnected cluster usually
+has them already); nothing per namespace. Kubernetes: create the namespace and a docker-registry secret first, then
+Helm with `--set 'imagePullSecrets[0].name=<secret>'` and without `--create-namespace`.
 `images.txt` is also in the chart: `tar -xzOf ai-infra-dashboard-<chart-version>.tgz ai-infra-dashboard/images.txt`.
 
 ### Carry the package in
@@ -237,6 +248,10 @@ release namespace (`-n`). The chart also creates Secret `loki-token` (long-lived
 | `litellm.namespace` | `litellm` | LiteLLM gateway namespace. Key: Secret `litellm-metrics-token` ([operations.md](operations.md#litellm-gateway)). |
 | `alertmanager` | empty | Alertmanager `HOST:PORT`. |
 | `global.imageRegistry` | empty | Replaces the registry of every image ([Air-gapped](#air-gapped)). |
+| `imagePullSecrets` | `[]` | Pull secrets for every pod (Kubernetes with a private registry). |
+| `storageClass` | empty | Storage class of the Prometheus volumes; empty = the cluster default. |
+| `loki.url`, `loki.appUrl` | `logging-loki` gateway in `openshift-logging` | LokiStack gateway URLs (infrastructure and application tenants). |
+| `kueue.apiVersion` | `v1beta2` | Version of `kueue.x-k8s.io` your cluster serves (`oc api-versions \| grep kueue`). |
 
 ## Manual install
 
@@ -324,10 +339,10 @@ alerting:
 Check both: `oc -n ai-infra-monitoring exec prometheus-raw-0 -- wget -qO- localhost:9090/api/v1/alertmanagers`
 (and `prometheus-agg-0`). The URL must be under `activeAlertmanagers`.
 
-- Test Alertmanager: `oc -n ai-infra-monitoring apply -f examples/alertmanager/alertmanager.yaml`, then read `/api/v2/alerts` on port 9093.
 - Inhibit rules: add the list in [promql-guide.md](promql-guide.md#alertmanager-inhibit-rules-recommended). Never
   inhibit `AiInfraWatchdog` (A) or `AiInfraWatchdogAgg` (B). Route both to a dead man's switch.
-- Runbook links point to [runbooks.md](runbooks.md) on GitHub. On a closed network, rewrite the prefix as shown at the top of that file.
+- Runbook links point to [runbooks.md](runbooks.md) on GitHub. On a closed network, rewrite the prefix as shown at the top of that file (install.sh path; the Helm chart keeps
+the GitHub links). `docs/runbooks.md` is also in the tarball.
 
 ### OpenShift built-in Alertmanager
 
@@ -363,7 +378,7 @@ command is there). `--with-profiling` does this, or:
 ```bash
 oc get clusterpolicy                                   # note the name
 oc apply -k manifests/overlays/dcgm-profiling
-oc patch clusterpolicy gpu-cluster-policy --type merge -p "$(cat manifests/overlays/dcgm-profiling/clusterpolicy-patch.yaml)"
+oc patch clusterpolicy <name> --type merge -p "$(cat manifests/overlays/dcgm-profiling/clusterpolicy-patch.yaml)"
 ```
 
 ### Back up Prometheus B
