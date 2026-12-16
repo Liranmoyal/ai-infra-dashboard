@@ -1,10 +1,7 @@
 # Architecture and status
 
-GPU usage per client on OpenShift AI: who holds which GPU, how much of it they use, what it costs in GPU-hours,
-and whether the hardware, the serving stack and the scheduler are healthy. Everything runs in one namespace,
-`ai-infra-monitoring`, and does not change cluster-wide monitoring. Design rationale:
-[design doc](dev/superpowers/specs/2026-12-14-gpu-usage-dashboard-design.md); every rule: [PromQL guide](promql-guide.md);
-install: [install.md](install.md).
+One namespace, `ai-infra-monitoring`. Cluster-wide monitoring is untouched. Related: [PromQL guide](promql-guide.md),
+[install.md](install.md), [design doc](dev/superpowers/specs/2026-12-14-gpu-usage-dashboard-design.md).
 
 ## 1. Components and data flow
 
@@ -44,15 +41,12 @@ flowchart LR
   loki -->|read-only data source| graf
 ```
 
-- **Prometheus A** scrapes everything and evaluates every recording and alert rule. Raw data lives 30 days.
-- **Prometheus B** receives only the finalized hourly per-client series (`client:*_v1:1h`, and `client:*_v2:1h` per GPU model) by remote write and keeps
-  them 180 days. It is the long-term accounting record; it evaluates only its own watchdog and a "finalized hour
-  missing" check.
-- **Grafana** reads both Prometheus and Loki. On OpenShift, access goes through the oauth-proxy: any user who can
-  `get` the `grafana` service in the namespace gets in, everyone else gets 403. On other Kubernetes, Grafana's own
-  login (`admin`, Secret `grafana-admin`).
-- **kube-state-metrics** is our own instance with an allowlist for the `client` namespace label, the
-  `openshift.io/requester` annotation, GPU node labels and Kueue LocalQueues. The platform instance is not relied on.
+| Component | Role |
+|-----------|------|
+| Prometheus A | Scrapes everything, evaluates every rule. Raw data, 30 days. |
+| Prometheus B | Gets only the finalized hourly per-client series (`client:*_v1:1h`, `client:*_v2:1h`) by remote write. Keeps 180 days. Evaluates only its watchdog and "finalized hour missing". |
+| Grafana | Reads A, B and Loki. OpenShift: oauth-proxy, anyone who can `get` the `grafana` service gets in, others get 403. Kubernetes: `admin` login. |
+| kube-state-metrics | Our own instance (allowlist for the `client` namespace label, `openshift.io/requester`, GPU node labels, Kueue LocalQueues). The platform one is not used. |
 
 ## 2. From a GPU to a client's GPU-hour
 
@@ -86,23 +80,23 @@ flowchart TB
   rw --> dash["GPU clients dashboard:<br/>per client totals, per client and GPU model<br/>totals, wasted GPU-hours per day in a chosen<br/>time zone, top wasters, coverage"]
 ```
 
-Each hourly GPU-time series exists twice. `client:*_v1:1h` is per client and workload type and adds all GPU
-models together. `client:*_v2:1h` (allocated, busy, busy degraded, idle, efficiency, coverage, complete, plus a
-`_v2` heartbeat) has the same meaning plus `modelName`, so an L4 hour and a B300 hour are never summed. `_v2`
-starts on its deploy date; `_v1` keeps being written, so the dashboard panels that need older history stay on
-`_v1`. Tokens and Kueue quota have no GPU model and stay `_v1` only.
+Each hourly series exists twice:
 
-Definitions (frozen; a change creates a `_v2` series, old series are never rewritten):
+- `client:*_v1:1h`: per client and workload type, all GPU models added together.
+- `client:*_v2:1h`: same, plus `modelName`, so an L4 hour and a B300 hour are never summed. Starts on its deploy date.
+- `_v1` keeps being written. Tokens and Kueue quota have no GPU model and stay `_v1` only.
+
+Definitions are frozen. A change creates a new `_v` series; old series are never rewritten.
 
 | Term | Meaning |
 |------|---------|
-| Allocated | GPU requests of running pods, joined by GPU UUID. A GPU shared by several pods is split between them. |
-| Busy | `DCGM_FI_PROF_GR_ENGINE_ACTIVE`. Falls back to `GPU_UTIL` (marked `degraded="true"`) on GPUs without profiling fields. |
+| Allocated | GPU requests of running pods, joined by GPU UUID. A shared GPU is split between its pods. |
+| Busy | `DCGM_FI_PROF_GR_ENGINE_ACTIVE`. Falls back to `GPU_UTIL` (`degraded="true"`) without profiling fields. |
 | Idle GPU-hours | Allocated minus busy. |
-| Efficiency | `DCGM_FI_PROF_SM_ACTIVE`, weighted by allocation. Shown for depth, never used to call something waste. |
-| Complete hour | Prometheus A collected in at least 59 of 60 minutes and every GPU the client requested was counted. |
-| Complete hour (`_v2`) | The same, per client and GPU model: only the GPUs of that model must be counted. A requested GPU whose model cannot be read (no DCGM series for its pod) counts against every model of the client. |
-| GPU model | DCGM's `modelName` label of the GPU (as in `model:gpu_allocated:ratio`). |
+| Efficiency | `DCGM_FI_PROF_SM_ACTIVE`, weighted by allocation. For depth only, never used to call something waste. |
+| Complete hour | A collected at least 59 of 60 minutes and every GPU the client requested was counted. |
+| Complete hour (`_v2`) | Same, per client and model. A requested GPU with no readable model counts against every model of the client. |
+| GPU model | DCGM `modelName`. |
 
 ### Who is the client?
 
@@ -115,86 +109,66 @@ flowchart LR
   r -->|no| c3["client = unattributed<br/>attribution_source = none<br/>NamespaceWithoutOwner alert"]
 ```
 
-`tools/attribute-namespaces.sh` lists namespaces by source and, only when asked, writes the `client` label from the
-requester (dry run by default).
+`tools/attribute-namespaces.sh` lists namespaces by source. With `--apply` it writes the `client` label from the requester.
 
 ## 3. Alerts: layers and correlation
 
-74 alerts in 7 layers (72 on Prometheus A, 2 on B). Each alert carries `layer`, `severity`, a `dashboard` link to the panel that explains it, and a `runbook_url` to
-its section in [runbooks.md](runbooks.md) (`tools/check-alerts.py` fails if the section is missing).
+74 alerts in 7 layers (72 on A, 2 on B). Each has `layer`, `severity`, a `dashboard` link and a `runbook_url` into
+[runbooks.md](runbooks.md) (`tools/check-alerts.py` fails on a missing section).
 
-```mermaid
-flowchart TB
-  hw["hardware (15)<br/>Xid, ECC, row remap, PCIe, NVLink,<br/>temperature, clock throttle,<br/>GPU missing, Fabric Manager"]
-  wl["workload (4)<br/>application Xid, GPU memory,<br/>pod restarts"]
-  sv["serving (19)<br/>queue, preemption, error budget burn,<br/>TTFT / inter-token SLO, llm-d router,<br/>LiteLLM spam, 429s, budget, backends,<br/>model server not ready, MaaS limits, errors, enforcers,<br/>Llama Stack and Guardrails not Ready"]
-  sc["scheduling (6)<br/>Kueue quota, admission wait,<br/>evictions, reserved not allocated,<br/>GPU pod unschedulable"]
-  ac["accounting (9)<br/>client idle, workbench idle, unattributed,<br/>shared GPU, finalized hour missing"]
-  pl["platform (6)<br/>capacity 80/90%, driver upgrade,<br/>maintenance too long, OpenShift AI component"]
-  mo["monitoring (15)<br/>exporters down, LiteLLM scrape, rule failures,<br/>remote write, watchdogs A and B,<br/>backup age"]
+| Layer | Count | Covers |
+|-------|-------|--------|
+| hardware | 15 | Xid, ECC, row remap, PCIe, NVLink, temperature, throttle, GPU missing, Fabric Manager |
+| workload | 4 | application Xid, GPU memory, pod restarts |
+| serving | 19 | queue, preemption, SLO burn (TTFT, inter-token), llm-d router, LiteLLM, MaaS, model server not ready, Llama Stack, Guardrails |
+| scheduling | 6 | Kueue quota, wait, evictions, reserved not allocated, unschedulable GPU pod |
+| accounting | 9 | client and workbench idle, unattributed, shared GPU, finalized hour missing |
+| platform | 6 | capacity 80/90%, driver upgrade, maintenance too long, OpenShift AI component |
+| monitoring | 15 | exporters down, rule failures, remote write, watchdogs A and B, backup age |
 
-  mo -.->|"collector down: inhibits alerts<br/>that need its data (same node/target)"| hw
-  mo -.-> ac
-  hw -.->|"critical throttle inhibits<br/>temperature (same GPU)"| hw
-  hw -.->|"broken GPU inhibits its pod's restarts,<br/>missing metrics, queue (same pod)"| wl
-  hw -.-> sv
-  hw -.->|"lost GPU or fabric inhibits NVLink errors,<br/>GPU missing from metrics (same node)"| hw
-  hw --- wl
-  wl --- sv
-  sv --- sc
-  sc --- ac
-  ac --- pl
-```
+Rules the set follows:
 
-Rules the alert set follows:
-
-- **Correlation is in Alertmanager, never hidden.** Inhibit rules ([recommended list](promql-guide.md#alertmanager-inhibit-rules-recommended))
-  match on the same GPU, node or pod, also across layers (a broken GPU quiets its pod's restarts and queue), so a
-  suppressed alert is still in Prometheus and in the Start here alert table, sorted below its cause. Two things are
-  done inside rules by design: maintenance windows (`unless on (node) node:gpu_maintenance:info`, shown as an
-  annotation on every dashboard) and warning `unless` critical of one alert. Nothing disappears silently. Serving SLO
-  alerts are never inhibited (client impact, another owner); their `related` annotation names the upstream alerts.
-- **By-design states never alert.** vLLM preallocates GPU memory, so `GpuMemoryUsage` skips vLLM and llm-d pods;
-  remote-write relabel drops are not failures; a team using its own Kueue quota (or borrowing within its limit)
-  is not blocked; Xids NVIDIA marks IGNORE (108, 147) never alert.
-- **Absence is not health.** Missing data has its own alerts (exporter down, GPU missing from metrics, serving pod
-  without metrics, finalized hour missing) and its own dashboard text ("no data" differs from "zero").
-- Thresholds 80% (warning) and 90% (critical) are one recording rule each (`capacity:warning:ratio`,
-  `capacity:critical:ratio`); SLO targets are `serving:slo:ratio` (99%) and `serving:latency_slo:ratio` (95%).
+- **Correlation lives in Alertmanager.** Inhibit rules ([list](promql-guide.md#alertmanager-inhibit-rules-recommended))
+  match on the same GPU, node or pod, across layers. A suppressed alert stays in Prometheus and in the Start here
+  table, below its cause. Only maintenance windows (`unless on (node) node:gpu_maintenance:info`) and
+  warning-`unless`-critical are done inside rules. Serving SLO alerts are never inhibited; `related` names the upstream alerts.
+- **By-design states never alert.** `GpuMemoryUsage` skips vLLM and llm-d pods (they preallocate). Remote-write
+  relabel drops are not failures. Using your own Kueue quota is not blocked. Xids NVIDIA marks IGNORE (108, 147) never alert.
+- **Absence is not health.** Missing data has its own alerts and its own dashboard text ("no data" is not "zero").
+- Thresholds: 80% warning and 90% critical (`capacity:warning:ratio`, `capacity:critical:ratio`). SLO targets:
+  `serving:slo:ratio` (99%), `serving:latency_slo:ratio` (95%).
 
 ## 4. Dashboards
 
-All generated by `tools/gen-dashboards.py` (never edited by hand; `make check` fails if the JSON drifts). Every
-dashboard shows the same annotations (new Xid, GPU node maintenance, firing critical alerts) and links between them
-(user, pod, GPU, node, model keep the time range).
+Generated by `tools/gen-dashboards.py` (never edit by hand; `make check` fails on drift). All share annotations (new
+Xid, node maintenance, firing criticals) and links that keep the time range.
 
 | Dashboard | Data | Answers |
 |-----------|------|---------|
-| Start here (Grafana home) | Prometheus A and B | One tile per alert layer (OK / Warning / Critical from firing alerts, plus one key number) and every firing alert sorted by layer (`layer:rank:info`) then severity: root causes first. |
-| GPU fleet | Prometheus A | How many GPUs, how many allocated and busy, capacity forecast per GPU model (allocated share, 30-day linear projection from Prometheus A, 80% / 90% levels; GPU counts are not sent to B), who holds each GPU (user, namespace, pod, model), per-model limits, temperature, power, NVLink bandwidth and errors, a setup check for GPU nodes without data. |
-| GPU clients | Prometheus B (finalized) and A (live) | GPU-hours per client (and per client and GPU model, from `_v2`): allocated, busy, idle, efficiency, coverage, hours with gaps, wasted GPU-hours per day in a local time zone, top wasting teams, Kueue quota vs use; cost per client, idle cost and cost per million tokens (prompt + output) from a price per GPU-hour variable. |
-| Serving and platform | Prometheus A and Loki | vLLM request rate, latency (TTFT, inter-token, end-to-end), queue, KV cache, tokens per client; llm-d router; platform component health; GPU and operator errors with a table of what the Xid codes mean. |
+| Start here (home) | A and B | One tile per alert layer, plus every firing alert sorted by layer then severity (root causes first). |
+| GPU fleet | A | GPUs allocated and busy, capacity forecast per model (30-day linear projection, 80% / 90%), who holds each GPU, limits, temperature, power, NVLink, setup check. |
+| GPU clients | B (finalized), A (live) | GPU-hours per client and per client and model (allocated, busy, idle, efficiency, coverage, gaps), wasted hours per day, top wasters, Kueue quota vs use, cost per client, idle cost, cost per million tokens. |
+| Serving and platform | A and Loki | vLLM rate, TTFT, inter-token, queue, KV cache, tokens per client, llm-d router, component health, GPU and operator errors, Xid table. |
 
 ## 5. Repository layout
 
 | Path | What |
 |------|------|
-| `manifests/base/` | Platform-neutral base: namespace, Prometheus A and B, kube-state-metrics, Grafana, rules and dashboards, RBAC, NetworkPolicy, Services. `params.env` holds retention, storage and Loki settings. |
-| `manifests/overlays/openshift/` | Base plus oauth-proxy sign-in, Route, service-ca certificate and CA for LokiStack. |
-| `manifests/overlays/kubernetes/` | Base plus Grafana login (Secret `grafana-admin`), pod security contexts, and `ingress.yaml` for `--ingress-host`. |
-| `manifests/overlays/dcgm-profiling/` | DCGM metrics CSV and ClusterPolicy patch that enable profiling, ECC, row remap and PCIe fields. |
-| `manifests/overlays/agg-backup/` | Optional add-on next to a platform overlay: a daily CSI VolumeSnapshot of Prometheus B's volume, keeping the newest 14. |
-| `charts/ai-infra-dashboard/` | Helm chart generated from the overlays by `tools/gen-chart.py` (`make chart`); `tests/check-chart.sh` keeps it equal to the kustomize render. |
-| `rules/` | Recording and alert rules by concern; `rules/agg/` for Prometheus B; `rules/tests/` promtool unit tests. |
+| `manifests/base/` | Platform-neutral base. `params.env`: retention, storage, Loki. |
+| `manifests/overlays/openshift/` | Base plus oauth-proxy, Route, service-ca, LokiStack CA. |
+| `manifests/overlays/kubernetes/` | Base plus Grafana login, security contexts, `ingress.yaml`. |
+| `manifests/overlays/dcgm-profiling/` | DCGM metrics CSV and ClusterPolicy patch (profiling, ECC, row remap, PCIe). |
+| `manifests/overlays/agg-backup/` | Optional daily CSI snapshot of Prometheus B, newest 14 kept. |
+| `charts/ai-infra-dashboard/` | Helm chart generated by `tools/gen-chart.py` (`make chart`). |
+| `rules/` | Recording and alert rules; `rules/agg/` for B; `rules/tests/` promtool tests. |
 | `dashboards/` | Generated Grafana JSON. |
-| `tools/` | Dashboard and guide generators, namespace attribution helper, Loki preflight, alert linter. |
-| `examples/` | Tested examples: Alertmanager, Kueue, demo model, llm-d (OpenShift AI 3.5.6 and 3.6), Loki, multi-GPU node. |
-| `fixtures/` | Metric dumps captured live (DCGM, vLLM, llm-d) that tests and generators check names against. |
-| `scripts/build-package.sh` | Builds the air-gapped tarball from `git archive HEAD` with a `.sha256` and a digest-pinned `images.txt`. |
+| `tools/` | Generators, attribution helper, Loki preflight, alert linter. |
+| `examples/` | Alertmanager, Kueue, demo model, llm-d, Loki, multi-GPU node. |
+| `fixtures/` | Live metric dumps that tests check names against. |
+| `scripts/build-package.sh` | Builds the air-gapped tarball with `.sha256` and digest-pinned `images.txt`. |
 
-Checks: `make check` runs promtool on every rule and test, kustomize builds, the Helm chart against them, dashboard and guide drift checks,
-fixture name checks and the doc link check. To change rules or dashboards, edit `rules/` or `tools/gen-dashboards.py`,
-then `make check`. `make package` builds the tarball and the chart `.tgz`; `make test-package` verifies them.
+Change rules or dashboards in `rules/` or `tools/gen-dashboards.py`, then `make check`. `make package` builds the
+tarball and chart; `make test-package` verifies them.
 
 ## 6. What was tested, and where
 
@@ -204,15 +178,15 @@ OpenShift AI 3.5.6 then 3.6.0-ea.2, Red Hat Kueue 1.5.1, Logging 6.6.3 with a de
 | Area | Result |
 |------|--------|
 | Install from the tarball, re-apply | Converges cleanly. |
-| Per-GPU attribution | Correct with four clients at once on three nodes (inference, training jobs, idle pod, llm-d). |
-| Finalized hours in Prometheus B | Complete hours match; an hour with Prometheus A down for 2 minutes is marked incomplete. |
-| KServe vLLM and llm-d | Requests through the Gateway and the llm-d router (2,400 requests, all 200); router split evenly; tokens per client. |
-| Alertmanager | Alerts and the watchdog delivered to a test Alertmanager; inhibit rule checked with synthetic alerts. |
-| Grafana access | Real browser sign-in through OpenShift; token allowed 200, denied 403. |
-| Loki | Every log panel returns data on the sandbox LokiStack. |
-| Rules | 126 rules on Prometheus A, 0 evaluation errors; promtool tests cover firing and by-design quiet cases. |
+| Per-GPU attribution | Correct with four clients on three nodes. |
+| Finalized hours in B | Complete hours match; 2 minutes of A down marks the hour incomplete. |
+| KServe vLLM and llm-d | 2,400 requests, all 200; router split evenly; tokens per client. |
+| Alertmanager | Alerts and watchdog delivered to a test instance; inhibit rule checked. |
+| Grafana access | Real OpenShift sign-in; token allowed 200, denied 403. |
+| Loki | Every log panel returns data. |
+| Rules | 126 rules on A, 0 errors; promtool covers firing and quiet cases. |
 
-Not tested: see [limitations.md](limitations.md).
+Not tested: [limitations.md](limitations.md).
 
 ## 7. Open items
 
