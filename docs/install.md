@@ -102,6 +102,17 @@ Mirror the images, carry the package in, install from your registry.
 `ose-cli` (backup only) need a Red Hat pull secret on the connected side. `tests/test-airgap.sh` rehearses the copy with skopeo; `oc-mirror`
 itself was not run.
 
+No image to build: the chart runs these upstream images and carries its own dashboards, rules and config.
+
+Recommended, through disk with `tools/images.sh` (needs only `skopeo`; tested by `tests/test-airgap.sh`):
+
+```bash
+tools/images.sh save ./images                                # connected side (skopeo login registry.redhat.io first)
+tools/images.sh load ./images registry.internal.example:5000 # closed side (skopeo login to your registry first)
+```
+
+About 3 GB on disk (all architectures). It checks every digest after the load. Then install with `--registry` or `global.imageRegistry` (below).
+
 Option 1, `oc-mirror` v2:
 
 ```bash

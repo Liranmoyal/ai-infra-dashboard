@@ -50,20 +50,13 @@ for _ in $(seq 1 30); do curl -fsS "http://localhost:$PORT/v2/" >/dev/null 2>&1 
 curl -fsS "http://localhost:$PORT/v2/" >/dev/null || fail "registry does not answer on localhost:$PORT"
 ok "registry $REG (host localhost:$PORT) and kind nodes configured"
 
-# Mirror: REG/<path without the source registry>:<tag>, same digests (what global.imageRegistry computes).
-mirrored=0
-while read -r img; do
-  repo=${img%@*} digest=${img#*@} tag=""
-  [[ ${repo##*/} != *:* ]] || { tag=${repo##*:}; repo=${repo%:*}; }
-  if [ "${repo%%/*}" = registry.redhat.io ] && [ -n "${SKIP_REDHAT:-}" ]; then echo "skipped (SKIP_REDHAT): $img"; continue; fi
-  dest=localhost:$PORT/${repo#*/}
-  skopeo copy --all --preserve-digests --dest-tls-verify=false "docker://$repo@$digest" "docker://$dest${tag:+:$tag}" >/dev/null ||
-    fail "cannot copy $img (registry.redhat.io needs 'skopeo login registry.redhat.io'; SKIP_REDHAT=1 skips it)"
-  got=sha256:$(skopeo inspect --raw --tls-verify=false "docker://$dest@$digest" | sha256sum | cut -d' ' -f1)
-  [ "$got" = "$digest" ] || fail "digest of $dest changed: $got, wanted $digest"
-  mirrored=$((mirrored + 1))
-done <"$images"
-ok "$mirrored images mirrored with their digests"
+# Mirror through disk with tools/images.sh (save on the connected side, load on the closed side; it checks digests).
+imgs=$tmp/images.txt
+if [ -n "${SKIP_REDHAT:-}" ]; then grep -v '^registry\.redhat\.io/' "$images" >"$imgs"; else cp "$images" "$imgs"; fi
+IMAGES=$imgs tools/images.sh save "$tmp/images" >/dev/null ||
+  fail "cannot save the images (registry.redhat.io needs 'skopeo login registry.redhat.io'; SKIP_REDHAT=1 skips it)"
+IMAGES=$imgs TLS_VERIFY=false tools/images.sh load "$tmp/images" "localhost:$PORT" >/dev/null || fail "tools/images.sh load failed"
+ok "$(wc -l <"$imgs" | tr -d ' ') images saved to disk and loaded with their digests (tools/images.sh)"
 
 # The chart travels as an OCI artifact in the same registry.
 plain=(); pushhelp=$(helm push --help); [[ $pushhelp != *--plain-http* ]] || plain=(--plain-http)
