@@ -14,7 +14,7 @@ check-tools:
 test-tools:
 	@set -e; files=$$(ls tools/*.sh tests/*.sh 2>/dev/null || true); \
 	if [ -n "$$files" ]; then shellcheck $$files; fi; \
-	for t in $$(ls tests/test-*.sh 2>/dev/null || true); do bash $$t; done; echo "tool tests pass"
+	for t in $$(ls tests/test-*.sh 2>/dev/null | grep -v -e test-helm-upgrade -e test-airgap || true); do bash $$t; done; echo "tool tests pass"
 
 test-rules:
 	@set -e; files=$$(ls rules/*.rules.yaml rules/agg/*.rules.yaml 2>/dev/null || true); \

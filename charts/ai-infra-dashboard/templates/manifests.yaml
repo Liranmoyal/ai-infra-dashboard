@@ -224,6 +224,8 @@ apiVersion: v1
 data:{{ include "aid.data.agg-backup-params" $ }}
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: agg-backup-params-{{ include "aid.data.agg-backup-params" $ | sha256sum | trunc 10 }}
   namespace: {{ $.Release.Namespace }}
 {{- end }}
@@ -10901,6 +10903,8 @@ data:
     }
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: grafana-dashboards-bb829dgtg7
   namespace: {{ $.Release.Namespace }}
 {{- if (eq $.Values.platform "openshift") }}
@@ -10971,6 +10975,8 @@ data:
           httpHeaderValue2: Bearer ${LOKI_TOKEN}
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: grafana-provisioning-8hdkchh7m4
   namespace: {{ $.Release.Namespace }}
 {{- end }}
@@ -11038,6 +11044,8 @@ data:
           httpHeaderValue2: Bearer ${LOKI_TOKEN}
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: grafana-provisioning-5d4k8668hm
   namespace: {{ $.Release.Namespace }}
 {{- end }}
@@ -11046,6 +11054,8 @@ apiVersion: v1
 data:{{ include "aid.data.ksm-crs" $ }}
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: ksm-crs-{{ include "aid.data.ksm-crs" $ | sha256sum | trunc 10 }}
   namespace: {{ $.Release.Namespace }}
 ---
@@ -11053,6 +11063,8 @@ apiVersion: v1
 data:{{ include "aid.data.params" $ }}
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: params-{{ include "aid.data.params" $ | sha256sum | trunc 10 }}
   namespace: {{ $.Release.Namespace }}
 ---
@@ -11060,6 +11072,8 @@ apiVersion: v1
 data:{{ include "aid.data.prometheus-agg-config" $ }}
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: prometheus-agg-config-{{ include "aid.data.prometheus-agg-config" $ | sha256sum | trunc 10 }}
   namespace: {{ $.Release.Namespace }}
 ---
@@ -11121,6 +11135,8 @@ data:
               runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#aiinfrawatchdogagg
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: prometheus-agg-rules-k77cck66d2
   namespace: {{ $.Release.Namespace }}
 ---
@@ -11128,6 +11144,8 @@ apiVersion: v1
 data:{{ include "aid.data.prometheus-raw-config" $ }}
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: prometheus-raw-config-{{ include "aid.data.prometheus-raw-config" $ | sha256sum | trunc 10 }}
   namespace: {{ $.Release.Namespace }}
 ---
@@ -14100,6 +14118,8 @@ data:
               runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#llmdepperrors
 kind: ConfigMap
 metadata:
+  annotations:
+    helm.sh/resource-policy: keep
   name: prometheus-rules-6hdtdgk2h9
   namespace: {{ $.Release.Namespace }}
 {{- if and (eq $.Values.platform "openshift") $.Values.backup.enabled }}

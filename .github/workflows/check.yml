@@ -44,6 +44,34 @@ jobs:
             ai-infra-dashboard-*.tar.gz*
             ai-infra-dashboard-*.tgz*
 
+  helm-upgrade:  # tests/test-helm-upgrade.sh: install the previous chart on kind, upgrade, check pods, rules, Grafana
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the previous chart comes from HEAD~1
+      - name: Install helm, kubectl and kind (pinned, checksum verified)
+        env:
+          HELM_VERSION: "v3.19.0"
+          HELM_SHA256: "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496"  # get.helm.sh/helm-<v>-linux-amd64.tar.gz.sha256sum
+          KUBECTL_VERSION: "v1.33.4"
+          KUBECTL_SHA256: "c2ba72c115d524b72aaee9aab8df8b876e1596889d2f3f27d68405262ce86ca1"  # dl.k8s.io/release/<v>/bin/linux/amd64/kubectl.sha256
+          KIND_VERSION: "v0.31.0"
+          KIND_SHA256: "eb244cbafcc157dff60cf68693c14c9a75c4e6e6fedaf9cd71c58117cb93e3fa"  # kind.sigs.k8s.io/dl/<v>/kind-linux-amd64.sha256sum
+        run: |
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tar.gz" | sha256sum -c -
+          sudo tar -xzf helm.tar.gz -C /usr/local/bin --strip-components=1 linux-amd64/helm && rm helm.tar.gz
+          curl -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  kubectl" | sha256sum -c -
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl && rm kubectl
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  kind" | sha256sum -c -
+          sudo install -m 0755 kind /usr/local/bin/kind && rm kind
+          helm version --short; kubectl version --client; kind version
+      - run: bash tests/test-helm-upgrade.sh
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: check

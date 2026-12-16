@@ -149,6 +149,18 @@ ImageDigestMirrorSet applied, neither option is needed. Nothing in the stack cal
 has update checks, news, analytics, plugin downloads, external snapshots and Gravatar turned off, and Prometheus
 scrapes only in-cluster targets.
 
+### Rehearse it
+
+`tests/test-airgap.sh` runs the three steps on a laptop: a local registry (`registry:2`) that a kind cluster pulls from,
+`skopeo copy --all` of every image in `images.txt` with the digests checked, `helm push` of the chart to
+`oci://localhost:5001/charts`, and a `helm install` from there with `global.imageRegistry` set. It then checks that every
+pod image is on the mirror with the pinned digest and all pods are Ready. It needs podman (or `CTR=docker`), kind, skopeo,
+helm, kubectl and jq, and pulls about 1 GB once; it is not part of `make check`.
+
+```bash
+KIND_EXPERIMENTAL_PROVIDER=podman bash tests/test-airgap.sh   # SKIP_REDHAT=1 without access to registry.redhat.io
+```
+
 ## Build and publish
 
 `make package` builds, from the committed state of the repository and without network calls:
@@ -180,7 +192,12 @@ and a restart across hh:00 loses that hour. So apply such changes at most once a
 apply leaves the previous ConfigMaps (same name, other suffix); they are unused and safe to delete.
 
 Helm: `helm upgrade aid <chart> -n ai-infra-monitoring -f my-values.yaml` (pass the same values as at install). A changed
-value renames its ConfigMap, which restarts only the pods that use it, with the same timing rule as above.
+value renames its ConfigMap, which restarts only the pods that use it, with the same timing rule as above. The chart
+marks every ConfigMap `helm.sh/resource-policy: keep`, so the replaced ones stay: a pod of the old revision that restarts
+during the rollout, or `helm rollback`, still finds its ConfigMap. They are unused afterwards and safe to delete
+(`kubectl -n ai-infra-monitoring get cm`), and `helm uninstall` leaves them too (deleting the namespace removes them).
+Releases installed before this marker lose their old ConfigMaps once, on the first upgrade. The upgrade path is tested
+by `tests/test-helm-upgrade.sh` (kind; CI job `helm-upgrade`).
 
 ### Uninstall
 
@@ -196,7 +213,7 @@ This removes the namespace and the `ai-infra-monitoring-*` ClusterRoles and bind
 separately (command in its header).
 
 Helm: `helm uninstall aid -n ai-infra-monitoring` removes everything but the Prometheus volumes (claims from
-StatefulSets stay); `kubectl delete namespace ai-infra-monitoring` then deletes the history.
+StatefulSets stay) and the ConfigMaps; `kubectl delete namespace ai-infra-monitoring` then deletes the history.
 
 # Reference
 
@@ -235,6 +252,17 @@ All values, with defaults and one line each: [charts/ai-infra-dashboard/values.y
 The namespace is the release namespace (`-n`); the ClusterRoles are named `<namespace>-*`, so releases in different
 namespaces do not collide. The chart adds what `install.sh` creates by hand: Secret `loki-token` (a long-lived token
 of `loki-reader`, no renewal) and, on Kubernetes, `grafana-admin`.
+
+The values you most often set:
+
+| Value | Default | Meaning |
+| --- | --- | --- |
+| `platform` | `openshift` | `openshift` or `kubernetes`. |
+| `gpuOperatorNamespace` | `nvidia-gpu-operator` | Namespace of the dcgm-exporter (upstream: usually `gpu-operator`). |
+| `kueue.namespace` | `openshift-kueue-operator` | Namespace of the Kueue controller; `kueue.enabled=false` drops its scrape job. |
+| `litellm.namespace` | `litellm` | Namespace of the LiteLLM gateway (the same default as `install.sh`). The scrape key stays in Secret `litellm-metrics-token` of the release namespace ([operations.md](operations.md#litellm-gateway)). |
+| `alertmanager` | empty | Alertmanager `HOST:PORT`. |
+| `global.imageRegistry` | empty | Registry that replaces the registry of every image ([Air-gapped](#air-gapped)). |
 
 ## Manual install
 
