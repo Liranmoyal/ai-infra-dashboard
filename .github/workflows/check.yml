@@ -70,10 +70,15 @@ jobs:
           echo "${KIND_SHA256}  kind" | sha256sum -c -
           sudo install -m 0755 kind /usr/local/bin/kind && rm kind
           helm version --short; kubectl version --client; kind version
-      - name: Pre-pull the kind node image (Docker Hub sometimes refuses anonymous pulls; retry)
+      - name: Pre-pull the kind node image anonymously (the runner's Docker Hub login fails; retry)
         run: |
           img=$(sed -n 's/^NODE_IMAGE=${NODE_IMAGE:-\(.*\)}$/\1/p' tests/test-helm-upgrade.sh)
-          for i in 1 2 3 4 5; do docker pull "$img" && exit 0; sleep $((i * 15)); done; exit 1
+          ref=${img%@*}; digest=${img#*@}
+          for i in 1 2 3 4; do
+            skopeo copy --src-no-creds "docker://docker.io/${ref%:*}@${digest}" "docker-daemon:${ref}" && break
+            [ "$i" = 4 ] && exit 1; sleep $((i * 20))
+          done
+          echo "NODE_IMAGE=${ref}" >> "$GITHUB_ENV"  # digest checked by skopeo; kind uses the local copy
       - run: bash tests/test-helm-upgrade.sh
 
   release:
