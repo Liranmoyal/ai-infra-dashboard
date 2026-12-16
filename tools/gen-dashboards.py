@@ -148,11 +148,11 @@ PANEL_HELP = {
     "Link errors, each GPU": "GPU-to-GPU (NVLink) errors per second; 0 is healthy.",
     "GPU servers": "Every GPU node; red 'NO DCGM DATA' means its usage is not counted.",
     # GPU clients
-    "GPU-hours reserved": "GPU-hours held by all teams in the time range.",
-    "Share used": "Share of reserved GPU-hours that did work; low means idle GPUs.",
-    "Wasted GPU-hours": "Reserved GPU-hours that sat idle; lower is better.",
-    "Share with no owner": "Share of reserved GPU-hours with no team; high means namespaces need owners.",
-    "Is the data fresh?": "Time since the last hourly total; over 2 hours means collection stopped.",
+    "Reserved": "GPU-hours held by all teams in the time range.",
+    "Used": "Share of reserved GPU-hours that did work; low means idle GPUs.",
+    "Wasted": "Reserved GPU-hours that sat idle; lower is better.",
+    "No owner": "Share of reserved GPU-hours with no team; high means namespaces need owners.",
+    "Data age": "Time since the last hourly total; over 2 hours means collection stopped.",
     "Top 10 wasting teams": "Teams with the most idle GPU-hours in the time range.",
     "Used vs wasted per hour": "Busy and idle GPU-hours each hour; gaps are incomplete hours.",
     "GPU-hours per team": "Per team: reserved, busy and idle GPU-hours, and data coverage.",
@@ -428,9 +428,9 @@ LEG = f"{{{{{HOST}}}}} GPU {{{{gpu}}}} ({{{{modelName}}}})"
 DEGRADED_OVR = {"matcher": {"id": "byRegexp", "options": ".*degraded=true.*"},
                 "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}},
                                {"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}]}
-LIMIT_OVR = [unit_override("Memory total", "bytes"), unit_override("Power limit", "watt"),
-             unit_override("Slowdown temp", "celsius")]
-LIMIT_NAMES = {"Value #L1": "Memory total", "Value #L2": "Power limit", "Value #L3": "Slowdown temp"}
+LIMIT_OVR = [unit_override("Memory", "bytes"), unit_override("Power cap", "watt"),
+             unit_override("Slows at", "celsius")]
+LIMIT_NAMES = {"Value #L1": "Memory", "Value #L2": "Power cap", "Value #L3": "Slows at"}
 
 
 def limit_targets(by):
@@ -492,13 +492,13 @@ def fleet():
         t(share, ref="G", instant=True, fmt="table"),
         t(forecast, ref="H", instant=True, fmt="table"),
     ] + limit_targets("modelName"),
-        dict({"modelName": "Model", "Value #A": "GPUs", "Value #B": "Allocated", "Value #G": "Allocated (% of GPUs)",
-              "Value #H": "In 30 days", "Value #C": "Busy (avg)",
-              "Value #D": "Efficiency (avg)", "Value #E": "Degraded GPUs"}, **LIMIT_NAMES),
+        dict({"modelName": "Model", "Value #A": "GPUs", "Value #B": "Reserved", "Value #G": "Reserved %",
+              "Value #H": "In 30 days", "Value #C": "Busy",
+              "Value #D": "Real work", "Value #E": "Fallback"}, **LIMIT_NAMES),
         noValue=NO_DCGM, cell_noValue="n/a",
-        overrides=LIMIT_OVR + [unit_override(n, "percentunit") for n in ("Busy (avg)", "Efficiency (avg)")]
-        + [unit_override(n, "short") for n in ("GPUs", "Degraded GPUs")] + [unit_override("Allocated", "none")]
-        + [cap_override("Allocated (% of GPUs)"), cap_override("In 30 days")]), 24, 6)
+        overrides=LIMIT_OVR + [unit_override(n, "percentunit") for n in ("Busy", "Real work")]
+        + [unit_override(n, "short") for n in ("GPUs", "Fallback")] + [unit_override("Reserved", "none")]
+        + [cap_override("Reserved %"), cap_override("In 30 days")]), 24, 6)
 
     L.row("Busy over time", collapsed=True)
     L.add(ts("Busy by GPU model", [t(f"avg by (modelName) (gpu:busy:ratio{{{F}}})", "{{modelName}}")],
@@ -654,15 +654,15 @@ def clients():
 
     L.row("Summary")
     L.tiles(
-        stat("GPU-hours reserved", all_alloc, "", GPUH, AGG, noValue=NO_FIN),
-        stat("Share used", f'{total("busy", "", by=None)} / {all_alloc}', "",
+        stat("Reserved", all_alloc, "", GPUH, AGG, noValue=NO_FIN),
+        stat("Used", f'{total("busy", "", by=None)} / {all_alloc}', "",
              "percentunit", AGG, steps=BUSY_STEPS, noValue=NO_FIN),
-        stat("Wasted GPU-hours", total("idle", "", by=None), "", GPUH, AGG, noValue=NO_FIN),
-        stat("Share with no owner", f"{unatt_or_zero} / {all_alloc}",
+        stat("Wasted", total("idle", "", by=None), "", GPUH, AGG, noValue=NO_FIN),
+        stat("No owner", f"{unatt_or_zero} / {all_alloc}",
              "", "percentunit", AGG,
              steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.05}], noValue=NO_FIN),
         # one finalized sample per hour: look back a day so a stopped series turns orange, then red.
-        stat("Is the data fresh?", f"time() - max(max_over_time(timestamp({HEARTBEAT})[1d:1m]))",
+        stat("Data age", f"time() - max(max_over_time(timestamp({HEARTBEAT})[1d:1m]))",
              "", "s", AGG,
              steps=[{"color": "green", "value": None}, {"color": "orange", "value": 7200}, {"color": "red", "value": 10800}],
              noValue="No hour finalized in 24h", decimals=0))
@@ -690,14 +690,14 @@ def clients():
         t(f"sum by (client) (count_over_time(({hour(COMPLETE_CLIENT)} == 0)[$__range:1h]))",
           ref="F", ds=AGG, instant=True, fmt="table"),
         t(f"avg by (client) (avg_over_time({hour(COVERAGE_CLIENT)}[$__range:1h]))", ref="H", ds=AGG, instant=True, fmt="table"),
-    ], {"client": "Client", "Value #A": "Allocated", "Value #B": "Busy", "Value #G": "Busy, DEGRADED part (GPU_UTIL)",
-        "Value #C": "Idle", "Value #D": "Busy share", "Value #E": "Efficiency (SM active)",
-        "Value #F": "Hours marked incomplete (excluded)", "Value #H": "Coverage (avg)"},
-        ds=AGG, noValue=NO_FIN, cell_noValue="0", widths={"Value #G": 240, "Value #F": 260},
-        overrides=[unit_override(n, GPUH) for n in ("Allocated", "Busy", "Idle", "Busy, DEGRADED part (GPU_UTIL)")] +
-                  [unit_override(n, "percentunit") for n in ("Busy share", "Efficiency (SM active)", "Coverage (avg)")] +
-                  [unit_override("Hours marked incomplete (excluded)", "short")] +
-                  [{"matcher": {"id": "byName", "options": "Busy, DEGRADED part (GPU_UTIL)"},
+    ], {"client": "Client", "Value #A": "Reserved", "Value #B": "Used", "Value #G": "Used (fallback)",
+        "Value #C": "Wasted", "Value #D": "Used %", "Value #E": "Real work",
+        "Value #F": "Gap hours", "Value #H": "Coverage"},
+        ds=AGG, noValue=NO_FIN, cell_noValue="0", 
+        overrides=[unit_override(n, GPUH) for n in ("Reserved", "Used", "Wasted", "Used (fallback)")] +
+                  [unit_override(n, "percentunit") for n in ("Used %", "Real work", "Coverage")] +
+                  [unit_override("Gap hours", "short")] +
+                  [{"matcher": {"id": "byName", "options": "Used (fallback)"},
                     "properties": [{"id": "custom.cellOptions", "value": {"type": "color-text"}},
                                    {"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}]}]), 24, 7)
 
@@ -792,12 +792,11 @@ def clients():
           fmt="table"),
         t(f"sum by ({by_model}) (count_over_time(({hour('client:gpu_hour_complete_v2:1h' + CLIENT_SEL)} == 0)[$__range:1h]))",
           ref="F", ds=AGG, instant=True, fmt="table"),
-    ], {"client": "Client", "modelName": "GPU model", "Value #A": "Allocated", "Value #B": "Busy", "Value #C": "Idle",
-        "Value #D": "Busy share", "Value #F": "Hours marked incomplete (excluded)"},
+    ], {"client": "Client", "modelName": "GPU model", "Value #A": "Reserved", "Value #B": "Used", "Value #C": "Wasted",
+        "Value #D": "Used %", "Value #F": "Gap hours"},
         ds=AGG, noValue="No per-model hours in this range", cell_noValue="0",
-        widths={"Value #F": 260},
-        overrides=[unit_override(n, GPUH) for n in ("Allocated", "Busy", "Idle")] +
-                  [unit_override("Busy share", "percentunit"), unit_override("Hours marked incomplete (excluded)", "short")]),
+        overrides=[unit_override(n, GPUH) for n in ("Reserved", "Used", "Wasted")] +
+                  [unit_override("Used %", "percentunit"), unit_override("Gap hours", "short")]),
         24, 8)
     L.add(ts("Real work per team",
              [t(f"sum by (client) {fin('efficiency_weighted')} / sum by (client) {fin('efficiency_allocated')}",
@@ -919,6 +918,7 @@ NODE_LINK = [{"title": "GPUs on node ${__field.labels.node}",
 def serving_platform():
     L = Layout()
     no_vllm = "No vLLM pods in the selected namespaces"
+    no_req = "No requests in this time range"
     no_llmd = "llm-d not installed (no scheduler metrics)"
     ops_ready = f'pod:status_ready:bool{{namespace=~"{OPS_NS}"}}'
     L.row("Overview")
@@ -928,7 +928,7 @@ def serving_platform():
              noValue=no_vllm, spark=True),
         stat("Time to first word", "histogram_quantile(0.95, sum by (le) "
              f"(rate(vllm:time_to_first_token_seconds_bucket{{{VSEL}}}[$__rate_interval])))",
-             "", "s", noValue=no_vllm, spark=True),
+             "", "s", noValue=no_req, spark=True),
         stat("Requests waiting", f"sum(vllm:num_requests_waiting{{{VSEL}}})",
              "", "short", noValue=no_vllm, spark=True),
         stat("Model memory, fullest pod", f"max(vllm:kv_cache_usage_perc{{{VSEL}}})",
@@ -943,7 +943,7 @@ def serving_platform():
         overrides=[fixed(".*(repetition|length)", "orange", regex=True), fixed(".*(abort|error)", "red", regex=True)],
         noValue=no_vllm), 12, 8)
     L.add(ts("Time to first word, per model", quantiles("vllm:time_to_first_token_seconds", "model_name", VSEL),
-             unit="s", noValue=no_vllm), 12, 8)
+             unit="s", noValue=no_req), 12, 8)
 
     L.row("Platform health", collapsed=True)
     L.add(table("What exactly is down", [
@@ -964,7 +964,7 @@ def serving_platform():
         t(f"sum by (model_name) (vllm:num_requests_waiting{{{VSEL}}})", "{{model_name}} waiting", "B")],
         unit="short", noValue=no_vllm), 12, 8)
     L.add(ts("Total time per answer", quantiles("vllm:e2e_request_latency_seconds", "model_name", VSEL), unit="s",
-             noValue=no_vllm), 12, 8)
+             noValue=no_req), 12, 8)
     L.add(ts("Text produced per second", [
         t(f"sum by (model_name) (rate(vllm:prompt_tokens_total{{{VSEL}}}[$__rate_interval]))", "{{model_name}} prompt", "A"),
         t(f"sum by (model_name) (rate(vllm:generation_tokens_total{{{VSEL}}}[$__rate_interval]))",
@@ -973,13 +973,13 @@ def serving_platform():
              [t(with_node(f"max by (namespace, pod) (vllm:kv_cache_usage_perc{{{VSEL}}})"), "{{pod}} ({{node}})")],
              unit="percentunit", minmax=(0, 1), steps=CAP_STEPS, noValue=no_vllm, links=NODE_LINK), 12, 8)
     L.add(ts("Time waiting in line", quantiles("vllm:request_queue_time_seconds", "model_name", VSEL),
-             unit="s", noValue=no_vllm), 12, 8)
+             unit="s", noValue=no_req), 12, 8)
     L.add(ts("Requests bumped for memory", [
         t(with_node(f"sum by (namespace, pod) (rate(vllm:num_preemptions_total{{{VSEL}}}[$__rate_interval]))"),
           "{{pod}} ({{node}})")],
         "", "short", decimals=2, noValue=no_vllm, links=NODE_LINK), 12, 8)
     L.add(ts("Time between words",
-             quantiles("vllm:inter_token_latency_seconds", "model_name", VSEL), unit="s", noValue=no_vllm), 12, 8)
+             quantiles("vllm:inter_token_latency_seconds", "model_name", VSEL), unit="s", noValue=no_req), 12, 8)
     L.add(ts("Requests waiting per pod",
              [t(with_node(f"sum by (namespace, pod) (vllm:num_requests_waiting{{{VSEL}}})"), "{{pod}} ({{node}})")],
              unit="short", noValue=no_vllm, links=NODE_LINK), 12, 8)

@@ -897,7 +897,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Memory total"
+              "options": "Memory"
             },
             "properties": [
               {
@@ -913,7 +913,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Power limit"
+              "options": "Power cap"
             },
             "properties": [
               {
@@ -929,7 +929,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Slowdown temp"
+              "options": "Slows at"
             },
             "properties": [
               {
@@ -945,7 +945,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Busy (avg)"
+              "options": "Busy"
             },
             "properties": [
               {
@@ -961,7 +961,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Efficiency (avg)"
+              "options": "Real work"
             },
             "properties": [
               {
@@ -993,7 +993,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Degraded GPUs"
+              "options": "Fallback"
             },
             "properties": [
               {
@@ -1009,7 +1009,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Allocated"
+              "options": "Reserved"
             },
             "properties": [
               {
@@ -1025,7 +1025,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Allocated (% of GPUs)"
+              "options": "Reserved %"
             },
             "properties": [
               {
@@ -1136,15 +1136,15 @@
             "renameByName": {
               "modelName": "Model",
               "Value #A": "GPUs",
-              "Value #B": "Allocated",
-              "Value #G": "Allocated (% of GPUs)",
+              "Value #B": "Reserved",
+              "Value #G": "Reserved %",
               "Value #H": "In 30 days",
-              "Value #C": "Busy (avg)",
-              "Value #D": "Efficiency (avg)",
-              "Value #E": "Degraded GPUs",
-              "Value #L1": "Memory total",
-              "Value #L2": "Power limit",
-              "Value #L3": "Slowdown temp"
+              "Value #C": "Busy",
+              "Value #D": "Real work",
+              "Value #E": "Fallback",
+              "Value #L1": "Memory",
+              "Value #L2": "Power cap",
+              "Value #L3": "Slows at"
             },
             "indexByName": {
               "modelName": 0,

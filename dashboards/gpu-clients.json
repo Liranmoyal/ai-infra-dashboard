@@ -263,7 +263,7 @@
     },
     {
       "type": "stat",
-      "title": "GPU-hours reserved",
+      "title": "Reserved",
       "description": "GPU-hours held by all teams in the time range.",
       "datasource": {
         "type": "prometheus",
@@ -327,7 +327,7 @@
     },
     {
       "type": "stat",
-      "title": "Share used",
+      "title": "Used",
       "description": "Share of reserved GPU-hours that did work; low means idle GPUs.",
       "datasource": {
         "type": "prometheus",
@@ -397,7 +397,7 @@
     },
     {
       "type": "stat",
-      "title": "Wasted GPU-hours",
+      "title": "Wasted",
       "description": "Reserved GPU-hours that sat idle; lower is better.",
       "datasource": {
         "type": "prometheus",
@@ -461,7 +461,7 @@
     },
     {
       "type": "stat",
-      "title": "Share with no owner",
+      "title": "No owner",
       "description": "Share of reserved GPU-hours with no team; high means namespaces need owners.",
       "datasource": {
         "type": "prometheus",
@@ -531,7 +531,7 @@
     },
     {
       "type": "stat",
-      "title": "Is the data fresh?",
+      "title": "Data age",
       "description": "Time since the last hourly total; over 2 hours means collection stopped.",
       "datasource": {
         "type": "prometheus",
@@ -909,7 +909,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Allocated"
+              "options": "Reserved"
             },
             "properties": [
               {
@@ -925,7 +925,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Busy"
+              "options": "Used"
             },
             "properties": [
               {
@@ -941,7 +941,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Idle"
+              "options": "Wasted"
             },
             "properties": [
               {
@@ -957,7 +957,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Busy, DEGRADED part (GPU_UTIL)"
+              "options": "Used (fallback)"
             },
             "properties": [
               {
@@ -973,7 +973,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Busy share"
+              "options": "Used %"
             },
             "properties": [
               {
@@ -989,7 +989,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Efficiency (SM active)"
+              "options": "Real work"
             },
             "properties": [
               {
@@ -1005,7 +1005,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Coverage (avg)"
+              "options": "Coverage"
             },
             "properties": [
               {
@@ -1021,7 +1021,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Hours marked incomplete (excluded)"
+              "options": "Gap hours"
             },
             "properties": [
               {
@@ -1037,7 +1037,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Busy, DEGRADED part (GPU_UTIL)"
+              "options": "Used (fallback)"
             },
             "properties": [
               {
@@ -1052,30 +1052,6 @@
                   "mode": "fixed",
                   "fixedColor": "orange"
                 }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Busy, DEGRADED part (GPU_UTIL)"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 240
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Hours marked incomplete (excluded)"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 260
               }
             ]
           }
@@ -1114,14 +1090,14 @@
             "excludeByName": {},
             "renameByName": {
               "client": "Client",
-              "Value #A": "Allocated",
-              "Value #B": "Busy",
-              "Value #G": "Busy, DEGRADED part (GPU_UTIL)",
-              "Value #C": "Idle",
-              "Value #D": "Busy share",
-              "Value #E": "Efficiency (SM active)",
-              "Value #F": "Hours marked incomplete (excluded)",
-              "Value #H": "Coverage (avg)"
+              "Value #A": "Reserved",
+              "Value #B": "Used",
+              "Value #G": "Used (fallback)",
+              "Value #C": "Wasted",
+              "Value #D": "Used %",
+              "Value #E": "Real work",
+              "Value #F": "Gap hours",
+              "Value #H": "Coverage"
             },
             "indexByName": {
               "client": 0,
@@ -2859,7 +2835,7 @@
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Allocated"
+                  "options": "Reserved"
                 },
                 "properties": [
                   {
@@ -2875,7 +2851,7 @@
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Busy"
+                  "options": "Used"
                 },
                 "properties": [
                   {
@@ -2891,7 +2867,7 @@
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Idle"
+                  "options": "Wasted"
                 },
                 "properties": [
                   {
@@ -2907,7 +2883,7 @@
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Busy share"
+                  "options": "Used %"
                 },
                 "properties": [
                   {
@@ -2923,7 +2899,7 @@
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Hours marked incomplete (excluded)"
+                  "options": "Gap hours"
                 },
                 "properties": [
                   {
@@ -2933,18 +2909,6 @@
                   {
                     "id": "decimals",
                     "value": 0
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Hours marked incomplete (excluded)"
-                },
-                "properties": [
-                  {
-                    "id": "custom.width",
-                    "value": 260
                   }
                 ]
               }
@@ -2982,11 +2946,11 @@
                 "renameByName": {
                   "client": "Client",
                   "modelName": "GPU model",
-                  "Value #A": "Allocated",
-                  "Value #B": "Busy",
-                  "Value #C": "Idle",
-                  "Value #D": "Busy share",
-                  "Value #F": "Hours marked incomplete (excluded)"
+                  "Value #A": "Reserved",
+                  "Value #B": "Used",
+                  "Value #C": "Wasted",
+                  "Value #D": "Used %",
+                  "Value #F": "Gap hours"
                 },
                 "indexByName": {
                   "client": 0,

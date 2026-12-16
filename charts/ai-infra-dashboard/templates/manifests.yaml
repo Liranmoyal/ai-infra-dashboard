@@ -498,7 +498,7 @@ data:
         },
         {
           "type": "stat",
-          "title": "GPU-hours reserved",
+          "title": "Reserved",
           "description": "GPU-hours held by all teams in the time range.",
           "datasource": {
             "type": "prometheus",
@@ -562,7 +562,7 @@ data:
         },
         {
           "type": "stat",
-          "title": "Share used",
+          "title": "Used",
           "description": "Share of reserved GPU-hours that did work; low means idle GPUs.",
           "datasource": {
             "type": "prometheus",
@@ -632,7 +632,7 @@ data:
         },
         {
           "type": "stat",
-          "title": "Wasted GPU-hours",
+          "title": "Wasted",
           "description": "Reserved GPU-hours that sat idle; lower is better.",
           "datasource": {
             "type": "prometheus",
@@ -696,7 +696,7 @@ data:
         },
         {
           "type": "stat",
-          "title": "Share with no owner",
+          "title": "No owner",
           "description": "Share of reserved GPU-hours with no team; high means namespaces need owners.",
           "datasource": {
             "type": "prometheus",
@@ -766,7 +766,7 @@ data:
         },
         {
           "type": "stat",
-          "title": "Is the data fresh?",
+          "title": "Data age",
           "description": "Time since the last hourly total; over 2 hours means collection stopped.",
           "datasource": {
             "type": "prometheus",
@@ -1144,7 +1144,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Allocated"
+                  "options": "Reserved"
                 },
                 "properties": [
                   {
@@ -1160,7 +1160,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Busy"
+                  "options": "Used"
                 },
                 "properties": [
                   {
@@ -1176,7 +1176,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Idle"
+                  "options": "Wasted"
                 },
                 "properties": [
                   {
@@ -1192,7 +1192,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Busy, DEGRADED part (GPU_UTIL)"
+                  "options": "Used (fallback)"
                 },
                 "properties": [
                   {
@@ -1208,7 +1208,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Busy share"
+                  "options": "Used %"
                 },
                 "properties": [
                   {
@@ -1224,7 +1224,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Efficiency (SM active)"
+                  "options": "Real work"
                 },
                 "properties": [
                   {
@@ -1240,7 +1240,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Coverage (avg)"
+                  "options": "Coverage"
                 },
                 "properties": [
                   {
@@ -1256,7 +1256,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Hours marked incomplete (excluded)"
+                  "options": "Gap hours"
                 },
                 "properties": [
                   {
@@ -1272,7 +1272,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Busy, DEGRADED part (GPU_UTIL)"
+                  "options": "Used (fallback)"
                 },
                 "properties": [
                   {
@@ -1287,30 +1287,6 @@ data:
                       "mode": "fixed",
                       "fixedColor": "orange"
                     }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Busy, DEGRADED part (GPU_UTIL)"
-                },
-                "properties": [
-                  {
-                    "id": "custom.width",
-                    "value": 240
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "Hours marked incomplete (excluded)"
-                },
-                "properties": [
-                  {
-                    "id": "custom.width",
-                    "value": 260
                   }
                 ]
               }
@@ -1349,14 +1325,14 @@ data:
                 "excludeByName": {},
                 "renameByName": {
                   "client": "Client",
-                  "Value #A": "Allocated",
-                  "Value #B": "Busy",
-                  "Value #G": "Busy, DEGRADED part (GPU_UTIL)",
-                  "Value #C": "Idle",
-                  "Value #D": "Busy share",
-                  "Value #E": "Efficiency (SM active)",
-                  "Value #F": "Hours marked incomplete (excluded)",
-                  "Value #H": "Coverage (avg)"
+                  "Value #A": "Reserved",
+                  "Value #B": "Used",
+                  "Value #G": "Used (fallback)",
+                  "Value #C": "Wasted",
+                  "Value #D": "Used %",
+                  "Value #E": "Real work",
+                  "Value #F": "Gap hours",
+                  "Value #H": "Coverage"
                 },
                 "indexByName": {
                   "client": 0,
@@ -3094,7 +3070,7 @@ data:
                   {
                     "matcher": {
                       "id": "byName",
-                      "options": "Allocated"
+                      "options": "Reserved"
                     },
                     "properties": [
                       {
@@ -3110,7 +3086,7 @@ data:
                   {
                     "matcher": {
                       "id": "byName",
-                      "options": "Busy"
+                      "options": "Used"
                     },
                     "properties": [
                       {
@@ -3126,7 +3102,7 @@ data:
                   {
                     "matcher": {
                       "id": "byName",
-                      "options": "Idle"
+                      "options": "Wasted"
                     },
                     "properties": [
                       {
@@ -3142,7 +3118,7 @@ data:
                   {
                     "matcher": {
                       "id": "byName",
-                      "options": "Busy share"
+                      "options": "Used %"
                     },
                     "properties": [
                       {
@@ -3158,7 +3134,7 @@ data:
                   {
                     "matcher": {
                       "id": "byName",
-                      "options": "Hours marked incomplete (excluded)"
+                      "options": "Gap hours"
                     },
                     "properties": [
                       {
@@ -3168,18 +3144,6 @@ data:
                       {
                         "id": "decimals",
                         "value": 0
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Hours marked incomplete (excluded)"
-                    },
-                    "properties": [
-                      {
-                        "id": "custom.width",
-                        "value": 260
                       }
                     ]
                   }
@@ -3217,11 +3181,11 @@ data:
                     "renameByName": {
                       "client": "Client",
                       "modelName": "GPU model",
-                      "Value #A": "Allocated",
-                      "Value #B": "Busy",
-                      "Value #C": "Idle",
-                      "Value #D": "Busy share",
-                      "Value #F": "Hours marked incomplete (excluded)"
+                      "Value #A": "Reserved",
+                      "Value #B": "Used",
+                      "Value #C": "Wasted",
+                      "Value #D": "Used %",
+                      "Value #F": "Gap hours"
                     },
                     "indexByName": {
                       "client": 0,
@@ -4387,7 +4351,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Memory total"
+                  "options": "Memory"
                 },
                 "properties": [
                   {
@@ -4403,7 +4367,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Power limit"
+                  "options": "Power cap"
                 },
                 "properties": [
                   {
@@ -4419,7 +4383,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Slowdown temp"
+                  "options": "Slows at"
                 },
                 "properties": [
                   {
@@ -4435,7 +4399,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Busy (avg)"
+                  "options": "Busy"
                 },
                 "properties": [
                   {
@@ -4451,7 +4415,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Efficiency (avg)"
+                  "options": "Real work"
                 },
                 "properties": [
                   {
@@ -4483,7 +4447,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Degraded GPUs"
+                  "options": "Fallback"
                 },
                 "properties": [
                   {
@@ -4499,7 +4463,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Allocated"
+                  "options": "Reserved"
                 },
                 "properties": [
                   {
@@ -4515,7 +4479,7 @@ data:
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "Allocated (% of GPUs)"
+                  "options": "Reserved %"
                 },
                 "properties": [
                   {
@@ -4626,15 +4590,15 @@ data:
                 "renameByName": {
                   "modelName": "Model",
                   "Value #A": "GPUs",
-                  "Value #B": "Allocated",
-                  "Value #G": "Allocated (% of GPUs)",
+                  "Value #B": "Reserved",
+                  "Value #G": "Reserved %",
                   "Value #H": "In 30 days",
-                  "Value #C": "Busy (avg)",
-                  "Value #D": "Efficiency (avg)",
-                  "Value #E": "Degraded GPUs",
-                  "Value #L1": "Memory total",
-                  "Value #L2": "Power limit",
-                  "Value #L3": "Slowdown temp"
+                  "Value #C": "Busy",
+                  "Value #D": "Real work",
+                  "Value #E": "Fallback",
+                  "Value #L1": "Memory",
+                  "Value #L2": "Power cap",
+                  "Value #L3": "Slows at"
                 },
                 "indexByName": {
                   "modelName": 0,
@@ -6435,7 +6399,7 @@ data:
             "defaults": {
               "unit": "s",
               "decimals": 1,
-              "noValue": "No vLLM pods in the selected namespaces",
+              "noValue": "No requests in this time range",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
@@ -6768,7 +6732,7 @@ data:
             "defaults": {
               "unit": "s",
               "decimals": 1,
-              "noValue": "No vLLM pods in the selected namespaces",
+              "noValue": "No requests in this time range",
               "custom": {
                 "spanNulls": false,
                 "showPoints": "never",
@@ -7130,7 +7094,7 @@ data:
                 "defaults": {
                   "unit": "s",
                   "decimals": 1,
-                  "noValue": "No vLLM pods in the selected namespaces",
+                  "noValue": "No requests in this time range",
                   "custom": {
                     "spanNulls": false,
                     "showPoints": "never",
@@ -7386,7 +7350,7 @@ data:
                 "defaults": {
                   "unit": "s",
                   "decimals": 1,
-                  "noValue": "No vLLM pods in the selected namespaces",
+                  "noValue": "No requests in this time range",
                   "custom": {
                     "spanNulls": false,
                     "showPoints": "never",
@@ -7544,7 +7508,7 @@ data:
                 "defaults": {
                   "unit": "s",
                   "decimals": 1,
-                  "noValue": "No vLLM pods in the selected namespaces",
+                  "noValue": "No requests in this time range",
                   "custom": {
                     "spanNulls": false,
                     "showPoints": "never",
@@ -10626,7 +10590,7 @@ kind: ConfigMap
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-  name: grafana-dashboards-484d98444b
+  name: grafana-dashboards-mthd27dtcm
   namespace: {{ $.Release.Namespace }}
 {{- if (eq $.Values.platform "openshift") }}
 ---
@@ -14179,7 +14143,7 @@ spec:
           name: grafana-provisioning-8hdkchh7m4
         name: provisioning
       - configMap:
-          name: grafana-dashboards-484d98444b
+          name: grafana-dashboards-mthd27dtcm
           optional: true
         name: dashboards
 {{- end }}
@@ -14313,7 +14277,7 @@ spec:
           name: grafana-provisioning-5d4k8668hm
         name: provisioning
       - configMap:
-          name: grafana-dashboards-484d98444b
+          name: grafana-dashboards-mthd27dtcm
           optional: true
         name: dashboards
 {{- end }}
