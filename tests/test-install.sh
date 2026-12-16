@@ -51,6 +51,7 @@ done
 check test "$(grep -c -- '- targets: \[alertmanager:9093\]' "$tmp/all.yaml")" -eq 2
 check grep -q 'names: \[kueue-system\]' "$tmp/all.yaml"
 check grep -q 'names: \[litellm-gw\] # PARAM LiteLLM namespace' "$tmp/all.yaml"
+check grep -q 'names: \[maas-kuadrant\] # PARAM Kuadrant' "$tmp/all.yaml"
 # images.txt names: what build-package.sh lists for the agg-backup overlay, moved under $reg.
 for o in openshift agg-backup; do kubectl kustomize --load-restrictor=LoadRestrictionsNone "manifests/overlays/$o"; done >"$tmp/upstream.yaml"
 images "$tmp/upstream.yaml" | while read -r img; do echo "$reg/${img#*/}"; done | sort >"$tmp/want"

@@ -72,12 +72,13 @@ tests:
       - series: 'vllm:request_success_total{namespace="ns", pod="p1", model_name="quiet", finished_reason="error"}'
         values: '0+0.1x120'
     promql_expr_test:
-      - expr: count by (alertname, severity, model_name) (ALERTS{alertstate="firing", alertname="ServingErrorBudgetBurn"})
+      # No namespace:client:info for ns here: the owner falls back to unattributed, the alert still fires.
+      - expr: count by (alertname, severity, model_name, client) (ALERTS{alertstate="firing", alertname="ServingErrorBudgetBurn"})
         eval_time: 80m
         exp_samples:
-          - labels: '{alertname="ServingErrorBudgetBurn", severity="critical", model_name="bad"}'
+          - labels: '{alertname="ServingErrorBudgetBurn", severity="critical", model_name="bad", client="unattributed"}'
             value: 1
-          - labels: '{alertname="ServingErrorBudgetBurn", severity="warning", model_name="slow"}'
+          - labels: '{alertname="ServingErrorBudgetBurn", severity="warning", model_name="slow", client="unattributed"}'
             value: 1
 
   # Latency SLO (95%): "slow" gets 80% of first tokens under 2.5 s and 90% of tokens under 0.1 s
@@ -85,6 +86,8 @@ tests:
   - name: test_latency_slo_alerts
     interval: 1m
     input_series:
+      - series: 'namespace:client:info{namespace="ns", client="team", attribution_source="label"}'
+        values: '1x40'
       - series: 'vllm:time_to_first_token_seconds_bucket{namespace="ns", model_name="slow", le="2.5"}'
         values: '0+80x40'
       - series: 'vllm:time_to_first_token_seconds_bucket{namespace="ns", model_name="slow", le="+Inf"}'
@@ -110,12 +113,12 @@ tests:
       - series: 'vllm:inter_token_latency_seconds_bucket{namespace="ns", model_name="idle", le="+Inf"}'
         values: '0+0.1x40'
     promql_expr_test:
-      - expr: count by (alertname, model_name) (ALERTS{alertstate="firing", alertname=~"VllmTtftSlo|VllmInterTokenLatencySlo"})
+      - expr: count by (alertname, model_name, client) (ALERTS{alertstate="firing", alertname=~"VllmTtftSlo|VllmInterTokenLatencySlo"})
         eval_time: 25m
         exp_samples:
-          - labels: '{alertname="VllmTtftSlo", model_name="slow"}'
+          - labels: '{alertname="VllmTtftSlo", model_name="slow", client="team"}'
             value: 1
-          - labels: '{alertname="VllmInterTokenLatencySlo", model_name="slow"}'
+          - labels: '{alertname="VllmInterTokenLatencySlo", model_name="slow", client="team"}'
             value: 1
 
   # llm-d router: a pool with no ready endpoints is critical after 2 minutes. Server errors above 5%

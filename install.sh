@@ -14,7 +14,7 @@
 #   --dry-run               detect and render to stdout, apply nothing
 #
 # Detected: platform, default storage class, GPU Operator namespace, Kueue namespace and API version, the LokiStack
-# gateway, the LiteLLM namespace, the VolumeSnapshotClass.
+# gateway, the LiteLLM namespace, the VolumeSnapshotClass, the Kuadrant namespace of OpenShift AI Models-as-a-Service (Limitador).
 # Shipped files are never edited: each run regenerates manifests/overlays/site/ from these flags, so pass the
 # same flags on every re-run (without --registry, the images point back at the public registries).
 set -euo pipefail
@@ -97,6 +97,11 @@ kueue_api=$("$C" api-versions | grep -xE 'kueue\.x-k8s\.io/v1beta[12]' | sort | 
 if [ -n "$kueue_ns" ] && [ -n "$kueue_api" ]; then log "Kueue: namespace $kueue_ns, API kueue.x-k8s.io/$kueue_api"
 else kueue_ns="" kueue_api=""; log "Kueue not found: the quota panels stay empty"; fi
 
+# MaaS rate limiting: the namespace of the Limitador deployment (shipped: kuadrant-system and rh-connectivity-link).
+maas_ns=$("$C" get deploy -A -l app=limitador -o jsonpath='{.items[*].metadata.namespace}' 2>/dev/null | awk '{print $1}' || true)
+if [ -n "$maas_ns" ]; then log "MaaS rate limiting (Limitador): namespace $maas_ns"
+else log "no Limitador found: the MaaS panels stay empty"; fi
+
 loki_svc=$("$C" -n openshift-logging get svc -l app.kubernetes.io/component=lokistack-gateway \
   -o jsonpath='{.items[*].metadata.name}' 2>/dev/null | awk '{print $1}')
 if [ -n "$loki_svc" ]; then log "LokiStack gateway: openshift-logging/$loki_svc"
@@ -126,14 +131,15 @@ fi
 # --- Generate manifests/overlays/site --------------------------------------------------------------
 rm -rf "$SITE"; mkdir -p "$SITE"
 # PARAM lines of the shipped configs, rewritten into copies (an unchanged copy renders identically).
-am_sed="" ns_sed="" api_sed="" gpu_sed="" litellm_sed=""
+am_sed="" ns_sed="" api_sed="" gpu_sed="" litellm_sed="" maas_sed=""
 [ -z "$AM" ] || am_sed="s/- targets: \[\]/- targets: [$AM]/"
 [ -z "$kueue_ns" ] || ns_sed="/# PARAM Kueue namespace/s/names: \[[^]]*\]/names: [$kueue_ns]/"
 [ -z "$litellm_ns" ] || litellm_sed="/# PARAM LiteLLM namespace/s/names: \[[^]]*\]/names: [$litellm_ns]/"
 # The dcgm-exporter job's namespace (shipped: nvidia-gpu-operator, the OpenShift default).
 [ -z "$gpu_ns" ] || gpu_sed="/job_name: dcgm-exporter/,/names:/s/names: \[[^]]*\]/names: [$gpu_ns]/"
+[ -z "$maas_ns" ] || maas_sed="/# PARAM Kuadrant/s/names: \[[^]]*\]/names: [$maas_ns]/"
 [ -z "$kueue_api" ] || api_sed="s/(group: kueue\.x-k8s\.io, version: )v1beta[0-9]+/\1$kueue_api/"
-sed -E -e "$am_sed" -e "$ns_sed" -e "$gpu_sed" -e "$litellm_sed" manifests/base/config/prometheus-raw.yml >"$SITE/prometheus-raw.yml"
+sed -E -e "$am_sed" -e "$ns_sed" -e "$gpu_sed" -e "$litellm_sed" -e "$maas_sed" manifests/base/config/prometheus-raw.yml >"$SITE/prometheus-raw.yml"
 sed -E -e "$am_sed" manifests/base/config/prometheus-agg.yml >"$SITE/prometheus-agg.yml"
 sed -E -e "$api_sed" manifests/base/config/ksm-crs.yaml >"$SITE/ksm-crs.yaml"
 [ -z "$ING" ] || sed "s/grafana\.example\.com/$ING/" manifests/overlays/kubernetes/ingress.yaml >"$SITE/ingress.yaml"

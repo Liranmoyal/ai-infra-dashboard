@@ -200,10 +200,19 @@ groups:
       # (uncontained ECC), 119/120 (GSP), 140, 144-150 except 147 (NVLink5 on
       # Blackwell), 154 (recovery action changed). NVIDIA's catalog marks 108 and
       # 147 IGNORE (not fatal), so they never alert. An unknown code counts as hardware.
+      # namespace and pod come from DCGM (set while a pod holds the GPU), client from gpu:owner:info,
+      # so Alertmanager can inhibit the same pod's symptoms. `or on (UUID)` keeps the alert when the
+      # GPU has no owner series (it fell off the bus and stopped reporting busy).
       - alert: GpuXidHardware
         expr: |2
-            gpu:xid_new:code
-          unless
+            (
+                gpu:xid_new:code
+              * on (UUID) group_left (client)
+                topk by (UUID) (1, gpu:owner:info)
+              or on (UUID)
+                gpu:xid_new:code
+            )
+          unless ignoring (client)
             (
                 gpu:xid_new:code == 13
               or
@@ -368,13 +377,18 @@ groups:
       # Alert: a GPU saw a double-bit (uncorrectable) ECC error in the last hour.
       # Volatile counts since the driver loaded, aggregate lives across reboots.
       # Quiet without the dcgm-profiling overlay (ECC DBE fields are off by default).
+      # The owner join adds namespace, pod and client for the cross-layer inhibit rules.
       - alert: GpuEccDoubleBit
         expr: |2
               (
-                  max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{job="dcgm-exporter"}[1h]))
-                or
-                  max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_AGG_TOTAL{job="dcgm-exporter"}[1h]))
-              ) > 0
+                (
+                    max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{job="dcgm-exporter"}[1h]))
+                  or
+                    max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_AGG_TOTAL{job="dcgm-exporter"}[1h]))
+                ) > 0
+              )
+            * on (UUID) group_left (namespace, pod, client)
+              topk by (UUID) (1, gpu:owner:info)
         labels:
           severity: critical
           layer: hardware
@@ -413,15 +427,20 @@ groups:
       # never alert. rate() reads a counter drop (driver reload) as a reset, not
       # as errors. UUID!="" keeps the per-GPU series and drops the per-link
       # copies (labels gpu_uuid, nvlink). Change rules/tests/gpu-models.test.yaml with it.
+      # The owner join adds namespace, pod and client, like the other per-GPU hardware alerts.
       - alert: GpuNvlinkErrors
         expr: |2
-              max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
-            or
-              max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_REPLAY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
-            or
-              max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
-            or
-              max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+              (
+                  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+                or
+                  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_REPLAY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+                or
+                  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+                or
+                  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+              )
+            * on (UUID) group_left (namespace, pod, client)
+              topk by (UUID) (1, gpu:owner:info)
         for: 30m
         labels:
           severity: warning

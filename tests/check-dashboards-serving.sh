@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Every serving metric name used in the vLLM, llm-d and LiteLLM panels must appear in a serving fixture.
+# Every serving metric name used in the vLLM, llm-d, LiteLLM and MaaS panels, and every raw OpenShift AI / MaaS name read by
+# rules/rhoai.rules.yaml, must appear in a fixture.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Captured live on the sandbox: vllm.prom (KServe vLLM), llm-d.prom (llm-d scheduler and vLLM engine).
-# Synthetic, from the LiteLLM docs: litellm.prom (fixtures/NOTES.md).
-fixtures=(fixtures/vllm.prom fixtures/llm-d.prom fixtures/litellm.prom)
+# Synthetic: litellm.prom (from the LiteLLM docs), maas.prom and rhoai-ksm.prom (described in their headers).
+fixtures=(fixtures/vllm.prom fixtures/llm-d.prom fixtures/litellm.prom fixtures/maas.prom fixtures/rhoai-ksm.prom)
 fixture="${fixtures[*]}"
 
 # A ${var:regex} value escapes '.' as '\.', which LogQL rejects inside a double-quoted string; use backticks.
@@ -22,8 +23,8 @@ for f in "${fixtures[@]}"; do [ -f "$f" ] || { echo "missing $f" >&2; exit 1; };
 
 # Names the fixtures know: sample names and the names in HELP/TYPE lines.
 known=$(cat "${fixtures[@]}" | { grep -v '^#' | sed -E 's/[{ ].*//' | grep . ; } ; grep -hE '^# (HELP|TYPE) ' "${fixtures[@]}" | awk '{print $3}')
-# shortcut: only names with the vllm: or llm_d_ prefix, or litellm_..._total/_metric (not the litellm_model_name label), are checked; extend the pattern if another serving prefix is used.
-pattern='(vllm:[A-Za-z0-9_:]+|llm_d_[A-Za-z0-9_]+|litellm_[A-Za-z0-9_]*_(total|metric))'
+# shortcut: only the listed serving prefixes are checked; extend the pattern if another serving prefix is used.
+pattern='(vllm:[A-Za-z0-9_:]+|llm_d_[A-Za-z0-9_]+|litellm_[A-Za-z0-9_]*_(total|metric)|authorized_(hits|calls)_total|limited_calls_total|istio_requests_total|ocpai_(dsc|isvc|llmisvc|raycluster)_[a-z_]+)'
 
 fail=0
 for f in "${dashboards[@]}"; do
@@ -33,5 +34,9 @@ for f in "${dashboards[@]}"; do
     if ! grep -qxF "$name" <<<"$known"; then echo "FAIL $f: $name not in $fixture" >&2; fail=1; fi
   done <<<"$used"
 done
+used=$(grep -v '^ *#' rules/rhoai.rules.yaml | grep -oE "$pattern" | sort -u)
+while read -r name; do
+  if ! grep -qxF "$name" <<<"$known"; then echo "FAIL rules/rhoai.rules.yaml: $name not in $fixture" >&2; fail=1; fi
+done <<<"$used"
 [ "$fail" -eq 0 ] && echo "serving dashboard metric names found in $fixture"
 exit "$fail"

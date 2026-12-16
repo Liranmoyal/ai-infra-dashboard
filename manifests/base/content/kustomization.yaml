@@ -15,6 +15,7 @@ configMapGenerator:
       - ../../../rules/health.rules.yaml
       - ../../../rules/hourly.rules.yaml
       - ../../../rules/llamastack.rules.yaml
+      - ../../../rules/rhoai.rules.yaml
       - ../../../rules/serving.rules.yaml
   # Prometheus B's own rules (rules/agg/), never loaded by A.
   - name: prometheus-agg-rules
@@ -25,3 +26,4 @@ configMapGenerator:
       - ../../../dashboards/gpu-clients.json
       - ../../../dashboards/gpu-fleet.json
       - ../../../dashboards/serving-platform.json
+      - ../../../dashboards/start-here.json

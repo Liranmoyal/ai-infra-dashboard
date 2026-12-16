@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Generates the three GPU usage dashboards: dashboards/{gpu-fleet,gpu-clients,serving-platform}.json.
+"""Generates the GPU usage dashboards: dashboards/{start-here,gpu-fleet,gpu-clients,serving-platform}.json.
 
 Raw metric and label names live once, in the constants below. Expressions that several panels
 need, or long joins, are recording rules in rules/dashboard.rules.yaml (group gpu-dashboard).
 After a change:
     python3 tools/gen-dashboards.py dashboards && make test-dashboards
-Usage: gen-dashboards.py OUTDIR [gpu-fleet|gpu-clients|serving-platform ...]
+Usage: gen-dashboards.py OUTDIR [start-here|gpu-fleet|gpu-clients|serving-platform ...]
 """
 import functools
 import json
@@ -21,7 +21,6 @@ M_POWER = "DCGM_FI_DEV_BOARD_POWER_WATTS"
 M_POWER_LIMIT = "DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS"  # not in the default counters
 M_TEMP = "DCGM_FI_DEV_GPU_TEMP_CELSIUS"
 M_SLOWDOWN = "DCGM_FI_DEV_GPU_TEMP_SLOWDOWN_CELSIUS"  # not in the default counters
-M_XID = "DCGM_FI_DEV_XID_ERROR"  # last XID code; no series until a first XID
 HOST = "hostname"  # DCGM node label (lowercase in 4.x)
 COMPLETE = "client:gpu_hour_complete_v1:1h"
 COVERAGE = "client:gpu_hour_coverage_v1:1h"  # 0..1 share of the hour Prometheus A was up
@@ -35,8 +34,10 @@ LOKI_INFRA = {"type": "loki", "uid": "${loki_infra}"}
 LOKI_APP = {"type": "loki", "uid": "${loki_app}"}
 MIXED = {"type": "datasource", "uid": "-- Mixed --"}
 TAGS = ["gpu-usage"]
-LINKS = [{"type": "dashboards", "tags": TAGS, "asDropdown": False, "title": "GPU dashboards",
-          "includeVars": False, "keepTime": True}]
+LINKS = [{"type": "link", "title": "Start here", "url": "/d/start-here/start-here", "icon": "dashboard",
+          "tags": [], "asDropdown": False, "includeVars": False, "keepTime": True, "targetBlank": False},
+         {"type": "dashboards", "tags": TAGS, "asDropdown": True, "title": "GPU dashboards",
+          "includeVars": True, "keepTime": True}]
 TILE_H = 4  # every stat tile is this high; a row of n tiles splits the 24 columns evenly (the last takes any remainder)
 
 
@@ -128,15 +129,14 @@ def lt(expr, ref="A", ds=LOKI_INFRA, legend="", qtype="range"):
 
 # ---------- panel help: the first part of every (i) tooltip ----------
 # One short line per panel title; the panel's own desc (one short note, if needed) follows.
-READY_HELP = "Ready pods / pods (completed pods excluded). Equal is healthy."
 PANEL_HELP = {
     # GPU fleet
     "GPUs in the cluster": "GPUs sending DCGM metrics now. Fewer than you own means a GPU or its exporter is missing.",
     "GPUs reserved by a workload": "GPUs held by running pods now. A shared GPU counts once.",
     "How hard the GPUs work": "Average share of time the GPUs are working.",
     "Reserved but doing nothing": "Reserved GPUs not working now, in GPU equivalents (reserved x (1 - busy)). Lower is better.",
-    "GPUs reporting hardware errors (XID)": "GPUs whose last DCGM XID code is non-zero.",
-    "Who is using which GPU": "One row per GPU: user, pod, model and live busy; a free GPU shows '-'.",
+    "Who is using which GPU": "One row per GPU: user, pod, model and live busy; a free GPU shows '-'. Click a user, "
+        "pod or UUID to open it on the matching dashboard.",
     "GPU models at a glance": "Per GPU model: GPUs, reserved, busy, efficiency, reported limits, and reserved share now and in 30 days.",
     "Busy over time, by GPU model": "Average busy per GPU model over time.",
     "Will we run out of GPUs?": "Reserved share of each GPU model; dashed = 30-day projection. Amber and red = capacity alert levels.",
@@ -168,14 +168,16 @@ PANEL_HELP = {
     "GPUs with no owner now": "GPUs held now by namespaces with no owner. 0 is good.",
     "Cost of wasted GPU time": "Idle GPU-hours x the price per GPU-hour for the selected clients.",
     "Cost per team": "Allocated and idle GPU-hours x the price per GPU-hour, complete hours only.",
-    "Cost per million tokens": "Allocated cost / vLLM generation tokens x 1M, for clients with tokens.",
+    "Cost per million tokens (prompt + output)": "Allocated cost / vLLM prompt and generation tokens x 1M, for "
+        "clients with tokens.",
     "Quota reserved but idle": "Kueue-reserved GPUs that Kueue pods do not keep busy now. 0 is good.",
     "Quota, reserved and used": "Kueue quota and reserved GPUs per flavor, and busy GPUs, per client over time.",
     "Jobs waiting for a GPU": "Kueue workloads waiting per client. Long waits = quota too small or used up.",
     "Quota and use per team": "Per client: Kueue quota, reserved and admitted GPUs, then allocated and busy GPUs "
         "of all pods.",
     "Text generated per second": "vLLM prompt and generation tokens per second per client and model (live).",
-    "Text generated per team and model": "Total vLLM tokens per client and model in the range, complete hours only.",
+    "Text generated per team and model": "Total vLLM tokens per client, namespace and model in the range, complete "
+        "hours only. Click a model to open it on Serving.",
     "Wasted GPU-hours per day": "Idle (allocated minus busy) GPU-hours per client per day.",
     "How we know who owns a namespace": "How namespaces get an owner: label = 'client' label, requester = project "
         "creator, none = unattributed.",
@@ -190,22 +192,21 @@ PANEL_HELP = {
     "Users waiting in line": "Requests queued in the selected vLLM pods. Above 0 for long = saturated.",
     "Model memory full, worst pod (KV cache)": "KV cache use of the fullest vLLM pod. High alone is normal; a problem "
         "only when requests also wait.",
-    "Broken platform parts": "Not-ready pods of GPU Operator, NFD, OpenShift AI and llm-d. 0 is good.",
-    "Monitoring blind spots": "Scrape targets Prometheus A cannot reach. 0 is good.",
     "Answers: finished, cut short, failed (by finished reason)": "Finished requests per second by reason. stop = "
         "normal; repetition or length (orange) = loops or truncation; abort or error (red) = failures.",
     "Being served vs waiting": "Requests running and waiting per model. Waiting above 0 for long = saturated.",
     "Wait for first word (TTFT)": "Time to first token per model (p50, p95, p99).",
     "Total time per answer": "Total request time, arrival to last token (p50, p95, p99).",
     "Text produced per second": "Prompt and generation tokens per second per model.",
-    "Model memory use per pod (KV cache)": "KV cache use per vLLM pod. High alone is normal; a problem when requests "
-        "also wait or get preempted.",
+    "Model memory use per pod (KV cache)": "KV cache use per vLLM pod and its node. High alone is normal; a problem "
+        "when requests also wait or get preempted. Click a line to open the node's GPUs.",
     "Time spent waiting in line": "Time requests wait before vLLM schedules them (p50, p95, p99).",
     "Requests bumped for lack of memory (preemptions)": "Requests evicted from the KV cache and recomputed per "
-        "second. Above 0 = memory pressure.",
+        "second, per pod and node. Above 0 = memory pressure.",
     "Typing speed of the answer (inter-token latency)": "Time between tokens while streaming (p50, p95, p99). A "
         "rise = overload.",
-    "Waiting line per pod": "Requests waiting in each vLLM pod. Above 0 for long = that pod needs capacity.",
+    "Waiting line per pod": "Requests waiting in each vLLM pod (and its node). Above 0 for long = that pod needs "
+        "capacity.",
     "Model servers behind the router": "Model server endpoints the llm-d router can use. 0 = nothing can be served.",
     "Router traffic and rejections": "Requests per second through the llm-d router, and router errors.",
     "Llama Stack and Guardrails status": "Phase of each Llama Stack distribution and Guardrails Orchestrator, with its client.",
@@ -216,23 +217,15 @@ PANEL_HELP = {
                                                  "limit (429), and failed (any other code).",
     "Gateway backend failures and fallbacks": "Failed calls from LiteLLM to each backend deployment (client "
                                               "mistakes included), and requests moved to a fallback model.",
-    "GPU Operator ready": READY_HELP,
-    "GPU driver ready": READY_HELP,
-    "GPU device plugin ready": READY_HELP,
-    "GPU metrics exporter ready": READY_HELP + " A gap = missing GPU metrics.",
-    "GPU validator ready": READY_HELP,
-    "Node labeler (NFD) ready": READY_HELP,
-    "OpenShift AI ready": READY_HELP,
-    "Model serving controller (KServe) ready": READY_HELP,
-    "llm-d scheduler ready": READY_HELP + " 'No pods found' is normal without llm-d.",
-    "Monitoring disk used": "Disk use of each Prometheus over its PVC. Amber and red = PrometheusStorage alert levels. "
-        "If prometheus-agg fills, billing history is lost.",
-    "Billing monitor blind spots": "Scrape targets Prometheus B cannot reach. 0 is good.",
-    "Hours with gaps in billing data (24h)": "Hours of the last day with missing or incomplete data. 0 is good.",
+    "OpenShift AI parts not ready": "OpenShift AI components the DataScienceCluster manages, model servers "
+                                    "(InferenceService, LLMInferenceService; stopped ones left out) and Ray clusters "
+                                    "whose Ready state is False. Removed components are not listed.",
+    "MaaS requests, rate-limited, errors": "Models-as-a-Service gateway: all requests, requests refused by a rate "
+                                           "limit (429, Limitador) and server errors (5xx).",
+    "Top MaaS users and subscriptions": "Tokens and requests per MaaS subscription in the time range, from Limitador. "
+                                        "The user column fills only with MaaS captureUser on.",
     "What exactly is down": "Scrape targets down and component pods not ready. Empty is good.",
     "Pods that keep restarting": "Component pods that restarted in the range, with counts. Empty is good.",
-    "GPU and kernel errors found": "Node log lines matching GPU, memory, PCIe, thermal or disk error patterns. "
-        "NO LOGS FOUND = logs not forwarded (or wrong labels or tenant); 0 = logs arrive, none match.",
     "Errors over time, by kind": "Error-like node log lines over time, by type. The patterns are a starting set.",
     "Errors over time, by node": "Error-like node log lines over time, per node.",
     "Latest GPU and kernel errors": "Newest error-like node log lines, with Xid and GPU PCI address when present.",
@@ -240,6 +233,9 @@ PANEL_HELP = {
     "What the GPU error codes mean": "Short meanings of common Xid codes.",
     "Operator warnings and errors": "Operator and serving log lines with the selected severity words, both tenants, "
         "newest first.",
+    # Start here (the per-layer tiles get their help from START_LAYERS)
+    "Firing alerts, root causes first": "Every firing alert of both Prometheus, sorted by layer (monitoring, hardware, "
+        "platform, workload, scheduling, serving, accounting) then severity: the first row is the likeliest cause.",
 }
 _HELP_USED = set()
 GUIDE = "[PromQL guide](https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/promql-guide.md)"
@@ -258,14 +254,25 @@ BY_NAME = {"mode": "palette-classic-by-name"}  # a series keeps its colour (e.g.
 
 
 def panel(kind, title, targets, desc="", unit=None, ds=RAW, defaults=None, overrides=None,
-          options=None, transformations=None, noValue=None, decimals=None, **extra):
-    """noValue = the text shown when the query returns nothing; say why (e.g. 'No vLLM pods')."""
+          options=None, transformations=None, noValue=None, decimals=None, links=None, **extra):
+    """noValue = the text shown when the query returns nothing; say why (e.g. 'No vLLM pods').
+    links = data links on every value (series or stat)."""
     fd = {"unit": unit} if unit else {}
     if decimals is not None or unit in DECIMALS:
         fd["decimals"] = DECIMALS[unit] if decimals is None else decimals
     if noValue is not None:
         fd["noValue"] = noValue
+    if links:
+        fd["links"] = links
     fd.update(defaults or {})
+    if unit == "percentunit":  # a share: 0..1; an open-ended one (max None) gets 1 as a soft max only
+        fd.setdefault("min", 0)
+        if fd.get("max", 1) is None:
+            del fd["max"]
+            fd.setdefault("custom", {})["axisSoftMax"] = 1
+        else:
+            fd.setdefault("max", 1)
+    assert kind != "stat" or fd.get("noValue") or fd.get("mappings"), f"stat {title!r} needs noValue or mappings"
     p = {"type": kind, "title": title, "description": describe(title, desc), "datasource": ds, "targets": targets,
          "fieldConfig": {"defaults": fd, "overrides": overrides or []}, "options": options or {}}
     if transformations:
@@ -337,16 +344,24 @@ def unit_override(name, unit):
     return {"matcher": {"id": "byName", "options": name}, "properties": props}
 
 
+def link_override(name, url, title=None):
+    """Table column whose cells open url (Grafana data link variables allowed)."""
+    return {"matcher": {"id": "byName", "options": name},
+            "properties": [{"id": "links", "value": [{"title": title or f"Open {name} ${{__value.raw}}", "url": url}]}]}
+
+
 def money(name):
     """Table cost column: plain number with cents (the currency is whatever the price was typed in)."""
     return {"matcher": {"id": "byName", "options": name},
             "properties": [{"id": "unit", "value": "short"}, {"id": "decimals", "value": 2}]}
 
 
-def qvar(name, label, query, ds=RAW, all_value=None):
+def qvar(name, label, query, ds=RAW, all_value=".+", refresh=1):
+    """all_value None = 'All' lists every value (needed where the value goes to Loki, which rejects a wildcard).
+    refresh 1 = on load; 2 = on time range change, only for a list that depends on the range."""
     v = {"type": "query", "name": name, "label": label, "datasource": ds, "definition": query,
          "query": {"qryType": 1, "query": query, "refId": "PrometheusVariableQueryEditor-VariableQuery"},
-         "refresh": 2, "sort": 1, "multi": True, "includeAll": True,
+         "refresh": refresh, "sort": 1, "multi": True, "includeAll": True,
          "current": {"selected": True, "text": ["All"], "value": ["$__all"]},
          "options": [], "regex": "", "hide": 0}
     if all_value:
@@ -371,13 +386,31 @@ def textvar(name, label, value, desc=""):
             "current": {"text": value, "value": value}, "options": [{"selected": True, "text": value, "value": value}]}
 
 
+def annotation(name, expr, color, title, text, tags):
+    return {"name": name, "datasource": RAW, "enable": True, "iconColor": color, "expr": promql(expr), "step": "1m",
+            "titleFormat": title, "textFormat": text, "tagKeys": tags, "useValueForTime": False}
+
+
+# The same markers on every dashboard, so one incident lines up across layers. A run of samples shows as a region.
+ANNOTATIONS = {"list": [
+    # DCGM sets namespace and pod while a pod holds the GPU; `or` keeps an Xid on a GPU with no owner series.
+    annotation("New GPU Xid", "gpu:xid_new:code * on (UUID) group_left (client) gpu:owner:info or on (UUID) gpu:xid_new:code",
+               "red", "Xid {{hostname}} GPU {{gpu}}", "{{namespace}}/{{pod}} client {{client}}", "hostname,client,pod"),
+    annotation("GPU node maintenance", "node:gpu_maintenance_active:info", "blue", "GPU maintenance {{node}}",
+               "Driver upgrade or cordon: alerts of this node are expected", "node"),
+    annotation("Critical alerts", 'ALERTS{alertstate="firing", severity="critical"}', "orange", "{{alertname}}",
+               "{{namespace}} {{pod}} {{node}} {{UUID}}", "layer"),
+]}
+
+
 def dashboard(uid, title, desc, lay, variables, time_from="now-24h", timezone="browser", refresh="1m"):
     lay.full()
+    live = refresh == "1m"  # live dashboards also offer 30s
     return {"uid": uid, "title": title, "description": desc, "tags": TAGS, "editable": True,
             "schemaVersion": 39, "version": 1, "graphTooltip": 1, "timezone": timezone,
             "time": {"from": time_from, "to": "now"}, "refresh": refresh,
-            "annotations": {"list": []}, "links": LINKS,
-            "timepicker": {"refresh_intervals": ["1m", "5m", "15m", "1h"]},
+            "annotations": ANNOTATIONS, "links": LINKS,
+            "timepicker": {"refresh_intervals": ["30s"] * live + ["1m", "5m", "15m", "1h"]},
             "templating": {"list": variables}, "panels": lay.panels}
 
 
@@ -401,6 +434,8 @@ def capacity_level(name):
 # one palette for meaning: green = fine, orange (amber) = warning, red = act; everything else is neutral text
 CAP_STEPS = [{"color": "green", "value": None}, {"color": "orange", "value": capacity_level("capacity:warning:ratio")},
              {"color": "red", "value": capacity_level("capacity:critical:ratio")}]
+# busy below capacity:busy_low:ratio = GPUs doing little work (the level GpuFleetFullButIdle and KueueQuotaIdle use)
+BUSY_STEPS = [{"color": "orange", "value": None}, {"color": "green", "value": capacity_level("capacity:busy_low:ratio")}]
 
 
 def cap_override(name):
@@ -447,12 +482,17 @@ def assignment_table(title, sel, desc, noValue):
               "workload_type": "Workload", "model": "Model", "served_model": "Served model (vLLM)",
               "model_source": "Model source",
               "Value #B": "Busy", "Value #C": "FB used"}
+    links = {"User": "/d/gpu-clients/gpu-clients?${__url_time_range}&var-client=${__value.raw}",
+             "Pod": "/d/serving-platform/serving-platform?${__url_time_range}"
+                    "&var-serving_ns=${__data.fields.namespace}&var-vllm_pod=${__value.raw}",
+             "UUID": f"/d/gpu-fleet/gpu-fleet?${{__url_time_range}}&var-node=${{__data.fields.{HOST}}}&var-gpu=${{__value.raw}}"}
     return table(title, [
         t(f"gpu:assignment_info{{{sel}}}", ref="A", instant=True, fmt="table"),
         t(f"max by (UUID) (gpu:busy:ratio{{{sel}}})", ref="B", instant=True, fmt="table"),
         t(f"max by (UUID) (gpu:fb_used:bytes{{{sel}}})", ref="C", instant=True, fmt="table"),
     ], rename, desc=desc, noValue=noValue, cell_noValue="-", widths={"UUID": 330, "pod": 280, "model_source": 260},
-        overrides=[unit_override("Busy", "percentunit"), unit_override("FB used", "bytes")])
+        overrides=[unit_override("Busy", "percentunit"), unit_override("FB used", "bytes")]
+        + [link_override(col, url) for col, url in links.items()])
 
 
 ASSIGN_DESC = "User = namespace label 'client', else the project requester. Details: " + GUIDE
@@ -475,14 +515,12 @@ def fleet():
              "", "none",
              noValue=NO_DCGM, spark=True),
         stat("How hard the GPUs work", f"avg(max by (UUID) (gpu:busy:ratio{{{F}}}))", BUSY_DESC, "percentunit",
-             noValue=NO_DCGM, spark=True),
+             steps=BUSY_STEPS, noValue=NO_DCGM, spark=True),
         stat("Reserved but doing nothing",
              or_zero(f"sum((1 - gpu:busy:ratio{{{F}}}) * ignoring (degraded, client, workload_type) "
                      f"gpu:allocated:share{{{F}}})", gpus),
              "", "none",
-             steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.5}], noValue=NO_DCGM, spark=True),
-        stat("GPUs reporting hardware errors (XID)", f"count({M_XID}{{{F}}} > 0)",
-             "'none reported' is normal: the series appears only after a first XID.", "short", steps=GREEN_RED, noValue="none reported"))
+             steps=[{"color": "green", "value": None}, {"color": "orange", "value": 0.5}], noValue=NO_DCGM, spark=True))
     L.add(assignment_table("Who is using which GPU", F, ASSIGN_DESC, NO_DCGM), 24, 8)
     L.add(table("GPU models at a glance", [
         t(f"count by (modelName) (group by (UUID, modelName) (gpu:busy:ratio{{{F}}}))", ref="A", instant=True, fmt="table"),
@@ -504,7 +542,7 @@ def fleet():
 
     L.row("Busy over time")
     L.add(ts("Busy over time, by GPU model", [t(f"avg by (modelName) (gpu:busy:ratio{{{F}}})", "{{modelName}}")],
-             BUSY_DESC, "percentunit", minmax=(0, 1), noValue=NO_DCGM), 24, 8)
+             BUSY_DESC, "percentunit", minmax=(0, 1), steps=BUSY_STEPS, noValue=NO_DCGM), 24, 8)
 
     L.row("Capacity forecast")
     L.add(ts("Will we run out of GPUs?", [
@@ -516,7 +554,7 @@ def fleet():
     L.row("Per GPU", collapsed=True)
     L.add(ts("Busy, each GPU", [t(f"max by ({HOST}, UUID, gpu, degraded) (gpu:busy:ratio{{{F}}})",
                                   f"{{{{{HOST}}}}} GPU {{{{gpu}}}} degraded={{{{degraded}}}}")],
-             BUSY_DESC, "percentunit", minmax=(0, 1), overrides=[DEGRADED_OVR], noValue=NO_DCGM), 12, 8)
+             BUSY_DESC, "percentunit", minmax=(0, 1), steps=BUSY_STEPS, overrides=[DEGRADED_OVR], noValue=NO_DCGM), 12, 8)
     L.add(ts("Real work done, each GPU (SM active)", [t(f"gpu:efficiency:ratio{{{F}}}", LEG)],
              EFF_DESC, "percentunit", minmax=(0, 1), noValue="No profiling data (dcgm-profiling overlay off)"), 12, 8)
     L.add(ts("Memory full, each GPU", [t(f"gpu:fb_used:bytes{{{F}}} / {M_FB_CAP}{{{F}}}", LEG)],
@@ -572,7 +610,7 @@ def fleet():
                                    {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}]), 18, 8)
     return dashboard("gpu-fleet", "GPU fleet",
                      "Fleet, per-model and per-GPU state, who holds each GPU, and a setup check. Models, nodes "
-                     "and GPUs come from the data.", L, GPU_VARS)
+                     "and GPUs come from the data.", L, GPU_VARS, time_from="now-6h")
 
 
 # ---------- 2. GPU clients: finalized (_v1, prometheus-agg) and live attribution ----------
@@ -669,7 +707,7 @@ def clients():
     L.tiles(
         stat("GPU-hours reserved", all_alloc, "", GPUH, AGG, noValue=NO_FIN),
         stat("Share actually used", f'{total("busy", "", by=None)} / {all_alloc}', BUSY_DESC,
-             "percentunit", AGG, noValue=NO_FIN),
+             "percentunit", AGG, steps=BUSY_STEPS, noValue=NO_FIN),
         stat("Wasted GPU-hours", total("idle", "", by=None), "", GPUH, AGG, noValue=NO_FIN),
         stat("Share with no owner", f"{unatt_or_zero} / {all_alloc}",
              "", "percentunit", AGG,
@@ -732,9 +770,8 @@ def clients():
     L.row("Cost", collapsed=True)
     no_price = "Set the price per GPU-hour above"
     one_price = "One price for all GPU models (per-model prices not supported yet)."
-    gen_sel = '{client=~"$client", type="generation"}'
-    gen_tokens = (f"sum by (client) (sum_over_time(({hour(TOKENS + gen_sel)} and on (client) "
-                  f"({hour(COMPLETE)} == 1))[$__range:1h])) > 0")
+    tokens = (f"sum by (client) (sum_over_time(({hour(TOKENS + CLIENT_SEL)} and on (client) "
+              f"({hour(COMPLETE)} == 1))[$__range:1h])) > 0")
     L.add(stat("Cost of wasted GPU time", cost(total("idle", by=None)), one_price, "short", AGG, noValue=no_price,
                decimals=2), 6, 8)
     L.add(table("Cost per team", [
@@ -744,8 +781,8 @@ def clients():
     ], {"client": "Client", "Value #A": "Allocated cost", "Value #B": "Idle cost", "Value #C": "Idle share"},
         desc=one_price, ds=AGG, noValue=no_price, cell_noValue="0",
         overrides=[money("Allocated cost"), money("Idle cost"), unit_override("Idle share", "percentunit")]), 10, 8)
-    L.add(table("Cost per million tokens", [
-        t(f'({cost(total("allocated"))}) / ({gen_tokens}) * 1e6', ref="A", ds=AGG, instant=True, fmt="table"),
+    L.add(table("Cost per million tokens (prompt + output)", [
+        t(f'({cost(total("allocated"))}) / ({tokens}) * 1e6', ref="A", ds=AGG, instant=True, fmt="table"),
     ], {"client": "Client", "Value": "Cost per 1M tokens"}, desc=one_price, ds=AGG, merge=False,
         noValue=no_price + " (or no vLLM tokens)", overrides=[money("Cost per 1M tokens")]), 8, 8)
 
@@ -787,9 +824,12 @@ def clients():
           "{{client}} {{model_name}} {{type}}")],
         "", "short", decimals=1, noValue=no_tokens), 12, 8)
     L.add(table("Text generated per team and model", [
-        t(f"sum by (client, model_name, type) (sum_over_time({tok_h}[$__range:1h]))", ref="A", ds=AGG, instant=True,
-          fmt="table")], {"client": "Client", "model_name": "Model", "type": "Type", "Value": "Tokens"},
-        ds=AGG, merge=False, overrides=[unit_override("Tokens", "short")],
+        t(f"sum by (client, namespace, model_name, type) (sum_over_time({tok_h}[$__range:1h]))", ref="A", ds=AGG,
+          instant=True, fmt="table")],
+        {"client": "Client", "namespace": "Namespace", "model_name": "Model", "type": "Type", "Value": "Tokens"},
+        ds=AGG, merge=False, overrides=[unit_override("Tokens", "short"), link_override(
+            "Model", "/d/serving-platform/serving-platform?${__url_time_range}"
+                     "&var-serving_ns=${__data.fields.namespace}&var-vllm_model=${__value.raw}")],
         noValue=no_tokens), 12, 8)
 
     L.row("Daily totals (day boundary = $tz)", collapsed=True)
@@ -845,12 +885,14 @@ def clients():
                          "tooltip": {"mode": "multi", "sort": "desc"}},
                 noValue=NO_FIN, decimals=0, **HOURLY), 24, 4)
 
-    variables = [qvar("client", "Client", "label_values(client:gpu_allocated_hours_v1:1h, client)", ds=AGG, all_value=".*"), tz_var(),
+    # refresh 2: the clients listed are those with finalized hours in the selected range
+    variables = [qvar("client", "Client", "label_values(client:gpu_allocated_hours_v1:1h, client)", ds=AGG,
+                      all_value=".*", refresh=2), tz_var(),
                  textvar("gpu_hour_price", "Price per GPU-hour (0 = hide costs)", "0", "Used by the Cost row; 0 hides the costs.")]
     return dashboard("gpu-clients", "GPU clients",
                      "Per client busy vs allocated GPU-hours, idle hours, trend and attribution. History from finalized "
                      "_v1 series (prometheus-agg, 180 days); live from prometheus-raw.",
-                     L, variables, time_from="now-30d", timezone="utc", refresh="5m")
+                     L, variables, time_from="now-30d", timezone="utc", refresh="15m")
 
 
 # ---------- 3. Serving and platform ----------
@@ -860,15 +902,8 @@ VSEL = 'namespace=~"$serving_ns", model_name=~"$vllm_model", pod=~"$vllm_pod"'
 # fixtures/llm-d.prom. The llm-d vLLM engine is in the vLLM panels above (same vllm: names, llm-d scrape job).
 LSEL = 'namespace=~"$llmd_ns"'
 OPS_NS = "$gpu_operator_ns|$nfd_ns|$rhoai_operator_ns|$rhoai_apps_ns|${llmd_ns:pipe}"
-COMPONENTS = [("GPU Operator ready", "$gpu_operator_ns", "gpu-operator-.*"),
-              ("GPU driver ready", "$gpu_operator_ns", "nvidia-driver-daemonset-.*"),
-              ("GPU device plugin ready", "$gpu_operator_ns", "nvidia-device-plugin-daemonset-.*"),
-              ("GPU metrics exporter ready", "$gpu_operator_ns", "nvidia-dcgm-exporter-.*"),
-              ("GPU validator ready", "$gpu_operator_ns", "nvidia-operator-validator-.*"),
-              ("Node labeler (NFD) ready", "$nfd_ns", ".*"),
-              ("OpenShift AI ready", "$rhoai_operator_ns", ".*"),
-              ("Model serving controller (KServe) ready", "$rhoai_apps_ns", "kserve-controller-manager-.*"),
-              ("llm-d scheduler ready", "${llmd_ns:pipe}", "$llmd_pod_regex")]
+# Component readiness tiles were dropped: "What exactly is down" lists every not-ready component pod, and the
+# "OpenShift AI parts not ready" table covers the OpenShift AI operator, KServe and llm-d (DSC and Ready conditions).
 # Loki: label names and tenants are variables; node journal lines have an empty namespace label.
 NODE_LOGS = '{${log_type_label}="${infra_log_type}", ${ns_label}="", ${host_label}=~`${node:regex}`}'
 # Namespace names only, no wildcards: the LokiStack gateway answers 400 to a wildcard namespace matcher in the
@@ -879,7 +914,9 @@ OPS_LOGS = {"app": '{${log_type_label}="${app_log_type}", ' + OPS_SEL + "}",
             "infra": '{${log_type_label}="${infra_log_type}", ' + OPS_SEL + "}"}
 SEVERITY = " |~ `(?i)(${severity:pipe})`"
 # \bXid\b: case-insensitive "Xid" alone matched "sandboxID" in every CRI-O journal line on the sandbox.
-KERNEL_TYPES = [("NVRM", "NVRM"), ("Xid", r"\bXid\b"), ("fallen off the bus", "fallen off the bus"),
+# SXid: NVSwitch errors (HGX), logged by the nvidia-nvswitch driver.
+KERNEL_TYPES = [("NVRM", "NVRM"), ("Xid / SXid", r"\bXid\b|SXid|nvidia-nvswitch.*error"),
+                ("fallen off the bus", "fallen off the bus"),
                 ("ECC / uncorrectable", r"\bECC\b|uncorrectable"),
                 ("PCIe / AER", "AER:|PCIe Bus Error|pcieport.*error"),
                 ("thermal / power throttling", "clock throttled|temperature above threshold|thermal event|power limit notification"),
@@ -915,6 +952,40 @@ def count_lines(sel, rng, by=None, filt=""):
     return f"{agg} (count_over_time({sel}{filt} [{rng}]))"
 
 
+def rhoai_maas(L):
+    """OpenShift AI suite readiness and Models-as-a-Service traffic (rules/rhoai.rules.yaml, job maas-limitador)."""
+    no_maas = "MaaS not detected (no Limitador or MaaS gateway metrics)"
+    L.row("OpenShift AI and MaaS", collapsed=True)
+    L.add(table("OpenShift AI parts not ready", [t("rhoai_object:ready:bool == 0", ref="A", instant=True, fmt="table")],
+                {"kind": "Kind", "client": "User", "namespace": "Namespace", "name": "Name", "reason": "Reason"},
+                noValue="All ready (or OpenShift AI not detected)", cell_noValue="-"), 24, 6)
+    L.add(ts("MaaS requests, rate-limited, errors", [
+        t("sum(maas_gateway:requests:rate5m)", "requests", "A"),
+        t("sum(maas_limit:limited:rate5m)", "rate-limited (429)", "B"),
+        t('sum(maas_gateway:requests:rate5m{code_class="5xx"})', "server errors (5xx)", "C")],
+        unit="reqps", overrides=[fixed("rate-limited.*", "orange", regex=True), fixed("server errors.*", "red", regex=True)],
+        noValue=no_maas), 12, 8)
+    mlim = '{job="maas-limitador"}'
+    L.add(table("Top MaaS users and subscriptions", [
+        t(f"topk(20, sum by (subscription, user) (increase(authorized_hits_total{mlim}[$__range])))",
+          ref="A", instant=True, fmt="table"),
+        t(f"sum by (subscription, user) (increase(authorized_calls_total{mlim}[$__range]))", ref="B", instant=True, fmt="table")],
+        {"subscription": "Subscription", "user": "User", "Value #A": "Tokens", "Value #B": "Requests"},
+        noValue=no_maas, cell_noValue="-",
+        overrides=[unit_override("Tokens", "short"), unit_override("Requests", "short")]), 12, 8)
+
+
+def with_node(expr):
+    """Per-pod series plus the node the pod runs on (kube-state-metrics); without it the series stay, nodeless.
+    Assumes the Kubernetes node name equals the DCGM hostname (docs/limitations.md)."""
+    return (f"{expr} * on (namespace, pod) group_left (node) group by (namespace, pod, node) (kube_pod_info{{node!=\"\"}})"
+            f" or on (namespace, pod) {expr}")
+
+
+NODE_LINK = [{"title": "GPUs on node ${__field.labels.node}",
+              "url": "/d/gpu-fleet/gpu-fleet?${__url_time_range}&var-node=${__field.labels.node}"}]
+
+
 def serving_platform():
     L = Layout()
     no_vllm = "No vLLM pods in the selected namespaces"
@@ -932,11 +1003,7 @@ def serving_platform():
              "", "short", noValue=no_vllm, spark=True),
         stat("Model memory full, worst pod (KV cache)", f"max(vllm:kv_cache_usage_perc{{{VSEL}}})",
              "", "percentunit", steps=CAP_STEPS,
-             noValue=no_vllm, spark=True),
-        stat("Broken platform parts", or_zero(f"count({ops_ready} == 0)", f"count({ops_ready})"),
-             "Details: Platform health row.", "short", steps=GREEN_RED, noValue="No component pods found"),
-        stat("Monitoring blind spots", or_zero("count(up == 0)", "count(up)"), unit="short", steps=GREEN_RED,
-             noValue="Prometheus A not answering"))
+             noValue=no_vllm, spark=True))
 
     L.row("Trends")
     L.add(ts("Answers: finished, cut short, failed (by finished reason)", [
@@ -957,23 +1024,11 @@ def serving_platform():
         t(f"sum by (model_name) (rate(vllm:prompt_tokens_total{{{VSEL}}}[$__rate_interval]))", "{{model_name}} prompt", "A"),
         t(f"sum by (model_name) (rate(vllm:generation_tokens_total{{{VSEL}}}[$__rate_interval]))",
           "{{model_name}} generation", "B")], unit="short", decimals=1, noValue=no_vllm), 12, 8)
-    L.add(ts("Model memory use per pod (KV cache)", [t(f"max by (pod) (vllm:kv_cache_usage_perc{{{VSEL}}})", "{{pod}}")],
-             unit="percentunit", minmax=(0, 1), steps=CAP_STEPS, noValue=no_vllm), 12, 8)
+    L.add(ts("Model memory use per pod (KV cache)",
+             [t(with_node(f"max by (namespace, pod) (vllm:kv_cache_usage_perc{{{VSEL}}})"), "{{pod}} ({{node}})")],
+             unit="percentunit", minmax=(0, 1), steps=CAP_STEPS, noValue=no_vllm, links=NODE_LINK), 12, 8)
 
     L.row("Platform health", collapsed=True)
-    def ready(title, ns, pod):
-        sel = f'pod:status_ready:bool{{namespace=~"{ns}", pod=~"{pod}"}}'
-        return stat(title, "", "", "short", noValue="No pods found",
-                    targets=[t(f"sum({sel})", "ready", "A", instant=True), t(f"count({sel})", "pods", "B", instant=True)],
-                    text_mode="value_and_name")
-    L.tiles(*[ready(*c) for c in COMPONENTS[:6]])
-    L.tiles(*[ready(*c) for c in COMPONENTS[6:]],
-            stat("Billing monitor blind spots", or_zero("count(up == 0)", "count(up)"), unit="short", ds=AGG,
-                 steps=GREEN_RED, noValue="Prometheus B not answering"),
-            stat("Monitoring disk used", "", "", "percentunit", steps=CAP_STEPS, noValue="No storage metrics",
-                 targets=[t("prometheus:storage_used:ratio", "{{job}}", instant=True)], text_mode="value_and_name"),
-            stat("Hours with gaps in billing data (24h)", missing_hours("1d"), MISSING_DESC, "short", AGG,
-                 steps=GREEN_RED, noValue="No data from Prometheus B"))
     L.add(table("What exactly is down", [
         t("up == 0", ref="A", instant=True, fmt="table"),
         t(f"{ops_ready} == 0", ref="B", instant=True, fmt="table")],
@@ -990,12 +1045,14 @@ def serving_platform():
     L.add(ts("Time spent waiting in line", quantiles("vllm:request_queue_time_seconds", "model_name", VSEL),
              "Rises before the wait for the first word does.", "s", noValue=no_vllm), 12, 8)
     L.add(ts("Requests bumped for lack of memory (preemptions)", [
-        t(f"sum by (pod) (rate(vllm:num_preemptions_total{{{VSEL}}}[$__rate_interval]))", "{{pod}}")],
-        "", "short", decimals=2, noValue=no_vllm), 12, 8)
+        t(with_node(f"sum by (namespace, pod) (rate(vllm:num_preemptions_total{{{VSEL}}}[$__rate_interval]))"),
+          "{{pod}} ({{node}})")],
+        "", "short", decimals=2, noValue=no_vllm, links=NODE_LINK), 12, 8)
     L.add(ts("Typing speed of the answer (inter-token latency)",
              quantiles("vllm:inter_token_latency_seconds", "model_name", VSEL), unit="s", noValue=no_vllm), 12, 8)
-    L.add(ts("Waiting line per pod", [t(f"sum by (pod) (vllm:num_requests_waiting{{{VSEL}}})", "{{pod}}")],
-             unit="short", noValue=no_vllm), 12, 8)
+    L.add(ts("Waiting line per pod",
+             [t(with_node(f"sum by (namespace, pod) (vllm:num_requests_waiting{{{VSEL}}})"), "{{pod}} ({{node}})")],
+             unit="short", noValue=no_vllm, links=NODE_LINK), 12, 8)
 
     L.row("llm-d router", collapsed=True)
     L.add(stat("Model servers behind the router", f"sum(llm_d_epp_ready_endpoints{{{LSEL}}})", "", "short", noValue=no_llmd), 6, 8)
@@ -1047,25 +1104,19 @@ def serving_platform():
         "One row per LlamaStackDistribution and GuardrailsOrchestrator (phase from the custom resource). Neither product exposes Prometheus metrics, so request and blocked counts are not shown; "
         "their detector and model pods appear in the vLLM panels and GPU attribution like any model.",
         merge=False, noValue="Llama Stack not detected / Guardrails not detected"), 24, 7)
+    rhoai_maas(L)
 
     L.row("GPU and system errors (logs)", collapsed=True)
-    log_stat = {"thresholds": {"mode": "absolute", "steps": TXT}, "color": {"mode": "thresholds"}}
-    L.add(panel("stat", "GPU and kernel errors found", [lt(
-        f"{count_lines(NODE_LOGS, '$__range', filt=f' |~ `(?i)({KERNEL_RE})`')} or "
-        f"({count_lines(NODE_LOGS, '$__range')} * 0)", qtype="instant")],
-        "",
-        "short", LOKI_INFRA, {"noValue": "NO LOGS FOUND", "color": {"mode": "thresholds"},
-                              "thresholds": {"mode": "absolute", "steps": GREEN_ORANGE}}, options=stat_options()), 6, 8)
     log_legend = legend(calcs=("sum", "max"), sort_by="Total")
     L.add(panel("timeseries", "Errors over time, by kind",
                 [lt(count_lines(NODE_LOGS, "$__interval", filt=f" |~ `(?i)({p})`"), chr(65 + i), legend=name)
                  for i, (name, p) in enumerate(KERNEL_TYPES)],
                 "",
-                "short", LOKI_INFRA, BARS, options=log_legend, noValue="No error lines (or no node logs)"), 9, 8)
+                "short", LOKI_INFRA, BARS, options=log_legend, noValue="No error lines (or no node logs)"), 12, 8)
     L.add(panel("timeseries", "Errors over time, by node",
                 [lt(count_lines(NODE_LOGS, "$__interval", by="${host_label}", filt=f" |~ `(?i)({KERNEL_RE})`"))],
                 "", "short", LOKI_INFRA, BARS, options=log_legend,
-                noValue="No error lines (or no node logs)"), 9, 8)
+                noValue="No error lines (or no node logs)"), 12, 8)
     L.add(panel("table", "Latest GPU and kernel errors", [lt(
         f"{NODE_LOGS} |~ `(?i)({KERNEL_RE})` | regexp `Xid \\(PCI:[^)]+\\): (?P<xid>\\d+)` "
         "| regexp `(?P<pci_dom>[0-9a-fA-F]{4}):(?P<pci_bus>[0-9a-fA-F]{2}):(?P<pci_dev>[0-9a-fA-F]{2})` "
@@ -1100,14 +1151,12 @@ def serving_platform():
                 "description": "Loki data source for this tenant. With LokiStack each tenant is its own data source path."}
     sev = ["error", "fatal", "panic", "warn"]
     variables = [
-        qvar("serving_ns", "Namespace", "label_values(vllm:num_requests_running, namespace)"),
+        # all_value None: these two reach the Loki namespace matcher, where a wildcard gets a 400 (OPS_SEL)
+        qvar("serving_ns", "Namespace", "label_values(vllm:num_requests_running, namespace)", all_value=None),
         qvar("vllm_model", "Model", 'label_values(vllm:num_requests_running{namespace=~"$serving_ns"}, model_name)'),
         qvar("vllm_pod", "Pod",
              'label_values(vllm:num_requests_running{namespace=~"$serving_ns", model_name=~"$vllm_model"}, pod)'),
-        qvar("llmd_ns", "llm-d namespace", "label_values(llm_d_epp_ready_endpoints, namespace)"),
-        textvar("llmd_pod_regex", "llm-d scheduler pod regex", ".*-(epp|router-scheduler).*",
-                "Pod name pattern of the llm-d endpoint picker. OpenShift AI 3.5.6 names it "
-                "<LLMInferenceService>-kserve-router-scheduler-<hash>."),
+        qvar("llmd_ns", "llm-d namespace", "label_values(llm_d_epp_ready_endpoints, namespace)", all_value=None),
         nsvar("gpu_operator_ns", "GPU Operator namespace",
               "nvidia-(dcgm-exporter|device-plugin-daemonset|operator-validator)-.*", "nvidia-gpu-operator"),
         nsvar("nfd_ns", "NFD namespace",
@@ -1116,7 +1165,7 @@ def serving_platform():
               "rhods-operator-.*|opendatahub-operator-controller-manager-.*", "redhat-ods-operator"),
         nsvar("rhoai_apps_ns", "OpenShift AI applications namespace", "kserve-controller-manager-.*",
               "redhat-ods-applications"),
-        qvar("node", "Node", f"label_values({M_UTIL}, {HOST})", all_value=".+"),
+        qvar("node", "Node", f"label_values({M_UTIL}, {HOST})"),
         dict(loki_var, name="loki_infra", label="Loki tenant: infrastructure"),
         dict(loki_var, name="loki_app", label="Loki tenant: application",
              current={"text": "loki-application", "value": "loki-application"}),
@@ -1141,7 +1190,104 @@ def serving_platform():
                      L, variables, time_from="now-6h")
 
 
-BUILDERS = {"gpu-fleet": fleet, "gpu-clients": clients, "serving-platform": serving_platform}
+# ---------- 4. Start here: one tile per alert layer and every firing alert, root causes first ----------
+# One line per tile: title, alert `layer` regex, key number (name, query, unit, text when empty), link (dashboard uid,
+# panel title or None). A new layer (gateway, MaaS) is one more line here and one in layer:rank:info.
+START_LAYERS = [
+    ("Hardware", "hardware", "GPUs reporting", "count(group by (UUID) (gpu:busy:ratio))", "short", "No DCGM data",
+     ("gpu-fleet", None)),
+    ("Platform (GPU Operator, Kubernetes)", "platform", "GPU nodes in maintenance",
+     or_zero("count(node:gpu_maintenance_active:info)", 'count(kube_node_labels{label_nvidia_com_gpu_count!=""})'),
+     "short", "No GPU nodes labelled", ("serving-platform", "What exactly is down")),
+    ("GPU workloads", "workload", "GPUs reserved", or_zero("sum(gpu:allocated:share)", "count(gpu:busy:ratio)"), "none",
+     "No DCGM data", ("gpu-fleet", "Who is using which GPU")),
+    ("Scheduling (Kueue)", "scheduling", "Unschedulable GPU pods",
+     or_zero("count(group by (namespace, pod) (kube_pod_status_unschedulable == 1) and on (namespace, pod) "
+             'kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)', "count(kube_pod_info)"),
+     "short", "No kube-state-metrics data", ("gpu-clients", "Quota and use per team")),
+    ("Serving", "serving", "Requests per second", "sum(rate(vllm:request_success_total[5m]))", "reqps", "No vLLM pods",
+     ("serving-platform", None)),
+    ("Clients and cost", "accounting", "Reserved GPUs idle",
+     or_zero("sum((1 - gpu:busy:ratio) * ignoring (degraded, client, workload_type) gpu:allocated:share)",
+             "count(gpu:busy:ratio)"), "none", "No DCGM data", ("gpu-clients", "Per team: reserved, used, wasted")),
+    ("Monitoring", "monitoring", "Targets down", or_zero("count(up == 0)", "count(up)"), "short",
+     "Prometheus A not answering", ("serving-platform", "What exactly is down")),
+]
+STATUS = {"0": {"text": "OK", "color": "green"}, "1": {"text": "Warning", "color": "orange"},
+          "2": {"text": "Critical", "color": "red"}}
+# 0 = critical, 1 = warning, 2 = info, per firing alert (severity none, the watchdog, is left out)
+ALERT_SEV = ('(ALERTS{alertstate="firing", severity="critical"} * 0) or (ALERTS{alertstate="firing", severity="warning"} * 0 + 1)'
+             ' or (ALERTS{alertstate="firing", severity="info"} * 0 + 2)')
+
+
+@functools.lru_cache(maxsize=None)
+def built_dashboard(uid):
+    return BUILDERS[uid]()
+
+
+def layer_link(uid, title):
+    """URL of a dashboard, opened on one panel when that panel sits in an open row (a collapsed row has no top id)."""
+    dash = built_dashboard(uid)
+    every = [q["title"] for p in dash["panels"] for q in [p] + p.get("panels", [])]
+    assert title is None or title in every, f"no panel {title!r} on {uid}"
+    top = {p["title"]: p["id"] for p in dash["panels"] if p["type"] != "row"}
+    return f"/d/{uid}/{uid}?${{__url_time_range}}" + (f"&viewPanel={top[title]}" if title in top else "")
+
+
+def start_here():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rules", "dashboard.rules.yaml")
+    ranked = re.findall(r'"layer", "(\w+)"', open(path).read())
+    for layer in ranked:  # every layer of layer:rank:info has exactly one tile
+        assert sum(bool(re.fullmatch(r, layer)) for _, r, *_ in START_LAYERS) == 1, f"layer {layer}: not one tile"
+    L = Layout()
+    status_ovr = {"matcher": {"id": "byName", "options": "Status"}, "properties": [
+        {"id": "mappings", "value": [{"type": "value", "options": STATUS}]}, {"id": "decimals", "value": 0},
+        {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "green", "value": None},
+                                                                     {"color": "orange", "value": 1},
+                                                                     {"color": "red", "value": 2}]}}]}
+    tile_h = 3
+    for title, regex, key, query, unit, empty, (uid, target) in START_LAYERS:
+        firing = f'ALERTS{{alertstate="firing", layer=~"{regex}", severity="%s"}}'
+        PANEL_HELP[title] = (f"Status: Critical, Warning or OK from the firing alerts with layer {regex}. "
+                             f"{key}: the layer's key number now. Click to open {built_dashboard(uid)['title']}.")
+        L.id += 1
+        L.panels.append(dict(panel(
+            "stat", title, [t(f"max(2 * {firing % 'critical'} or {firing % 'warning'}) or vector(0)", "Status", "A",
+                              instant=True),
+                            t(query, key, "B", instant=True)],
+            unit=unit, noValue=empty, links=[{"title": f"Open {built_dashboard(uid)['title']}", "url": layer_link(uid, target)}],
+            defaults={"thresholds": {"mode": "absolute", "steps": TXT}, "color": {"mode": "thresholds"}},
+            overrides=[status_ovr], options=stat_options("value_and_name")),
+            id=L.id, gridPos={"h": tile_h, "w": 8, "x": 0, "y": tile_h * (L.id - 1)}))
+    order = f"({ALERT_SEV}) + on (layer) group_left () (10 * layer:rank:info) or ({ALERT_SEV}) + 90"
+    # model: vLLM alerts say model_name, GPU owner alerts say model; one column
+    model = 'label_replace({}, "model_name", "$1", "model", "(.+)")'
+    alerts = table("Firing alerts, root causes first", [
+        t(model.format(order), ref="A", instant=True, fmt="table"),
+        # Prometheus B has no layer:rank:info: its alerts (missing finalized hour, heartbeat) sort last
+        t(model.format(f"({ALERT_SEV}) + 90"), ref="B", ds=AGG, instant=True, fmt="table")],
+        {"layer": "Layer", "alertname": "Alert", "severity": "Severity", "node": "Node", "UUID": "GPU",
+         "namespace": "Namespace", "pod": "Pod", "client": "Client", "model_name": "Model"},
+        ds=MIXED, noValue="No alert firing", cell_noValue="",
+        overrides=[{"matcher": {"id": "byName", "options": "Severity"}, "properties": [
+            {"id": "mappings", "value": [{"type": "value", "options": {
+                "critical": {"color": "red"}, "warning": {"color": "orange"}, "info": {"color": "blue"}}}]},
+            {"id": "custom.cellOptions", "value": {"type": "color-text"}}]}],
+        widths={"UUID": 330, "alertname": 220})
+    # order = 10 x layer rank + severity, whatever the value columns are called (Value, Value #A, Value #B)
+    alerts["transformations"][1:1] = [
+        {"id": "calculateField", "options": {"mode": "reduceRow", "reduce": {"reducer": "max"}, "alias": "Order"}},
+        {"id": "sortBy", "options": {"sort": [{"field": "Order", "desc": False}]}}]
+    L.id += 1
+    alerts.update(id=L.id, gridPos={"h": tile_h * len(START_LAYERS), "w": 16, "x": 8, "y": 0})
+    L.panels.append(alerts)
+    L.y = tile_h * len(START_LAYERS)  # placed by hand (tiles left, table right): no open line for full() to check
+    return dashboard("start-here", "Start here",
+                     "One tile per layer (status from firing alerts, plus one key number) and every firing alert, "
+                     "root causes first. Click a tile for its dashboard.", L, [], time_from="now-6h")
+
+
+BUILDERS = {"start-here": start_here, "gpu-fleet": fleet, "gpu-clients": clients, "serving-platform": serving_platform}
 
 if __name__ == "__main__":
     out = sys.argv[1]

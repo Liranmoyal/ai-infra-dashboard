@@ -1,0 +1,1255 @@
+{
+  "uid": "start-here",
+  "title": "Start here",
+  "description": "One tile per layer (status from firing alerts, plus one key number) and every firing alert, root causes first. Click a tile for its dashboard.",
+  "tags": [
+    "gpu-usage"
+  ],
+  "editable": true,
+  "schemaVersion": 39,
+  "version": 1,
+  "graphTooltip": 1,
+  "timezone": "browser",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "annotations": {
+    "list": [
+      {
+        "name": "New GPU Xid",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "enable": true,
+        "iconColor": "red",
+        "expr": "gpu:xid_new:code * on (UUID) group_left (client) gpu:owner:info or on (UUID) gpu:xid_new:code",
+        "step": "1m",
+        "titleFormat": "Xid {{hostname}} GPU {{gpu}}",
+        "textFormat": "{{namespace}}/{{pod}} client {{client}}",
+        "tagKeys": "hostname,client,pod",
+        "useValueForTime": false
+      },
+      {
+        "name": "GPU node maintenance",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "enable": true,
+        "iconColor": "blue",
+        "expr": "node:gpu_maintenance_active:info",
+        "step": "1m",
+        "titleFormat": "GPU maintenance {{node}}",
+        "textFormat": "Driver upgrade or cordon: alerts of this node are expected",
+        "tagKeys": "node",
+        "useValueForTime": false
+      },
+      {
+        "name": "Critical alerts",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus-raw"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "expr": "ALERTS{alertstate=\"firing\",severity=\"critical\"}",
+        "step": "1m",
+        "titleFormat": "{{alertname}}",
+        "textFormat": "{{namespace}} {{pod}} {{node}} {{UUID}}",
+        "tagKeys": "layer",
+        "useValueForTime": false
+      }
+    ]
+  },
+  "links": [
+    {
+      "type": "link",
+      "title": "Start here",
+      "url": "/d/start-here/start-here",
+      "icon": "dashboard",
+      "tags": [],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false
+    },
+    {
+      "type": "dashboards",
+      "tags": [
+        "gpu-usage"
+      ],
+      "asDropdown": true,
+      "title": "GPU dashboards",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "timepicker": {
+    "refresh_intervals": [
+      "30s",
+      "1m",
+      "5m",
+      "15m",
+      "1h"
+    ]
+  },
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Hardware",
+      "description": "Status: Critical, Warning or OK from the firing alerts with layer hardware. GPUs reporting: the layer's key number now. Click to open GPU fleet.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  max(\n      2 * ALERTS{alertstate=\"firing\",layer=~\"hardware\",severity=\"critical\"}\n    or\n      ALERTS{alertstate=\"firing\",layer=~\"hardware\",severity=\"warning\"}\n  )\nor\n  vector(0)",
+          "legendFormat": "Status",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "count(group by (UUID) (gpu:busy:ratio))",
+          "legendFormat": "GPUs reporting",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No DCGM data",
+          "links": [
+            {
+              "title": "Open GPU fleet",
+              "url": "/d/gpu-fleet/gpu-fleet?${__url_time_range}"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "OK",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "Warning",
+                        "color": "orange"
+                      },
+                      "2": {
+                        "text": "Critical",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 1,
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Platform (GPU Operator, Kubernetes)",
+      "description": "Status: Critical, Warning or OK from the firing alerts with layer platform. GPU nodes in maintenance: the layer's key number now. Click to open Serving and platform.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  max(\n      2 * ALERTS{alertstate=\"firing\",layer=~\"platform\",severity=\"critical\"}\n    or\n      ALERTS{alertstate=\"firing\",layer=~\"platform\",severity=\"warning\"}\n  )\nor\n  vector(0)",
+          "legendFormat": "Status",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  (count(node:gpu_maintenance_active:info))\nor\n  0 * count(kube_node_labels{label_nvidia_com_gpu_count!=\"\"})",
+          "legendFormat": "GPU nodes in maintenance",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No GPU nodes labelled",
+          "links": [
+            {
+              "title": "Open Serving and platform",
+              "url": "/d/serving-platform/serving-platform?${__url_time_range}"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "OK",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "Warning",
+                        "color": "orange"
+                      },
+                      "2": {
+                        "text": "Critical",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 2,
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 3
+      }
+    },
+    {
+      "type": "stat",
+      "title": "GPU workloads",
+      "description": "Status: Critical, Warning or OK from the firing alerts with layer workload. GPUs reserved: the layer's key number now. Click to open GPU fleet.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  max(\n      2 * ALERTS{alertstate=\"firing\",layer=~\"workload\",severity=\"critical\"}\n    or\n      ALERTS{alertstate=\"firing\",layer=~\"workload\",severity=\"warning\"}\n  )\nor\n  vector(0)",
+          "legendFormat": "Status",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "(sum(gpu:allocated:share)) or 0 * count(gpu:busy:ratio)",
+          "legendFormat": "GPUs reserved",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "noValue": "No DCGM data",
+          "links": [
+            {
+              "title": "Open GPU fleet",
+              "url": "/d/gpu-fleet/gpu-fleet?${__url_time_range}&viewPanel=6"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "OK",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "Warning",
+                        "color": "orange"
+                      },
+                      "2": {
+                        "text": "Critical",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 3,
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Scheduling (Kueue)",
+      "description": "Status: Critical, Warning or OK from the firing alerts with layer scheduling. Unschedulable GPU pods: the layer's key number now. Click to open GPU clients.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  max(\n      2 * ALERTS{alertstate=\"firing\",layer=~\"scheduling\",severity=\"critical\"}\n    or\n      ALERTS{alertstate=\"firing\",layer=~\"scheduling\",severity=\"warning\"}\n  )\nor\n  vector(0)",
+          "legendFormat": "Status",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  (\n    count(\n        group by (namespace, pod) (kube_pod_status_unschedulable == 1)\n      and on (namespace, pod)\n        kube_pod_container_resource_requests{resource=\"nvidia_com_gpu\"} > 0\n    )\n  )\nor\n  0 * count(kube_pod_info)",
+          "legendFormat": "Unschedulable GPU pods",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "No kube-state-metrics data",
+          "links": [
+            {
+              "title": "Open GPU clients",
+              "url": "/d/gpu-clients/gpu-clients?${__url_time_range}"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "OK",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "Warning",
+                        "color": "orange"
+                      },
+                      "2": {
+                        "text": "Critical",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 9
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Serving",
+      "description": "Status: Critical, Warning or OK from the firing alerts with layer serving. Requests per second: the layer's key number now. Click to open Serving and platform.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  max(\n      2 * ALERTS{alertstate=\"firing\",layer=~\"serving\",severity=\"critical\"}\n    or\n      ALERTS{alertstate=\"firing\",layer=~\"serving\",severity=\"warning\"}\n  )\nor\n  vector(0)",
+          "legendFormat": "Status",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "sum(rate(vllm:request_success_total[5m]))",
+          "legendFormat": "Requests per second",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "noValue": "No vLLM pods",
+          "links": [
+            {
+              "title": "Open Serving and platform",
+              "url": "/d/serving-platform/serving-platform?${__url_time_range}"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "OK",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "Warning",
+                        "color": "orange"
+                      },
+                      "2": {
+                        "text": "Critical",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 12
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Clients and cost",
+      "description": "Status: Critical, Warning or OK from the firing alerts with layer accounting. Reserved GPUs idle: the layer's key number now. Click to open GPU clients.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  max(\n      2 * ALERTS{alertstate=\"firing\",layer=~\"accounting\",severity=\"critical\"}\n    or\n      ALERTS{alertstate=\"firing\",layer=~\"accounting\",severity=\"warning\"}\n  )\nor\n  vector(0)",
+          "legendFormat": "Status",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  (sum((1 - gpu:busy:ratio) * ignoring (degraded, client, workload_type) gpu:allocated:share))\nor\n  0 * count(gpu:busy:ratio)",
+          "legendFormat": "Reserved GPUs idle",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "noValue": "No DCGM data",
+          "links": [
+            {
+              "title": "Open GPU clients",
+              "url": "/d/gpu-clients/gpu-clients?${__url_time_range}&viewPanel=10"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "OK",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "Warning",
+                        "color": "orange"
+                      },
+                      "2": {
+                        "text": "Critical",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 15
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Monitoring",
+      "description": "Status: Critical, Warning or OK from the firing alerts with layer monitoring. Targets down: the layer's key number now. Click to open Serving and platform.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-raw"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "  max(\n      2 * ALERTS{alertstate=\"firing\",layer=~\"monitoring\",severity=\"critical\"}\n    or\n      ALERTS{alertstate=\"firing\",layer=~\"monitoring\",severity=\"warning\"}\n  )\nor\n  vector(0)",
+          "legendFormat": "Status",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "(count(up == 0)) or 0 * count(up)",
+          "legendFormat": "Targets down",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "Prometheus A not answering",
+          "links": [
+            {
+              "title": "Open Serving and platform",
+              "url": "/d/serving-platform/serving-platform?${__url_time_range}"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "OK",
+                        "color": "green"
+                      },
+                      "1": {
+                        "text": "Warning",
+                        "color": "orange"
+                      },
+                      "2": {
+                        "text": "Critical",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "id": 7,
+      "gridPos": {
+        "h": 3,
+        "w": 8,
+        "x": 0,
+        "y": 18
+      }
+    },
+    {
+      "type": "table",
+      "title": "Firing alerts, root causes first",
+      "description": "Every firing alert of both Prometheus, sorted by layer (monitoring, hardware, platform, workload, scheduling, serving, accounting) then severity: the first row is the likeliest cause.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-raw"
+          },
+          "expr": "label_replace(\n      (\n            (ALERTS{alertstate=\"firing\",severity=\"critical\"} * 0)\n          or\n            (ALERTS{alertstate=\"firing\",severity=\"warning\"} * 0 + 1)\n        or\n          (ALERTS{alertstate=\"firing\",severity=\"info\"} * 0 + 2)\n      )\n    + on (layer) group_left ()\n      (10 * layer:rank:info)\n  or\n      (\n            (ALERTS{alertstate=\"firing\",severity=\"critical\"} * 0)\n          or\n            (ALERTS{alertstate=\"firing\",severity=\"warning\"} * 0 + 1)\n        or\n          (ALERTS{alertstate=\"firing\",severity=\"info\"} * 0 + 2)\n      )\n    +\n      90,\n  \"model_name\", \"$1\", \"model\", \"(.+)\"\n)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-agg"
+          },
+          "expr": "label_replace(\n    (\n          (ALERTS{alertstate=\"firing\",severity=\"critical\"} * 0)\n        or\n          (ALERTS{alertstate=\"firing\",severity=\"warning\"} * 0 + 1)\n      or\n        (ALERTS{alertstate=\"firing\",severity=\"info\"} * 0 + 2)\n    )\n  +\n    90,\n  \"model_name\", \"$1\", \"model\", \"(.+)\"\n)",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No alert firing",
+          "custom": {
+            "align": "auto",
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Severity"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {
+                        "color": "red"
+                      },
+                      "warning": {
+                        "color": "orange"
+                      },
+                      "info": {
+                        "color": "blue"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GPU"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 330
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Alert"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 220
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "reduceRow",
+            "reduce": {
+              "reducer": "max"
+            },
+            "alias": "Order"
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Order",
+                "desc": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "layer",
+                "alertname",
+                "severity",
+                "node",
+                "UUID",
+                "namespace",
+                "pod",
+                "client",
+                "model_name"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "renameByName": {
+              "layer": "Layer",
+              "alertname": "Alert",
+              "severity": "Severity",
+              "node": "Node",
+              "UUID": "GPU",
+              "namespace": "Namespace",
+              "pod": "Pod",
+              "client": "Client",
+              "model_name": "Model"
+            },
+            "indexByName": {
+              "layer": 0,
+              "alertname": 1,
+              "severity": 2,
+              "node": 3,
+              "UUID": 4,
+              "namespace": 5,
+              "pod": 6,
+              "client": 7,
+              "model_name": 8
+            }
+          }
+        }
+      ],
+      "id": 8,
+      "gridPos": {
+        "h": 21,
+        "w": 16,
+        "x": 8,
+        "y": 0
+      }
+    }
+  ]
+}

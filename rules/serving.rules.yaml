@@ -10,7 +10,8 @@
 #   vllm:inter_token_latency_seconds_bucket (jobs vllm and llm-d)
 #   llm_d_epp_request_total, llm_d_epp_request_error_total, llm_d_epp_ready_endpoints (job llm-d-epp)
 #   namespace:client:info (dashboard.rules.yaml)
-# Nothing here is hidden by another alert: each signal fires on its own.
+# Nothing here is hidden by another alert: each signal fires on its own. The SLO alerts carry client
+# and a `related` annotation naming the upstream GPU and serving alerts; they are never inhibited.
 groups:
   - name: serving
     interval: 1m
@@ -163,8 +164,14 @@ groups:
 
       # Alert: a model fails requests so fast that its 99% success target is gone within days (page), or within a week (ticket).
       - alert: ServingErrorBudgetBurn
-        expr: |
-          serving:error_burn_page:ratio
+        expr: |2
+              serving:error_burn_page:ratio
+            * on (namespace) group_left (client)
+              (
+                  topk by (namespace) (1, namespace:client:info)
+                or on (namespace)
+                  label_replace(group by (namespace) (serving:error_burn_page:ratio), "client", "unattributed", "", "")
+              )
         for: 2m
         labels:
           severity: critical
@@ -174,18 +181,27 @@ groups:
           description: '{{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} end with an engine error (finished_reason="error"), at least 6 times the share the success target allows. Check the pod logs for CUDA or out-of-memory errors.'
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
           runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#servingerrorbudgetburn
+          related: 'Not inhibited (client impact, another owner). Upstream causes to check first: VllmSaturated, VllmPreempting, VllmMetricsMissing, GpuPodRestarting (same namespace); GpuXidHardware, GpuEccDoubleBit, GpuRowRemapFailed (the GPUs of its pods); LlmdEppNoReadyEndpoints, LlmdEppErrors (router).'
       # Alert: a model fails requests slowly but steadily (3x the allowed error ratio over a day), not yet bad enough to page.
       - alert: ServingErrorBudgetBurn
         expr: |2
-                (
-                    serving:request_errors:ratio_rate1d > on () group_left () (3 * (1 - serving:slo:ratio))
-                  and
-                    serving:request_errors:ratio_rate2h > on () group_left () (3 * (1 - serving:slo:ratio))
-                )
-              and on (namespace, model_name)
-                serving:requests_finished:increase1h >= 20
-            unless on (namespace, model_name)
-              serving:error_burn_page:ratio
+              (
+                    (
+                        serving:request_errors:ratio_rate1d > on () group_left () (3 * (1 - serving:slo:ratio))
+                      and
+                        serving:request_errors:ratio_rate2h > on () group_left () (3 * (1 - serving:slo:ratio))
+                    )
+                  and on (namespace, model_name)
+                    serving:requests_finished:increase1h >= 20
+                unless on (namespace, model_name)
+                  serving:error_burn_page:ratio
+              )
+            * on (namespace) group_left (client)
+              (
+                  topk by (namespace) (1, namespace:client:info)
+                or on (namespace)
+                  label_replace(group by (namespace) (serving:request_errors:ratio_rate1d), "client", "unattributed", "", "")
+              )
         for: 15m
         labels:
           severity: warning
@@ -195,11 +211,18 @@ groups:
           description: '{{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} ended with an engine error over the last day, at least 3 times the share the success target allows. Not yet a page, but the monthly budget will be gone within about 10 days. Check the pod logs.'
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
           runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#servingerrorbudgetburn
+          related: 'Not inhibited (client impact, another owner). Upstream causes to check first: VllmSaturated, VllmPreempting, VllmMetricsMissing, GpuPodRestarting (same namespace); GpuXidHardware, GpuEccDoubleBit, GpuRowRemapFailed (the GPUs of its pods); LlmdEppNoReadyEndpoints, LlmdEppErrors (router).'
 
       # Alert: a model's first token is too slow for too many requests.
       - alert: VllmTtftSlo
-        expr: |
-          serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio
+        expr: |2
+              (serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio)
+            * on (namespace) group_left (client)
+              (
+                  topk by (namespace) (1, namespace:client:info)
+                or on (namespace)
+                  label_replace(group by (namespace) (serving:ttft_good:ratio_rate30m), "client", "unattributed", "", "")
+              )
         for: 15m
         labels:
           severity: warning
@@ -209,11 +232,18 @@ groups:
           description: Only {{ $value | humanizePercentage }} of the requests of model {{ $labels.model_name }} in {{ $labels.namespace }} got their first token within 2.5 seconds in the last 30 minutes (target 95%). Look for a queue (VllmSaturated), long prompts, or too few replicas.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
           runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmttftslo
+          related: 'Not inhibited (client impact, another owner). Upstream causes to check first: VllmSaturated, VllmPreempting, VllmMetricsMissing, GpuPodRestarting (same namespace); GpuXidHardware, GpuEccDoubleBit, GpuRowRemapFailed (the GPUs of its pods); LlmdEppNoReadyEndpoints, LlmdEppErrors (router).'
 
       # Alert: a model generates tokens too slowly for too many requests.
       - alert: VllmInterTokenLatencySlo
-        expr: |
-          serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio
+        expr: |2
+              (serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio)
+            * on (namespace) group_left (client)
+              (
+                  topk by (namespace) (1, namespace:client:info)
+                or on (namespace)
+                  label_replace(group by (namespace) (serving:itl_good:ratio_rate30m), "client", "unattributed", "", "")
+              )
         for: 15m
         labels:
           severity: warning
@@ -223,6 +253,7 @@ groups:
           description: Only {{ $value | humanizePercentage }} of the tokens of model {{ $labels.model_name }} in {{ $labels.namespace }} came within 0.1 seconds of the previous token in the last 30 minutes (target 95%). The GPU is overloaded by too many parallel requests; add replicas or lower max concurrency.
           dashboard: /d/serving-platform/serving-platform?var-serving_ns={{ $labels.namespace }}
           runbook_url: https://github.com/liranmoyal/ai-infra-dashboard/blob/main/docs/runbooks.md#vllmintertokenlatencyslo
+          related: 'Not inhibited (client impact, another owner). Upstream causes to check first: VllmSaturated, VllmPreempting, VllmMetricsMissing, GpuPodRestarting (same namespace); GpuXidHardware, GpuEccDoubleBit, GpuRowRemapFailed (the GPUs of its pods); LlmdEppNoReadyEndpoints, LlmdEppErrors (router).'
 
       # Alert: an llm-d router (endpoint picker) has no ready model server to send requests to.
       - alert: LlmdEppNoReadyEndpoints

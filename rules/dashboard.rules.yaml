@@ -14,6 +14,7 @@
 #   kube_pod_status_ready, kube_pod_status_phase               -> pod:status_ready:bool
 #   vllm:prompt_tokens_total, vllm:generation_tokens_total     -> client:vllm_tokens:rate5m
 #   kube_pod_labels{label_kueue_x_k8s_io_cluster_queue_name}   -> client:kueue_gpu_reserved_not_busy:sum
+#   (no input: a constant list)                                -> layer:rank:info
 groups:
   - name: gpu-dashboard
     interval: 1m
@@ -192,3 +193,22 @@ groups:
               ),
             0
           )
+
+      # In which order does the Start here alert table list alert layers, root causes first?
+      # One line per alert `layer` label (tools/check-alerts.py checks the two lists match). A new layer
+      # (gateway, MaaS) goes next to serving: add its line and renumber the ones after it.
+      - record: layer:rank:info
+        expr: |2
+              label_replace(vector(0), "layer", "monitoring", "", "")
+            or
+              label_replace(vector(1), "layer", "hardware", "", "")
+            or
+              label_replace(vector(2), "layer", "platform", "", "")
+            or
+              label_replace(vector(3), "layer", "workload", "", "")
+            or
+              label_replace(vector(4), "layer", "scheduling", "", "")
+            or
+              label_replace(vector(5), "layer", "serving", "", "")
+            or
+              label_replace(vector(6), "layer", "accounting", "", "")

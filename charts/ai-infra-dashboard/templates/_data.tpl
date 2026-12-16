@@ -5,13 +5,17 @@
 {{- end }}
 {{- define "aid.data.ksm-crs" }}
   crs.yaml: |
-    # kube-state-metrics CustomResourceState: which ClusterQueue each Kueue LocalQueue feeds.
-    # Kueue's own metrics have the quota per ClusterQueue but no namespace; this series adds the link
-    # LocalQueue namespace -> ClusterQueue, so rules can map a ClusterQueue to a client.
-    # PARAM API version: kueue.x-k8s.io/v1beta2 on the sandbox (Red Hat build of Kueue 1.5.1).
+    # kube-state-metrics CustomResourceState: state of custom resources that no exporter publishes.
+    # A configured CRD that is not installed is skipped: ksm v2.21.0 discovers CRDs every few seconds, logs
+    # "Configured custom resource was not found in the cluster" and starts the watch once the CRD appears
+    # (internal/discovery/discovery.go). Pinning a version the CRD does not serve also yields no metrics.
+    # Every series also carries customresource_group/_kind/_version; the rules aggregate them away.
     kind: CustomResourceStateMetrics
     spec:
       resources:
+        # Which ClusterQueue each Kueue LocalQueue feeds. Kueue's own metrics have the quota per ClusterQueue but no
+        # namespace; this series adds the link LocalQueue namespace -> ClusterQueue, so rules can map a ClusterQueue to a client.
+        # PARAM API version: kueue.x-k8s.io/v1beta2 on the sandbox (Red Hat build of Kueue 1.5.1).
         - groupVersionKind: {group: kueue.x-k8s.io, version: {{ $.Values.kueue.apiVersion }}, kind: LocalQueue}
           metricNamePrefix: ocpai_localqueue
           labelsFromPath:
@@ -56,6 +60,73 @@
                 info:
                   labelsFromPath:
                     phase: [status, phase]
+        # OpenShift AI components: one <Component>Ready condition each in the DataScienceCluster (v2 since OpenShift AI 3.0,
+        # checked on 3.5.6). A Removed component reports status False with reason Removed; the rules skip those.
+        - groupVersionKind: {group: datasciencecluster.opendatahub.io, version: v2, kind: DataScienceCluster}
+          metricNamePrefix: ocpai_dsc
+          labelsFromPath:
+            dsc: [metadata, name]
+          metrics:
+            - name: condition
+              help: DataScienceCluster status conditions, 1 = True.
+              each:
+                type: Gauge
+                gauge:
+                  path: [status, conditions]
+                  labelsFromPath:
+                    condition: [type]
+                    reason: [reason]
+                  valueFrom: [status]
+
+        # KServe model servers. A stopped InferenceService (annotation serving.kserve.io/stop) has Stopped=True, Ready=False.
+        - groupVersionKind: {group: serving.kserve.io, version: v1beta1, kind: InferenceService}
+          metricNamePrefix: ocpai_isvc
+          labelsFromPath:
+            namespace: [metadata, namespace]
+            isvc: [metadata, name]
+          metrics:
+            - name: condition
+              help: InferenceService status conditions (Ready, Stopped, PredictorReady, ...), 1 = True.
+              each:
+                type: Gauge
+                gauge:
+                  path: [status, conditions]
+                  labelsFromPath:
+                    condition: [type]
+                  valueFrom: [status]
+
+        # llm-d model servers. v1alpha1 is served by OpenShift AI 3.4 and 3.5 (3.5.6 also serves v1alpha2, the storage version).
+        - groupVersionKind: {group: serving.kserve.io, version: v1alpha1, kind: LLMInferenceService}
+          metricNamePrefix: ocpai_llmisvc
+          labelsFromPath:
+            namespace: [metadata, namespace]
+            llmisvc: [metadata, name]
+          metrics:
+            - name: condition
+              help: LLMInferenceService status conditions, 1 = True.
+              each:
+                type: Gauge
+                gauge:
+                  path: [status, conditions]
+                  labelsFromPath:
+                    condition: [type]
+                  valueFrom: [status]
+
+        # Ray clusters (KubeRay). status.state is ready or suspended (failed and unhealthy are deprecated values).
+        - groupVersionKind: {group: ray.io, version: v1, kind: RayCluster}
+          metricNamePrefix: ocpai_raycluster
+          labelsFromPath:
+            namespace: [metadata, namespace]
+            raycluster: [metadata, name]
+          metrics:
+            - name: state
+              help: RayCluster status.state, 1 for the current state.
+              each:
+                type: StateSet
+                stateSet:
+                  labelName: state
+                  path: [status, state]
+                  list: [ready, suspended]
 {{- end }}
 {{- define "aid.data.params" }}
   LOKI_APP_TENANT: {{ $.Values.loki.appTenant }}
@@ -314,5 +385,70 @@
           # Only the series the gateway rules and panels read.
           - source_labels: [__name__]
             regex: litellm_(proxy_total_requests_metric|total_tokens_metric|spend_metric|deployment_failure_responses|deployment_(successful|failed)_fallbacks)_total|litellm_(remaining_team_budget|team_max_budget|remaining_api_key_budget|api_key_max_budget)_metric
-            action: keep{{ end }}
+            action: keep
+
+      # OpenShift AI Models-as-a-Service (optional). MaaS puts Kuadrant (Red Hat Connectivity Link) policies on the
+      # Gateway maas-default-gateway: Authorino checks the API key or token, Limitador counts requests and tokens per
+      # subscription (TokenRateLimitPolicy). No MaaS = no endpoints or pods found = no target, so nothing fires.
+      # Names and ports as in github.com/opendatahub-io/models-as-a-service deployment/base/observability.
+      # Limitador: plain HTTP /metrics on the service port named http (8080) of service label app=limitador.
+      - job_name: maas-limitador
+        kubernetes_sd_configs: &maas_policy_sd
+          - role: endpointslice
+            namespaces:
+              names: [kuadrant-system, rh-connectivity-link] # PARAM Kuadrant (Limitador, Authorino) namespace
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_service_label_app, __meta_kubernetes_endpointslice_port_name]
+            regex: limitador;http
+            action: keep
+        metric_relabel_configs:
+          # Limitador exports its counters without _total (authorized_hits); the OpenShift AI 3.5 docs show
+          # authorized_hits_total. Keep both spellings and store the _total one.
+          - source_labels: [__name__]
+            regex: (authorized_hits|authorized_calls|limited_calls)(_total)?
+            target_label: __name__
+            replacement: ${1}_total
+          - source_labels: [__name__]
+            regex: authorized_hits_total|authorized_calls_total|limited_calls_total
+            action: keep
+
+      # Authorino: scraped only for up (MaasPolicyEnforcerDown); its /server-metrics series are dropped.
+      - job_name: maas-authorino
+        metrics_path: /server-metrics
+        kubernetes_sd_configs: *maas_policy_sd
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_service_label_authorino_resource, __meta_kubernetes_service_label_control_plane, __meta_kubernetes_endpointslice_port_name]
+            regex: authorino;controller-manager;http
+            action: keep
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: .+
+            action: drop
+
+      # The MaaS gateway's Envoy (Istio) request counter: requests and 5xx answers. PARAM gateway name.
+      - job_name: maas-gateway
+        metrics_path: /stats/prometheus
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [openshift-ingress]
+            selectors:
+              - role: pod
+                label: gateway.networking.k8s.io/gateway-name=maas-default-gateway
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: http-envoy-prom
+            action: keep
+          - *ns_label
+          - *pod_label
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: istio_requests_total
+            action: keep
+          # Only the labels the rules read; the ~25 Istio labels would multiply the series.
+          - regex: __name__|job|instance|namespace|pod|response_code|destination_service_namespace|destination_service_name
+            action: labelkeep{{ end }}
 {{- end }}

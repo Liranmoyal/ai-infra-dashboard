@@ -81,7 +81,7 @@ Pitfalls: A label wins over the annotation. The requester is often an admin or a
 
 ### `pod:workload_type:info`
 
-Recording rule. Is each GPU pod an inference server, a workbench (notebook) or something else?
+Recording rule. Is each GPU pod an inference server, a workbench (notebook), a Ray node, a training job or something else?
 
 ```promql
 (
@@ -98,6 +98,20 @@ Recording rule. Is each GPU pod an inference server, a workbench (notebook) or s
         group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_notebook_name!=""}),
         "workload_type", "workbench", "", ""
       )
+    or on (namespace, pod)
+      label_replace(
+        group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics", label_ray_io_cluster!=""}),
+        "workload_type", "ray", "", ""
+      )
+    or on (namespace, pod)
+      label_replace(
+        group by (namespace, pod) (
+            kube_pod_labels{job="kube-state-metrics", label_training_kubeflow_org_job_name!=""}
+          or
+            kube_pod_labels{job="kube-state-metrics", label_jobset_sigs_k8s_io_jobset_name!=""}
+        ),
+        "workload_type", "training", "", ""
+      )
   or on (namespace, pod)
     label_replace(group by (namespace, pod) (kube_pod_labels{job="kube-state-metrics"}), "workload_type", "other", "", "")
 )
@@ -109,12 +123,13 @@ How it works:
 
 - Pods with the KServe label `serving.kserve.io/inferenceservice` are `inference`.
 - `or on (namespace, pod)`: else pods with the `notebook-name` label are `workbench`.
+- `or on (namespace, pod)`: else KubeRay pods (`ray.io/cluster`) are `ray`, then Training Operator (`training.kubeflow.org/job-name`) and Trainer v2 / JobSet (`jobset.sigs.k8s.io/jobset-name`) pods are `training`.
 - `or on (namespace, pod)`: every other pod is `other`.
 - `and on (namespace, pod) (kube_pod_container_resource_requests{resource="nvidia_com_gpu"} > 0)`: only pods that request a GPU, to keep the series small.
 
 Labels out: namespace, pod, workload_type.
 
-Pitfalls: Needs both pod labels in the kube-state-metrics allowlist, or everything is `other`.
+Pitfalls: Needs these pod labels in the kube-state-metrics allowlist, or everything is `other`.
 
 ### `pod:gpu_requested:count`
 
@@ -1363,6 +1378,35 @@ How it works:
 Labels out: client.
 
 Pitfalls: GPUs outside Kueue are left out on purpose (they do not use the reservation). A Kueue pod whose cluster-queue label is missing from kube-state-metrics counts as not busy.
+
+### `layer:rank:info`
+
+Recording rule. In which order does the Start here alert table list alert layers, root causes first?
+
+```promql
+  label_replace(vector(0), "layer", "monitoring", "", "")
+or
+  label_replace(vector(1), "layer", "hardware", "", "")
+or
+  label_replace(vector(2), "layer", "platform", "", "")
+or
+  label_replace(vector(3), "layer", "workload", "", "")
+or
+  label_replace(vector(4), "layer", "scheduling", "", "")
+or
+  label_replace(vector(5), "layer", "serving", "", "")
+or
+  label_replace(vector(6), "layer", "accounting", "", "")
+```
+
+How it works:
+
+- One `label_replace(vector(rank), "layer", "<layer>", "", "")` per alert layer, joined with `or`: monitoring 0, hardware 1, platform 2, workload 3, scheduling 4, serving 5, accounting 6.
+- The Start here alert table sorts firing alerts by `10 * rank + severity` (critical first), so a root cause lower in the stack is listed above the symptoms it explains.
+
+Labels out: layer.
+
+Pitfalls: tools/check-alerts.py fails when a layer is missing here. A sort order only: it hides nothing.
 
 ## capacity.rules.yaml
 
@@ -2826,7 +2870,13 @@ Pitfalls: A single preemption burst is quiet; it must recur for 15 minutes.
 Alert (critical). Alert: a model fails requests so fast that its 99% success target is gone within days (page), or within a week (ticket).
 
 ```promql
-serving:error_burn_page:ratio
+  serving:error_burn_page:ratio
+* on (namespace) group_left (client)
+  (
+      topk by (namespace) (1, namespace:client:info)
+    or on (namespace)
+      label_replace(group by (namespace) (serving:error_burn_page:ratio), "client", "unattributed", "", "")
+  )
 ```
 
 Fires after the condition holds for 2m.
@@ -2835,8 +2885,9 @@ How it works:
 
 - Critical: `serving:error_burn_page:ratio`. `for: 2m`.
 - Warning: 1d and 2h error ratios both above 3 times the budget, 20 requests in the last hour, `unless on (namespace, model_name)` the critical condition. `for: 15m`.
+- `* on (namespace) group_left (client) (namespace:client:info or ... "unattributed")`: owner, for routing; not inhibited by GPU alerts (client impact, other owner).
 
-Labels out: namespace, model_name.
+Labels out: namespace, model_name, client.
 
 Pitfalls: finished_reason="abort" (client left) is not an error.
 
@@ -2845,15 +2896,23 @@ Pitfalls: finished_reason="abort" (client left) is not an error.
 Alert (warning). Alert: a model fails requests slowly but steadily (3x the allowed error ratio over a day), not yet bad enough to page.
 
 ```promql
-    (
-        serving:request_errors:ratio_rate1d > on () group_left () (3 * (1 - serving:slo:ratio))
-      and
-        serving:request_errors:ratio_rate2h > on () group_left () (3 * (1 - serving:slo:ratio))
-    )
-  and on (namespace, model_name)
-    serving:requests_finished:increase1h >= 20
-unless on (namespace, model_name)
-  serving:error_burn_page:ratio
+  (
+        (
+            serving:request_errors:ratio_rate1d > on () group_left () (3 * (1 - serving:slo:ratio))
+          and
+            serving:request_errors:ratio_rate2h > on () group_left () (3 * (1 - serving:slo:ratio))
+        )
+      and on (namespace, model_name)
+        serving:requests_finished:increase1h >= 20
+    unless on (namespace, model_name)
+      serving:error_burn_page:ratio
+  )
+* on (namespace) group_left (client)
+  (
+      topk by (namespace) (1, namespace:client:info)
+    or on (namespace)
+      label_replace(group by (namespace) (serving:request_errors:ratio_rate1d), "client", "unattributed", "", "")
+  )
 ```
 
 Fires after the condition holds for 15m.
@@ -2862,8 +2921,9 @@ How it works:
 
 - Critical: `serving:error_burn_page:ratio`. `for: 2m`.
 - Warning: 1d and 2h error ratios both above 3 times the budget, 20 requests in the last hour, `unless on (namespace, model_name)` the critical condition. `for: 15m`.
+- `* on (namespace) group_left (client) (namespace:client:info or ... "unattributed")`: owner, for routing; not inhibited by GPU alerts (client impact, other owner).
 
-Labels out: namespace, model_name.
+Labels out: namespace, model_name, client.
 
 Pitfalls: finished_reason="abort" (client left) is not an error.
 
@@ -2872,7 +2932,13 @@ Pitfalls: finished_reason="abort" (client left) is not an error.
 Alert (warning). Alert: a model's first token is too slow for too many requests.
 
 ```promql
-serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio
+  (serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio)
+* on (namespace) group_left (client)
+  (
+      topk by (namespace) (1, namespace:client:info)
+    or on (namespace)
+      label_replace(group by (namespace) (serving:ttft_good:ratio_rate30m), "client", "unattributed", "", "")
+  )
 ```
 
 Fires after the condition holds for 15m.
@@ -2880,8 +2946,9 @@ Fires after the condition holds for 15m.
 How it works:
 
 - `serving:ttft_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`.
+- `* on (namespace) group_left (client) (namespace:client:info or ... "unattributed")`: owner, for routing; not inhibited by GPU alerts (client impact, other owner).
 
-Labels out: namespace, model_name.
+Labels out: namespace, model_name, client.
 
 Pitfalls: Quiet for a model with under 20 requests in 30 minutes.
 
@@ -2890,7 +2957,13 @@ Pitfalls: Quiet for a model with under 20 requests in 30 minutes.
 Alert (warning). Alert: a model generates tokens too slowly for too many requests.
 
 ```promql
-serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio
+  (serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio)
+* on (namespace) group_left (client)
+  (
+      topk by (namespace) (1, namespace:client:info)
+    or on (namespace)
+      label_replace(group by (namespace) (serving:itl_good:ratio_rate30m), "client", "unattributed", "", "")
+  )
 ```
 
 Fires after the condition holds for 15m.
@@ -2898,8 +2971,9 @@ Fires after the condition holds for 15m.
 How it works:
 
 - `serving:itl_good:ratio_rate30m < on () group_left () serving:latency_slo:ratio`. `for: 15m`.
+- `* on (namespace) group_left (client) (namespace:client:info or ... "unattributed")`: owner, for routing; not inhibited by GPU alerts (client impact, other owner).
 
-Labels out: namespace, model_name.
+Labels out: namespace, model_name, client.
 
 Pitfalls: Quiet for a model that generates almost no tokens.
 
@@ -3028,6 +3102,304 @@ How it works:
 Labels out: namespace, name, phase, client.
 
 Pitfalls: Detectors are separate models and have their own alerts; this one only reads the orchestrator CR.
+
+## rhoai.rules.yaml
+
+### `rhoai_object:ready:bool`
+
+Recording rule. Which OpenShift AI components, model servers and Ray clusters are ready (1) or not (0)?
+
+```promql
+  max by (kind, name, reason) (
+    label_replace(
+      label_replace(
+        ocpai_dsc_condition{job="kube-state-metrics", condition=~".+Ready", condition!~"ComponentsReady|ModulesReady", reason!~"Removed|Unmanaged"},
+        "name", "$1", "condition", "(.+)Ready"
+      ),
+      "kind", "component", "", ""
+    )
+  )
+or
+  max by (kind, namespace, name, client) (
+      (
+          label_replace(
+            label_replace(
+                max by (namespace, isvc) (ocpai_isvc_condition{job="kube-state-metrics", condition="Ready"})
+              unless on (namespace, isvc)
+                (ocpai_isvc_condition{job="kube-state-metrics", condition="Stopped"} == 1),
+              "name", "$1", "isvc", "(.+)"
+            ),
+            "kind", "InferenceService", "", ""
+          )
+        or
+          label_replace(
+            label_replace(
+              max by (namespace, llmisvc) (ocpai_llmisvc_condition{job="kube-state-metrics", condition="Ready"}),
+              "name", "$1", "llmisvc", "(.+)"
+            ),
+            "kind", "LLMInferenceService", "", ""
+          )
+        or
+          label_replace(
+            label_replace(
+              max by (namespace, raycluster) (ocpai_raycluster_state{job="kube-state-metrics", state=~"ready|suspended"}),
+              "name", "$1", "raycluster", "(.+)"
+            ),
+            "kind", "RayCluster", "", ""
+          )
+      )
+    * on (namespace) group_left (client)
+      topk by (namespace) (1, namespace:client:info)
+  )
+```
+
+How it works:
+
+- Components: `ocpai_dsc_condition` (kube-state-metrics CustomResourceState on the DataScienceCluster), only `<Component>Ready` conditions, without `ComponentsReady`/`ModulesReady` and without reason `Removed`/`Unmanaged`; `label_replace` turns `KserveReady` into `name="Kserve"`, `kind="component"`.
+- Model servers: the `Ready` condition of each InferenceService `unless` it has `Stopped` = 1, and of each LLMInferenceService; `name` from the object name, `kind` from its type.
+- Ray: `ocpai_raycluster_state` is 1 for state `ready` or `suspended`, else 0.
+- `* on (namespace) group_left (client)` with `topk by (namespace) (1, namespace:client:info)` adds the client to the namespaced objects; `max by` drops the customresource_* labels.
+
+Labels out: kind, name, reason (components), namespace and client (model servers, Ray clusters).
+
+Pitfalls: Empty when the CRD is not installed. kube-state-metrics turns status Unknown into 0 (not ready).
+
+### `maas_subscription:tokens:rate5m`
+
+Recording rule. How many tokens per second does each MaaS subscription (and user, when captureUser is on) use, per model?
+
+```promql
+sum by (subscription, user, model) (rate(authorized_hits_total{job="maas-limitador"}[5m]))
+```
+
+How it works:
+
+- `rate(authorized_hits_total{job="maas-limitador"}[5m])`: tokens counted by Limitador (TokenRateLimitPolicy), per second.
+- `sum by (subscription, user, model)`.
+
+Labels out: subscription, user (only with MaaS captureUser), model.
+
+Pitfalls: Total tokens only (no prompt/completion split). Streaming requests without usage reporting are not counted.
+
+### `maas_subscription:requests:rate5m`
+
+Recording rule. How many requests per second does each MaaS subscription (and user) get through the rate limiter?
+
+```promql
+sum by (subscription, user) (rate(authorized_calls_total{job="maas-limitador"}[5m]))
+```
+
+How it works:
+
+- `sum by (subscription, user) (rate(authorized_calls_total{job="maas-limitador"}[5m]))`.
+
+Labels out: subscription, user.
+
+Pitfalls: Counts requests Limitador let through, not requests refused by Authorino.
+
+### `maas_limit:limited:rate5m`
+
+Recording rule. How many MaaS requests per second are refused by a rate limit (HTTP 429), per Limitador namespace?
+
+```promql
+sum by (limitador_namespace) (rate(limited_calls_total{job="maas-limitador"}[5m]))
+```
+
+How it works:
+
+- `sum by (limitador_namespace) (rate(limited_calls_total{job="maas-limitador"}[5m]))`.
+
+Labels out: limitador_namespace.
+
+Pitfalls: limited_calls has no subscription or user label, so refusals cannot be split per user.
+
+### `maas_limit:limited:ratio_rate5m`
+
+Recording rule. What share of the MaaS requests checked by each Limitador namespace is refused by a rate limit?
+
+```promql
+  maas_limit:limited:rate5m
+/
+  sum by (limitador_namespace) (rate({__name__=~"limited_calls_total|authorized_calls_total", job="maas-limitador"}[5m]))
+```
+
+How it works:
+
+- Refused per second over refused plus authorized per second, per Limitador namespace.
+
+Labels out: limitador_namespace.
+
+Pitfalls: Empty without traffic.
+
+### `maas_gateway:requests:rate5m`
+
+Recording rule. How many requests per second reach the MaaS gateway, per backend service and status class (2xx, 4xx, 5xx)?
+
+```promql
+sum by (destination_service_namespace, destination_service_name, code_class) (
+  label_replace(rate(istio_requests_total{job="maas-gateway"}[5m]), "code_class", "${1}xx", "response_code", "([0-9]).*")
+)
+```
+
+How it works:
+
+- `rate(istio_requests_total{job="maas-gateway"}[5m])` of the MaaS gateway Envoy.
+- `label_replace` maps `response_code` 503 to `code_class="5xx"`.
+- `sum by (destination_service_namespace, destination_service_name, code_class)`.
+
+Labels out: destination_service_namespace, destination_service_name, code_class.
+
+Pitfalls: Includes 401/403 refusals (4xx) and 429 rate limits (4xx). code_class 0xx = no status sent.
+
+### `maas_gateway:errors:ratio_rate5m`
+
+Recording rule. What share of the MaaS gateway's answers for each backend service are server errors (5xx)?
+
+```promql
+  sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m{code_class="5xx"})
+/
+  sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m)
+```
+
+How it works:
+
+- 5xx requests per second over all requests per second, per backend service.
+
+Labels out: destination_service_namespace, destination_service_name.
+
+Pitfalls: Empty without traffic; absent (not 0) when there is no 5xx.
+
+### `RhoaiComponentNotReady`
+
+Alert (warning). Alert: an OpenShift AI component the DataScienceCluster manages is not ready.
+
+```promql
+rhoai_object:ready:bool{kind="component"} == 0
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `rhoai_object:ready:bool{kind="component"} == 0`: a managed component whose Ready condition is False.
+
+Labels out: kind, name, reason.
+
+Pitfalls: Removed and Unmanaged components never fire. The operator pod itself is in the Platform health row.
+
+### `InferenceServiceNotReady`
+
+Alert (warning). Alert: a model server (InferenceService or LLMInferenceService) that is not stopped is not ready.
+
+```promql
+rhoai_object:ready:bool{kind=~"InferenceService|LLMInferenceService"} == 0
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `rhoai_object:ready:bool{kind=~"InferenceService|LLMInferenceService"} == 0`; stopped ones are not in the series.
+
+Labels out: kind, namespace, name, client.
+
+Pitfalls: A model that takes over 15 minutes to load fires once.
+
+### `WorkbenchGpuIdle`
+
+Alert (warning). Alert: a workbench holds GPUs that stay almost idle.
+
+```promql
+label_replace(
+    sum by (client, namespace, pod) (
+        gpu:busy:ratio
+      * ignoring (degraded, client, workload_type) group_left (client)
+        topk by (UUID, namespace, pod) (1, gpu:allocated:share{workload_type="workbench"})
+    )
+  /
+    sum by (client, namespace, pod) (topk by (UUID, namespace, pod) (1, gpu:allocated:share{workload_type="workbench"}))
+  < 0.05,
+  "workbench", "$1", "pod", "(.+)-[0-9]+"
+)
+```
+
+Fires after the condition holds for 2h.
+
+How it works:
+
+- Busy ratio of each GPU times its `gpu:allocated:share{workload_type="workbench"}`, summed per pod, over the pod's allocated GPUs.
+- `< 0.05`, then `label_replace` derives `workbench` from the pod name (`<name>-0`).
+
+Labels out: client, namespace, pod, workbench.
+
+Pitfalls: Inhibits ClientGpuIdle{workload_type="workbench"} of the same client in Alertmanager.
+
+### `MaasRateLimited`
+
+Alert (warning). Alert: MaaS refuses a large share of requests with a rate limit.
+
+```promql
+maas_limit:limited:ratio_rate5m > 0.2
+```
+
+Fires after the condition holds for 15m.
+
+How it works:
+
+- `maas_limit:limited:ratio_rate5m > 0.2` for 15 minutes.
+
+Labels out: limitador_namespace.
+
+Pitfalls: Rate limiting is the policy working; the alert says a subscription is too small or a client loops.
+
+### `MaasGatewayErrors`
+
+Alert (warning). Alert: the MaaS gateway answers a backend's requests with server errors.
+
+```promql
+  maas_gateway:errors:ratio_rate5m > 0.05
+and on (destination_service_namespace, destination_service_name)
+  sum by (destination_service_namespace, destination_service_name) (maas_gateway:requests:rate5m) > 0.1
+```
+
+Fires after the condition holds for 10m.
+
+How it works:
+
+- `maas_gateway:errors:ratio_rate5m > 0.05`, `and on` the backend's traffic above 0.1 requests per second.
+
+Labels out: destination_service_namespace, destination_service_name.
+
+Pitfalls: A 5xx can come from the model server or the gateway (503 no upstream); the vLLM panels tell which.
+
+### `MaasPolicyEnforcerDown`
+
+Alert (critical). Alert: Limitador or Authorino, which enforce the MaaS policies, are down.
+
+```promql
+  max by (job) (up{job=~"maas-limitador|maas-authorino"}) == 0
+or
+  (
+      (
+          label_replace(group(ocpai_dsc_condition{job="kube-state-metrics", condition="ModelsAsAServiceReady", reason!~"Removed|Unmanaged"}), "job", "maas-limitador", "", "")
+        or
+          label_replace(group(ocpai_dsc_condition{job="kube-state-metrics", condition="ModelsAsAServiceReady", reason!~"Removed|Unmanaged"}), "job", "maas-authorino", "", "")
+      )
+    unless on (job)
+      (max by (job) (up{job=~"maas-limitador|maas-authorino"}) == 1)
+  )
+```
+
+Fires after the condition holds for 5m.
+
+How it works:
+
+- `max by (job) (up{job=~"maas-limitador|maas-authorino"}) == 0`: every target of the job down.
+- `or`: the DataScienceCluster manages MaaS (`ModelsAsAServiceReady` not Removed) `unless` the job has a target up.
+
+Labels out: job.
+
+Pitfalls: Wrong Kuadrant namespace PARAM (prometheus-raw.yml) or a NetworkPolicy in that namespace also fires it.
 
 ## alerts.rules.yaml
 
@@ -3220,8 +3592,14 @@ Pitfalls: Warning, not critical: one application is affected. 94 (contained ECC,
 Alert (critical). Alert: a GPU reported a hardware or driver XID (every code except the application
 
 ```promql
-  gpu:xid_new:code
-unless
+  (
+      gpu:xid_new:code
+    * on (UUID) group_left (client)
+      topk by (UUID) (1, gpu:owner:info)
+    or on (UUID)
+      gpu:xid_new:code
+  )
+unless ignoring (client)
   (
       gpu:xid_new:code == 13
     or
@@ -3246,8 +3624,9 @@ unless
 How it works:
 
 - `gpu:xid_new:code unless (... == 13 or ... == 137 or ... == 108 or ... == 147)`: every other new code, so an unknown code counts as hardware. 108 and 147 are IGNORE in NVIDIA's catalog and never alert.
+- `* on (UUID) group_left (client) gpu:owner:info`, `or on (UUID)` the plain code: the owner when known, and the alert still fires for a GPU with no owner series.
 
-Labels out: all DCGM labels.
+Labels out: all DCGM labels (namespace and pod while a pod holds the GPU) plus client.
 
 Pitfalls: Codes checked against the NVIDIA XID catalogue: 48, 63, 64, 74, 79, 92, 95, 119, 120, 140, and on Blackwell 144-150 except 147 (NVLink5, replacing 74), 154, 155.
 
@@ -3393,18 +3772,23 @@ Pitfalls: The 0.05 per second threshold is a tunable placeholder.
 Alert (critical). Alert: a GPU saw a double-bit (uncorrectable) ECC error in the last hour.
 
 ```promql
-(
-    max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{job="dcgm-exporter"}[1h]))
-  or
-    max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_AGG_TOTAL{job="dcgm-exporter"}[1h]))
-) > 0
+  (
+    (
+        max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL{job="dcgm-exporter"}[1h]))
+      or
+        max by (UUID, gpu, hostname, modelName, node) (increase(DCGM_FI_DEV_ECC_DBE_AGG_TOTAL{job="dcgm-exporter"}[1h]))
+    ) > 0
+  )
+* on (UUID) group_left (namespace, pod, client)
+  topk by (UUID) (1, gpu:owner:info)
 ```
 
 How it works:
 
 - `increase` over 1h of DCGM_FI_DEV_ECC_DBE_VOL_TOTAL or _AGG_TOTAL, `> 0`, one series per GPU.
+- `* on (UUID) group_left (namespace, pod, client) gpu:owner:info`: who uses the GPU.
 
-Labels out: UUID, gpu, hostname, modelName, node.
+Labels out: UUID, gpu, hostname, modelName, node, namespace, pod, client.
 
 Pitfalls: Quiet without the dcgm-profiling overlay (fields are off by default).
 
@@ -3433,13 +3817,17 @@ Pitfalls: Quiet without the overlay, and when every GPU of a model is degraded a
 Alert (warning). Alert: a GPU has a steady rate of NVLink errors (NVLink GPUs such as B300).
 
 ```promql
-  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
-or
-  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_REPLAY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
-or
-  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
-or
-  max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+  (
+      max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+    or
+      max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_REPLAY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+    or
+      max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+    or
+      max by (UUID, gpu, hostname, modelName, node) (rate(DCGM_FI_DEV_NVLINK_RECOVERY_SUCCESSFUL_TOTAL{job="dcgm-exporter", UUID!=""}[15m])) > 0.05
+  )
+* on (UUID) group_left (namespace, pod, client)
+  topk by (UUID) (1, gpu:owner:info)
 ```
 
 Fires after the condition holds for 30m.
@@ -3448,8 +3836,9 @@ How it works:
 
 - One branch per counter, each `max by (UUID, gpu, hostname, modelName, node) (rate(...[15m])) > 0.05`: DCGM_FI_DEV_NVLINK_CRC_ERROR_TOTAL, _REPLAY_TOTAL, _RECOVERY_TOTAL (Hopper fields) and _RECOVERY_SUCCESSFUL_TOTAL (NVLink5), joined with `or`. `for: 30m`.
 - `UUID!=""` keeps the per-GPU series; the per-link copies carry `gpu_uuid` and `nvlink` instead.
+- `* on (UUID) group_left (namespace, pod, client) gpu:owner:info`: who uses the GPU.
 
-Labels out: UUID, gpu, hostname, modelName, node.
+Labels out: UUID, gpu, hostname, modelName, node, namespace, pod, client.
 
 Pitfalls: The 0.05 per second threshold is a tunable placeholder, per counter. GPUs without NVLink have no series. A counter reset (driver reload) is not counted. Names not checked on a B300.
 
@@ -3571,7 +3960,8 @@ clock event reasons (GpuClockThrottle).
 
 ## Alertmanager inhibit rules (recommended)
 
-Alertmanager is external (a PARAM), so this is not shipped. What PromQL already does (warning `unless` critical,
+Alertmanager is external (a PARAM), so this is not shipped. Copied from `examples/alertmanager/alertmanager.yaml`
+when this guide is generated, so the two never differ. What PromQL already does (warning `unless` critical,
 quota warning `unless` blocked, temperature warning `unless` throttling, maintenance `unless on (node)`)
 is not repeated here.
 
@@ -3587,6 +3977,10 @@ inhibit_rules:
   # Idle reserved quota explains the same client's idle GPUs: one alert to act on.
   - source_matchers: [alertname="KueueQuotaIdle"]
     target_matchers: [alertname="ClientGpuIdle"]
+    equal: [client]
+  # A named idle workbench is the same incident as its client's idle workbench GPUs: keep the one that names it.
+  - source_matchers: [alertname="WorkbenchGpuIdle"]
+    target_matchers: [alertname="ClientGpuIdle", workload_type="workbench"]
     equal: [client]
   # GpuFleetFullButIdle is not used to inhibit ClientGpuIdle: it has no client label, and
   # ClientGpuIdle names whom to ask. Both stay; the fleet alert only inhibits GpuModelCapacity.
@@ -3604,7 +3998,7 @@ inhibit_rules:
     equal: [UUID]
   # A broken collector makes the alerts that depend on it noise.
   - source_matchers: [alertname="KubeStateMetricsDown"]
-    target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
+    target_matchers: [alertname=~"NamespaceWithoutOwner|ClientGpuIdle|WorkbenchGpuIdle|GpuNodeWithoutMetrics|KueueReservedNotAllocated"]
   - source_matchers: [alertname="DcgmExporterDown"]
     target_matchers: [alertname=~"GpuNodeWithoutMetrics|GpuMissingFromMetrics"]
     equal: [node]
@@ -3615,6 +4009,17 @@ inhibit_rules:
     equal: [namespace, pod]
   - source_matchers: [alertname="RemoteWriteToAggFailing"]
     target_matchers: [alertname=~"FinalizedHourMissing|FinalizedHourMissingInAgg"]
+  # Cross-layer: a broken GPU explains its pod's restarts, missing metrics and queue. A GPU nobody holds has no
+  # namespace or pod; the targets always have both, so it never matches (Alertmanager equals two missing labels).
+  - source_matchers: [alertname=~"GpuXidHardware|GpuRowRemapFailed|GpuEccDoubleBit"]
+    target_matchers: [alertname=~"GpuPodRestarting|VllmMetricsMissing|VllmSaturated"]
+    equal: [namespace, pod]
+  # Cross-layer: a node that lost a GPU or its NVLink fabric explains NVLink errors and missing GPU metrics there.
+  - source_matchers: [alertname=~"GpuMissingFromNode|GpuFabricManagerDown"]
+    target_matchers: [alertname=~"GpuNvlinkErrors|GpuMissingFromMetrics"]
+    equal: [node]
+  # Serving SLO alerts (ServingErrorBudgetBurn, VllmTtftSlo, VllmInterTokenLatencySlo) are never inhibited: they
+  # measure client impact and go to another owner; their `related` annotation names the upstream alerts.
 # Route AiInfraWatchdog and AiInfraWatchdogAgg (severity none) to a dead man's switch receiver; never inhibit them.
 ```
 
@@ -3623,7 +4028,7 @@ inhibit_rules:
 | Layer | Capacity | Saturation | Errors / faults | Health / down | Waste / idle |
 |---|---|---|---|---|---|
 | Hardware | GpuModelCapacity | GpuTemperature | GpuXidHardware, GpuClockThrottle, GpuRowRemapFailed, GpuRowRemapUncorrectable, GpuEccDoubleBit, GpuPcieReplays, GpuPcieLinkDegraded, GpuNvlinkErrors, GpuNvlinkRecoveryFailed | DcgmExporterDown, GpuMissingFromNode, GpuMissingFromMetrics | GpuFleetFullButIdle |
-| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Platform health row (operator pods) | gap: nothing to waste |
+| Driver / operator | gap: the operator holds no capacity | gap: nothing to saturate | GpuDriverUpgradeStuck, GpuFabricManagerDown | GpuNodeWithoutMetrics, GpuNodeMaintenanceLong; dashboard only: Serving and platform, Platform health row (What exactly is down) | gap: nothing to waste |
 | Scheduling / Kueue | KueueQuotaUsage (warning) | KueueClientBlocked, KueueAdmissionWaitHigh | KueueReservedNotAllocated, KueueWorkloadsEvicted | KueueMetricsMissing | KueueQuotaIdle |
 | Workload / pod | GpuMemoryUsage | dashboard only: Busy, each GPU; Real work done, each GPU | GpuXidApplication (also XID 94, 109) | gap: crash loops are left to OpenShift's own KubePodCrashLooping | ClientGpuIdle |
 | Serving | dashboard only: Model memory use per pod (KV cache) | VllmSaturated | dashboard only: Answers: finished, cut short, failed | VllmMetricsMissing, LlamaStackNotReady, GuardrailsOrchestratorNotReady | ClientGpuIdle (workload_type inference) |
@@ -3651,7 +4056,7 @@ problem. Tests are in `rules/tests/`.
 | GPU briefly unattributed | GPU Operator validator pods run a few minutes in operator namespaces | A namespace without owner holding GPUs for 30m | NamespaceWithoutOwner; test `test_unowned_gpu_namespace_alerts` (alerts) |
 | Kueue team borrows from its cohort | Reserved above nominal quota is borrowing within the limit | Reserved at quota plus borrowing limit with workloads waiting, or a long admission wait | KueueClientBlocked, KueueAdmissionWaitHigh; test `test_kueue_quota_blocked_and_idle` (capacity), queue ccoh (limit +Inf) never alerts |
 | Suspended Kueue job at 0 GPUs | A suspended workload reserves nothing | Workloads pending with a full quota | KueueClientBlocked; panel Jobs waiting for a GPU |
-| Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours with gaps in billing data (24h) |
+| Finalized hour marked incomplete | A Prometheus restart loses minutes; the heartbeat below 59/60 marks the hour and it is left out | No heartbeat for a whole hour | FinalizedHourMissing; test `test_finalized_hour_missing_alerts`; panel Hours with gaps (GPU clients, Data quality row) |
 | Uneven KV cache across llm-d pods | Prefix-aware routing sends similar prompts to the same pod on purpose | Saturation on one pod | VllmSaturated is per pod; panel Model memory use per pod (KV cache) |
 | Remote write sent timestamp lags | Only the hourly _v1 series are sent | Failed or pending samples, prometheus-agg down | RemoteWriteToAggFailing; test `test_remote_write_to_agg_failing` (health) |
 | Inference GPU memory full, no vLLM | Triton, TGI or a custom runtime does not preallocate like vLLM | The same memory alert as any pod | GpuMemoryUsage; test `test_gpu_memory_skips_vllm_targets_and_workbenches_only_warn` (ftriton) |

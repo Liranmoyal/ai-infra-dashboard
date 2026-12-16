@@ -22,7 +22,7 @@ and whether the hardware, the serving stack and the scheduler are healthy.
 
 </div>
 
-Two Prometheus instances (A: raw, 30 days; B: finalized hourly GPU-hours per client, 180 days), kube-state-metrics, Grafana with three dashboards, recording and alert rules, all in namespace `ai-infra-monitoring`. Cluster-wide monitoring is left alone. Built for L40, RTX 6000 and B300 with the NVIDIA GPU Operator, vLLM (KServe), llm-d, Kueue and Loki.
+Two Prometheus instances (A: raw, 30 days; B: finalized hourly GPU-hours per client, 180 days), kube-state-metrics, Grafana with four dashboards (Start here is the home page), recording and alert rules, all in namespace `ai-infra-monitoring`. Cluster-wide monitoring is left alone. Built for L40, RTX 6000 and B300 with the NVIDIA GPU Operator, vLLM (KServe), llm-d, Kueue and Loki.
 
 ## What it answers
 
@@ -30,7 +30,8 @@ Two Prometheus instances (A: raw, 30 days; B: finalized hourly GPU-hours per cli
 |----------|-------|
 | Which user, namespace and model is on each GPU right now, and is it busy? | **GPU fleet** dashboard |
 | How many GPU-hours did each client hold, use and waste this month? | **GPU clients** dashboard (finalized hours, 180 days) |
-| Who holds GPUs without using them? | `ClientGpuIdle` alert and the "Teams wasting the most GPU time" ranking |
+| Who holds GPUs without using them? | `ClientGpuIdle` and `WorkbenchGpuIdle` alerts and the "Teams wasting the most GPU time" ranking |
+| Is an OpenShift AI component or model server not ready? Who uses MaaS tokens, and is MaaS refusing or failing requests? | **Serving and platform** dashboard, row "OpenShift AI and MaaS"; `RhoaiComponentNotReady`, `InferenceServiceNotReady`, `Maas*` alerts |
 | Is the fleet, a GPU model or a Kueue quota at 80% / 90%? | `GpuModelCapacity`, `KueueQuotaUsage` alerts |
 | When will a GPU model reach 80% / 90%? | **GPU fleet** dashboard, Capacity forecast row (30-day linear projection) |
 | Are models answering in time (TTFT, inter-token latency, errors)? | **Serving and platform** dashboard, SLO burn-rate alerts |
@@ -66,7 +67,7 @@ flowchart LR
   ksm["kube-state-metrics<br/>pod → namespace → client"]:::src
   promA[("Prometheus A<br/>raw · 30 days<br/>all rules")]:::prom
   promB[("Prometheus B<br/>finalized hourly · 180 days")]:::prom
-  graf["Grafana<br/>3 dashboards<br/>OpenShift sign-in"]:::graf
+  graf["Grafana<br/>4 dashboards<br/>OpenShift sign-in"]:::graf
   loki[("Loki<br/>kernel, Xid, operator logs")]:::out
   am["Alertmanager"]:::out
 
